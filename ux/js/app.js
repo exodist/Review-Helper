@@ -4,7 +4,7 @@ import {
     encodeState, decodeState, unifiedRows, splitRows, textBlocks, inlineCode, sameSection,
     commitTree, subtree, stepChanges, mergePath, firstLine, flagSide, webUrl, isSvg, identityLine, staleReview,
     commitPanels, filePanels, shownPanel, panelSlot, needsSplit, fileLabel, renameBadge, renameFact, entryLabel, journalPlan,
-    noteLine, withDefinitions,
+    noteLine, withDefinitions, flagsOf,
 } from './logic.js';
 // These modules import from this one. None of them uses its imports while
 // loading, so the cycle is safe.
@@ -997,14 +997,19 @@ function placeNotes(host) {
         else if (spot.sid) continue;
         row.id = `n${fid}.${spot.sid}`;
         const cell = row.matches('tr') ? row.querySelector(`td.ln[data-side="${spot.side}"]`) ?? row.querySelector('td.ln') : row.querySelector(':scope > .doc-gutter') ?? row;
-        cell.prepend(noteMark(file, spot.section));
+        cell.prepend(noteMark(fileIndex.get(fid).commit, file, spot.section));
     }
     syncNotes(host);
 }
 
-function noteMark(f, s) {
-    const what = s ? `the agent's notes on ${s.name}` : "the agent's notes on this file";
-    return el('button', { class: 'note-mark', type: 'button', 'data-note': s ? s.id : 0, title: `Show ${what}`, 'aria-label': `Show ${what}`, 'aria-expanded': 'false' },
+// A section's mark takes the color of the worst flag on its lines, so a
+// closed note shows it holds flags the tab may not show beside a line.
+function noteMark(c, f, s) {
+    const flags = s ? flagsOf(review.flags, c, f, s) : [];
+    const worst = flags.some(fl => fl.color === 'red') ? 'red' : flags.length ? 'yellow' : null;
+    const held = flags.length ? `; ${flags.length} flag${flags.length === 1 ? '' : 's'} on its lines, the worst ${worst}` : '';
+    const what = (s ? `the agent's notes on ${s.name}` : "the agent's notes on this file") + held;
+    return el('button', { class: 'note-mark', type: 'button', 'data-note': s ? s.id : 0, 'data-flagged': worst && `flag-${worst}`, title: `Show ${what}`, 'aria-label': `Show ${what}`, 'aria-expanded': 'false' },
         el('span', { 'aria-hidden': 'true' }, 'i'), s ? null : el('span', { class: 'label' }, 'notes'));
 }
 

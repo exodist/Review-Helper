@@ -651,8 +651,11 @@ lists its whole-file flags and its line flags in none of the sections its
 commit changed (with their lines); a commit or topic card its whole-commit
 flags (and flags on files it did not change), in the card's info block
 whatever tab is open, one line each, opening the gutter popup. A section's
-line flags show at their lines (all of them on the `source` tab) and on its
-inline note's badge. Before, a whole-file flag showed only as the head's
+line flags show at their lines (all of them on the `source` tab), on its
+inline note's badge, and on its note mark, which takes the worst one's
+color (owner, 2026-11-22, chosen over listing them on the card again: a
+flag on a line the tab does not show, outside a diff's hunks, still shows
+where its section is while the note is closed). Before, a whole-file flag showed only as the head's
 badge and the walker's temporary callout; 165 of 326 file flags in the
 dogfood review were whole-file.
 

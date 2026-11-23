@@ -1703,6 +1703,20 @@ try {
     check("the documentation's lines take no line feedback, flags or reveal", await js(`!${q(`#s${s22} .docs tr[data-new], #s${s22} .docs td[data-side]`)}`));
     await shot('11-section-note');
 
+    // A section's note mark takes the color of the worst flag on its lines,
+    // so a closed note shows it holds flags.
+    await load(`#at=f${f4}&c${c2}=f${f4}~v`);
+    await waitFor(`!!${q(`#f${f4} .panel table.code-view .note-mark`)}`);
+    const want = f4Secs.filter(x => !x.deleted).map(x => {
+        const on = R.flags.filter(fl => fl.commit === C2.revision && fl.path === 'lib/Foo.pm' && fl.line_start != null
+            && [...x.ranges, ...x.doc_ranges].some(([a, b]) => fl.line_start <= b && (fl.line_end ?? fl.line_start) >= a));
+        return [x.id, on.some(fl => fl.color === 'red') ? 'flag-red' : on.length ? 'flag-yellow' : null];
+    });
+    const got = await js(`${JSON.stringify(want.map(w => w[0]))}.map(id => [id, document.querySelector('#f${f4} .panel .note-mark[data-note="' + id + '"]')?.dataset.flagged ?? null])`);
+    check("a section's note mark is the color of the worst flag on its lines", JSON.stringify(got) === JSON.stringify(want) && want.some(w => w[1]), { got, want });
+    await load(`#at=f${f4}&c${c2}=f${f4},s${s22}`);
+    await waitFor(`!!${q(`#f${f4} .panel table.diff`)}`);
+
     // ---- the docs tab: the file's whole documentation, touched sections marked ----
     const docsButton = q(`#f${f4} > .head .tabs button[data-panel="o"]`);
     if (!f4Docs?.length) check('no rendered documentation, no docs tab', await js(`!${docsButton}`));

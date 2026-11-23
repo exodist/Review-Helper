@@ -942,6 +942,13 @@ table.diff tr.def td {
     background: var(--lv-section-line);
 }
 
+/* A section holding flags: its mark in the worst one's color. */
+.note-mark[data-flagged] {
+    color: var(--flag-text);
+    background: var(--flag);
+    border-color: var(--flag);
+}
+
 .note-mark .label {
     font-weight: normal;
 }

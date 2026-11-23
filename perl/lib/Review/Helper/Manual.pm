@@ -287,7 +287,8 @@ its file (its commit, for a flag on the whole commit), marked "was on flag".
 
 A card lists the flags nothing under it carries, above its tabs, whatever tab
 is open: a file's flags on the whole file and on lines in none of the
-sections the commit changed (those show on the section's notes), and a
+sections the commit changed (those show on the section's notes, and the
+section's B<i> mark takes the color of the worst of them), and a
 commit's flags on the whole commit and on files it did not change. Each line
 shows the flag's icon, kind and sentence; click it for the same popup as the
 gutter icon, or click its lines to go to them.

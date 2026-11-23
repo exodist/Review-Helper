@@ -49,17 +49,31 @@ distracting and combersome, so we will ditch it."
   highlighted), and `docs` once a backend renders a file's documentation.
   An added file has no `diff`; a deleted file has `diff` alone; a binary
   file or an image `source` alone (its picture, or that it is binary).
-- Each section the commit changed has a mark on the line it starts on (its
-  code's first line, so `sub foo {`, not the POD above it; a deleted
+- Each section the commit changed whose note says something (the agent's
+  `what`, a flag, feedback or a request) has a mark on the line it starts on
+  (its code's first line, so `sub foo {`, not the POD above it; a deleted
   section's on its old first line, in the diff only). The mark opens the
   agent's notes in a block above that line, closed by default. The file's
   own notes show always on its card instead, under its head and above its
   flags: "The 'i notes' widget at the top of the file is not ideal now that
   I see it, that content can be always shown, and not in the file/diff,
-  under the header, but above the flags in the file tile." Section feedback and requests live there.
-  The section's documentation does not: "Docs do not need to be included in
-  the new notes expansion like it did in the previous list tab, thats extra
-  and unnecessary noise in the new layout."
+  under the header, but above the flags in the file tile." Section feedback
+  and requests live there. The section's documentation does not: "Docs do
+  not need to be included in the new notes expansion like it did in the
+  previous list tab, thats extra and unnecessary noise in the new layout."
+  An empty note gets no mark: "Notes like this, essentially empty, need not
+  be given a widget at all."
+- For a section or file the commit adds whole, the agent's `what` says why
+  it is needed and what uses it, not that it was added: "This looks like it
+  is because it is new, so what changed is it was written. Instead it should
+  get details of why it was needed, what uses it, etc."
+- Feedback can be given and read on the `docs` tab, on the line of a
+  heading or list item, shown at the end of its part of the documentation;
+  feedback on code does not show there: "I also want to be able to add/view
+  feedback in the documentation tab, the feedback can attach to the document
+  section or rough line (may not be 1:1 match, just close enough). Only
+  feedback to documentation lines show up, comments on regular code does not
+  need to show on docs tab."
 - In the diff, a section's first line the hunks leave out is put in before
   its changes, set apart: "can we inject the lines where the sub/block/
   method definition starts, so we always have a `sub foo {` ... `lines of

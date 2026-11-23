@@ -4,12 +4,12 @@ import {
     encodeState, decodeState, unifiedRows, splitRows, textBlocks, inlineCode, sameSection,
     commitTree, subtree, stepChanges, mergePath, firstLine, flagSide, webUrl, isSvg, identityLine, staleReview,
     commitPanels, filePanels, shownPanel, panelSlot, needsSplit, fileLabel, renameBadge, renameFact, entryLabel, journalPlan,
-    noteLine, withDefinitions, flagsOf, badgeOf, badgeTitle,
+    noteLine, withDefinitions, flagsOf, badgeOf, badgeTitle, docAnchors,
 } from './logic.js';
 // These modules import from this one. None of them uses its imports while
 // loading, so the cycle is safe.
 import {
-    notesSlot, formSlot, feedbackButton, requestButton, placeLineFeedback, lineClick, downloadFeedback, closeReview, holdForms,
+    notesSlot, formSlot, feedbackButton, hasFeedback, requestButton, placeLineFeedback, placeDocFeedback, docFeedbackButton, lineClick, downloadFeedback, closeReview, holdForms,
     syncCommentBadges,
 } from './feedback.js';
 import { flagBadge, cardFlagList, decorateFlags, decorateDocFlags, flagClick, flagList, showFlagFocus, syncWalkButtons } from './flags.js';
@@ -530,7 +530,7 @@ async function apply() {
         for (const c of tree.mainline) {
             if (rendered[c.id]?.spec !== sectionSpec(c) && !redrawFiles(c)) renderCommit(c);
         }
-        for (const host of $('main').querySelectorAll(NOTE_HOSTS)) syncNotes(host);
+        for (const host of $('main').querySelectorAll(NOTE_HOSTS)) placeNotes(host);
         renderTree();
         syncCommentBadges();
         if (focusId && !focused.isConnected) $(focusId)?.querySelector(focusSel)?.focus({ preventScroll: true });
@@ -968,21 +968,33 @@ function renameTag(f) {
 // noteLine), or its block on the docs tab; a mark in that line's gutter
 // opens and closes them. They start closed. The open ones are the file's
 // sections in the view state; they are kept in step with it in place
-// (syncNotes), never by drawing the file again.
+// (placeNotes), never by drawing the file again.
 const NOTE_HOSTS = 'table[data-fid], .docs-view[data-fid]';
 
 // Put the note marks in a host and its notes in step with the view state.
+// A mark already in place stays, so it keeps the keyboard focus; so does
+// one no longer wanted while it has the focus (an empty note just closed
+// from the keyboard), until the next redraw.
 function placeNotes(host) {
-    for (const m of host.querySelectorAll('.note-mark')) m.remove();
     const fid = Number(host.dataset.fid);
-    const { file } = fileIndex.get(fid);
+    const { file, commit } = fileIndex.get(fid);
     const sections = fileData.get(fid)?.sections ?? [];
-    const spots = sections.map(s => ({ section: s, ...noteLine(s) })).filter(x => x.line);
+    // A section with nothing in its note (no what, flag, feedback or
+    // request) gets no mark, unless its note is open: the tree's feedback
+    // and request buttons, a guide step or a link opened it.
+    const opened = state.commits[commit.id]?.files[fid]?.sections ?? {};
+    const said = s => s.what || s.id in opened || flagsOf(review.flags, commit, file, s).length || hasFeedback({ type: 'section', commit, file, section: s });
+    const spots = sections.map(s => ({ section: s, said: said(s), ...noteLine(s) })).filter(x => x.line);
+    const keep = new Set(spots.filter(x => x.said).map(x => String(x.section.id)));
+    for (const m of host.querySelectorAll('.note-mark')) if (!keep.has(m.dataset.note) && m !== document.activeElement) m.remove();
     for (const spot of spots) {
         // In the documentation, a touched section's note goes on its block.
         const row = host.matches('table') ? host.querySelector(`tr[data-${spot.side}="${spot.line}"]`) : host.querySelector(`.doc-block[data-section="${spot.section.id}"]`);
         if (!row) continue;
+        // Every section's line keeps its id, for a jump to it; only one with
+        // something in its note gets a mark.
         row.id = `n${fid}.${spot.section.id}`;
+        if (!spot.said || host.querySelector(`.note-mark[data-note="${spot.section.id}"]`)) continue;
         const cell = row.matches('tr') ? row.querySelector(`td.ln[data-side="${spot.side}"]`) ?? row.querySelector('td.ln') : row.querySelector(':scope > .doc-gutter');
         cell.prepend(noteMark(fileIndex.get(fid).commit, file, spot.section));
     }
@@ -1166,11 +1178,37 @@ async function fillView(box, item) {
 // each block's gutter.
 async function fillDocsView(box, item) {
     const f = item.file;
-    const { docs } = await loadFile(f.id);
-    box.replaceChildren(el('div', { class: 'docs-view', 'data-fid': f.id }, docs.map(d =>
-        el('div', { class: 'doc-block' + (d.section != null ? ' changed' : ''), 'data-section': d.section, 'data-lines': JSON.stringify(d.lines) },
-            el('div', { class: 'doc-gutter' }), el('div', { class: 'pod', html: d.html })))));
+    // Without the file's lines (their fetch failed) each block is one run.
+    const [{ docs }, lines] = await Promise.all([loadFile(f.id), newLines(f).catch(() => null)]);
+    const texts = (lines ?? []).map(l => l.replace(/<[^>]*>/g, ''));
+    box.replaceChildren(el('div', { class: 'docs-view', 'data-fid': f.id }, docs.map(d => docBlock(d, texts))));
     decorateIn(box);
+}
+
+// A docs entry's block. Line feedback on it goes by runs: each heading or
+// list item its POD starts (logic.js docAnchors) pairs, in order, with the
+// heading, dt or li it renders as, and its run is that element and what
+// follows up to the next. What comes before the first is a run from the
+// block's first line, and so is the whole block when the counts differ.
+// Each run has a button to give feedback on its first line.
+function docBlock(d, texts) {
+    const gutter = el('div', { class: 'doc-gutter' });
+    const pod = el('div', { class: 'pod', html: d.html });
+    const block = el('div', { class: 'doc-block' + (d.section != null ? ' changed' : ''), 'data-section': d.section, 'data-lines': JSON.stringify(d.lines) }, gutter, pod);
+    const starts = docAnchors(texts, d.lines);
+    const marks = [...pod.querySelectorAll('h1, h2, h3, h4, h5, h6, dt, li')];
+    const runs = starts.length && starts.length === marks.length ? starts.map((line, i) => ({ line, el: marks[i] })) : [];
+    if (!runs.length || runs[0].line > d.lines[0][0]) runs.unshift({ line: d.lines[0][0], el: null });
+    block.runs = runs;
+    // A run's button follows its element's own text, so a heading's
+    // accessible name starts with the heading; in a list item, whose text
+    // the renderer wraps in paragraphs, it goes in the first, so it floats
+    // beside that paragraph, within the item.
+    for (const r of runs) {
+        if (r.el) (r.el.querySelector(':scope > p') ?? r.el).append(docFeedbackButton(r.line));
+        else gutter.append(docFeedbackButton(r.line));
+    }
+    return block;
 }
 
 // Lines as a numbered table; attrs say whose lines they are (see decorateIn).
@@ -1195,7 +1233,7 @@ export function lineSource(table) {
 }
 
 // Flags, line feedback, guide highlights and inline notes on the line
-// tables in box. Line feedback and notes need a file entry, so whole files
+// tables and docs views in box. Line feedback and notes need a file entry, so whole files
 // at other commits take none.
 function decorateIn(box) {
     for (const t of box.querySelectorAll(LINE_TABLES)) {
@@ -1203,7 +1241,10 @@ function decorateIn(box) {
         if (t.dataset.fid) placeLineFeedback(t);
         applyHighlights(t);
     }
-    for (const view of box.querySelectorAll('.docs-view')) decorateDocFlags(view);
+    for (const view of box.querySelectorAll('.docs-view')) {
+        decorateDocFlags(view);
+        placeDocFeedback(view);
+    }
     for (const host of box.querySelectorAll(NOTE_HOSTS)) placeNotes(host);
     syncCommentBadges();
     tryReveal();

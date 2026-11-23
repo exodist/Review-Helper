@@ -8,7 +8,7 @@ import javascript from '../js/highlight/javascript.min.js';
 import pageHljs from '../js/languages.js';
 import {
     splitHighlighted, highlightLines, langForKind, sizeClass, orderFiles, encodeState, decodeState, encodeCommit,
-    unifiedRows, splitRows, textBlocks, inlineCode, escapeHtml, inRanges,
+    unifiedRows, splitRows, textBlocks, inlineCode, escapeHtml, inRanges, docAnchors, runAt,
     flagsOf, entryFor, flagEntry, flagGroups, sectionForLine, belongsTo, flagPlan, stepPlan, commitPanels, filePanels, shownPanel, panelSlot, cardFlags, orderVoices,
     commitTree, subtree, mergePath, firstLine, webUrl, diffLineSection, lineInHunks,
     isSvg, identityLine, staleReview, stepChanges, undoChanges, sortFlags, seenMark, walkSteps, wasOn, needsSplit, requestKinds, fileLabel, renameBadge, renameFact,
@@ -887,4 +887,18 @@ test("a file's tab is its panel slot, its open notes kept", () => {
     assert.deepEqual(u, [['c2f4', '']]);
     undoChanges(source, u);
     assert.equal(encodeState(source), 'c2=f4,s5,s7');
+});
+
+test('docAnchors', () => {
+    const texts = ['=head1 NAME', '', 'Foo', '', '=head2 bar', '', 'Bar.', '', '=over', '', '=item * one', '', '=itemize', '=cut', '=head2 baz'];
+    assert.deepEqual(docAnchors(texts, [[1, 14]]), [1, 5, 11], 'headings and items, not other commands or words that start the same');
+    assert.deepEqual(docAnchors(texts, [[5, 7], [15, 15]]), [5, 15], 'only within the ranges, in their order');
+    assert.deepEqual(docAnchors(texts, [[2, 4]]), [], 'none');
+});
+
+test('runAt', () => {
+    assert.equal(runAt([3, 10, 20], 3), 0, 'a run starts at its line');
+    assert.equal(runAt([3, 10, 20], 15), 1, 'a line belongs to the last run starting at or before it');
+    assert.equal(runAt([3, 10, 20], 99), 2);
+    assert.equal(runAt([3, 10, 20], 1), -1, 'before every run');
 });

@@ -186,13 +186,14 @@ collapse it to its row again.
 =item *
 
 The agent's notes open between the lines. A small B<i> mark sits on the
-first line of each section the commit changed, in B<diff>, B<source> and
-B<docs> alike; click one to open the agent's notes there, in a block above
-that line, and again to close them. They start closed. A section's notes
-give its name, line counts and flags and what changed in it, and take its
-feedback and requests. What changed in the file itself shows on its card,
-under its head, with a note when the agent has not split it yet. In B<diff>,
-a section's first line the hunks leave out is put in above its changes, set
+first line of each section the commit changed that the agent wrote notes for
+(or that has flags, feedback or requests), in B<diff>, B<source> and B<docs>
+alike; click one to open the agent's notes there, in a block above that
+line, and again to close them. They start closed. A section's notes give its
+name, line counts and flags and what changed in it, and take its feedback
+and requests. What changed in the file itself shows on its card, under its
+head, with a note when the agent has not split it yet. In B<diff>, a
+section's first line the hunks leave out is put in above its changes, set
 apart, so each change shows under the C<sub> it is in. A deleted section's
 mark is on its old first line, in B<diff> only.
 
@@ -401,9 +402,15 @@ browser needs speech-dispatcher for voices.
 
 The summary and every commit, file, and section have a B<feedback> button
 for a comment on that item. Its form, and a B<request> button's, opens right
-under the header you clicked, which stays where it is. To comment on one line, click its line number in
-a diff or file view; in a side-by-side diff, click the old or the new side's
-number.
+under the header you clicked, which stays where it is. To comment on one
+line, click its line number in a diff or file view; in a side-by-side diff,
+click the old or the new side's number. On the B<docs> tab, each heading and
+list item has a speech-mark button that comments on its line, and text
+before a block's first heading has one in the block's gutter; where the page
+cannot match a block's headings to its lines, that gutter button is the
+block's only one. The feedback shows at the end of the heading's or item's
+part of the documentation, and at its line on B<source>. Only feedback on
+documentation lines shows on B<docs>.
 
 Feedback shows inline where you left it, with who wrote it. After the agent
 responds, each item shows its status (open, addressed, or declined) and the

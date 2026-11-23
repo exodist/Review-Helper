@@ -1670,6 +1670,12 @@ try {
     const [sStart, sStop, sTotal] = ['start', 'stop', 'total'].map(n => barSecs.find(x => x.name === `sub ${n}`).id);
     const barStart = startOf(barSecs.find(x => x.id === sStart));
     const mark = sid => `#f${fBar} .panel table.code-view .note-mark[data-note="${sid}"]`;
+    // A section gets a mark only when its note says something: the agent's
+    // what, a flag on its lines, or feedback or a request on it.
+    const barRev = commit('Add Bar, a counter').revision;
+    const barSaid = barSecs.filter(x => x.what || R.flags.some(fl => fl.commit === barRev && fl.path === 'lib/Bar.pm' && fl.line_start != null
+        && [...x.ranges, ...x.doc_ranges].some(([a, b]) => fl.line_start <= b && (fl.line_end ?? fl.line_start) >= a))
+        || [...R.feedback, ...R.requests].some(f => f.target === 'section' && f.path === 'lib/Bar.pm' && f.section?.name === x.name));
     await load(`#at=f${fBar}&c${c9}=f${fBar}`);
     await waitFor(`!!${q(mark(sStart))}`);
     // A =head1 is a section of its own, its sub-headings left with their subs.
@@ -1678,10 +1684,19 @@ try {
     // Code between subs is a section the agent named.
     const sLimit = barSecs.find(x => x.name === 'use constant LIMIT')?.id;
     check('code between subs shows under the name the agent gave it in the tree', !!sLimit && await js(`${q(`li[data-node="s${sLimit}"] > .node > .link`)}?.textContent.trim() === 'use constant LIMIT'`), barSecs);
-    check("an added file shows its source (and its docs tab, if any), no list of sections, a closed note mark on each section's first line",
-        await js(`(t => t.querySelectorAll('.note-mark').length === ${barSecs.length} && !t.querySelector('.note-row') && [...t.querySelectorAll('.note-mark')].every(m => m.getAttribute('aria-expanded') === 'false'))(${q(`#f${fBar} .panel table.code-view`)})`)
-        && await js(`${barSecs.map(x => `${q(mark(x.id))}?.closest('tr').dataset.new === '${startOf(x)}'`).join(' && ')}`)
+    check("an added file shows its source (and its docs tab, if any), no list of sections, a closed note mark on the first line of each section the agent wrote notes for, none on the others",
+        await js(`(t => t.querySelectorAll('.note-mark').length === ${barSaid.length} && !t.querySelector('.note-row') && [...t.querySelectorAll('.note-mark')].every(m => m.getAttribute('aria-expanded') === 'false'))(${q(`#f${fBar} .panel table.code-view`)})`)
+        && await js(`${barSaid.map(x => `${q(mark(x.id))}?.closest('tr').dataset.new === '${startOf(x)}'`).join(' && ')}`)
+        && barSaid.length < barSecs.length && await js(`${JSON.stringify(barSecs.filter(x => !barSaid.includes(x)).map(x => x.id))}.every(id => !${q(`#f${fBar} .panel`)}.querySelector('.note-mark[data-note="' + id + '"]'))`)
         && await js(`!${q(`#f${fBar} .sections, #f${fBar} .section`)}`) && (await docsTab(fBar) ? await tabsOf(`#f${fBar}`) === 'source*|docs' : await js(`!${q(`#f${fBar} .head .tabs`)}`)), await js(`${q(`#f${fBar} .panel`)}.innerHTML.slice(0, 400)`));
+    // An empty section's feedback button in the tree opens its note, mark
+    // and form, so feedback can still be given on it.
+    const empty = barSecs.find(x => !barSaid.includes(x) && !x.deleted);
+    await js(`${q(`li[data-node="s${empty.id}"] > .node .widgets button[title="Add feedback for the agent"]`)}.click()`);
+    check("an empty section's feedback button in the tree opens its note with the form", await waitFor(`!!${q(`#f${fBar} .panel tr.note-row#s${empty.id} .form-slot form textarea`)}`)
+        && await js(`!!${q(mark(empty.id))}`), await hash());
+    await load(`#at=f${fBar}&c${c9}=f${fBar}`);
+    await waitFor(`!!${q(mark(sStart))}`);
     check('a file card takes the file hue and keeps room on its right', await js(`(c => getComputedStyle(c).getPropertyValue('--lv-line').trim() === getComputedStyle(document.documentElement).getPropertyValue('--lv-file-line').trim()
         && parseFloat(getComputedStyle(c).paddingRight) > 0)(${q(`#f${fBar}.card`)})`));
     await js(`window.scrollTo(0, ${q(mark(sStart))}.getBoundingClientRect().top + scrollY - 300)`);
@@ -1839,6 +1854,37 @@ try {
         await click(`#f${f4} .docs-view .doc-block .flag-icon[data-flag="${docFlag.id}"]`);
         check('its icon closes it again', await waitFor(`!${q(`#f${f4} .docs-view > .flag-row`)}`));
         await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: stubbed });
+
+        // Line feedback on documentation lines shows on the docs tab, at the
+        // end of the heading's or item's run its line falls in; feedback on
+        // code does not.
+        await load(`#at=f${f4}&c${c2}=f${f4}~o`);
+        await waitFor(`!!${q(`#f${f4} .docs-view .doc-fb`)}`);
+        const inDocs = fb => fb.target === 'line' && fb.side === 'new' && fb.commit === C2.revision && fb.path === 'lib/Foo.pm'
+            && f4Docs.some(d => d.lines.some(([a, b]) => fb.line >= a && fb.line <= b));
+        const fbsNow = (await js(`fetch('api/review').then(r => r.json())`)).feedback;
+        const codeFb = fbsNow.filter(fb => fb.target === 'line' && fb.commit === C2.revision && fb.path === 'lib/Foo.pm' && !inDocs(fb));
+        check('feedback on code lines does not show on the docs tab', codeFb.length > 0
+            && await js(`document.querySelectorAll('#f${f4} .docs-view .fb-row').length === ${fbsNow.filter(inDocs).length}`)
+            && await js(`!${JSON.stringify(codeFb.map(fb => fb.id))}.some(id => document.querySelector('#f${f4} .docs-view .fb[data-fb="' + id + '"]'))`), codeFb.map(fb => fb.line));
+        const greet = `[...document.querySelectorAll('#f${f4} .docs-view h2')].find(h => h.textContent.includes('greet'))`;
+        const greetLine = await js(`${greet}.querySelector('.doc-fb').dataset.line`);
+        const fooText = await js(`fetch('api/content/${C2.revision}/lib/Foo.pm').then(r => r.text())`);
+        check("a docs heading's button gives feedback on its POD line", fooText.split('\n')[greetLine - 1] === '=head2 greet', greetLine);
+        await js(`${greet}.querySelector('.doc-fb').click()`);
+        await waitFor(`!!${q(`#f${f4} .docs-view .fb-form textarea`)}`);
+        // What is typed in a docs box stays through a switch of tab.
+        await js(`${q(`#f${f4} .docs-view .fb-form textarea`)}.value = 'Half typed.'`);
+        await click(`#f${f4} > .head .tabs button[data-panel="v"]`);
+        await waitFor(`!!${q(`#f${f4} .panel table.code-view`)}`);
+        await click(`#f${f4} > .head .tabs button[data-panel="o"]`);
+        check('an unsent docs box keeps what was typed through a switch to source and back', await waitFor(`${q(`#f${f4} .docs-view .fb-form textarea`)}?.value === 'Half typed.'`), await hash());
+        check('its box opens at the end of the heading\'s run', await js(`(b => b.previousElementSibling?.textContent.includes('Returns a greeting.'))(${q(`#f${f4} .docs-view .fb-form`)})`));
+        await js(`${q(`#f${f4} .docs-view .fb-form textarea`)}.value = 'Say what greeting.'; ${q(`#f${f4} .docs-view .fb-form form`)}.requestSubmit()`);
+        check('the feedback shows there once sent', await waitFor(`(r => !!r && r.previousElementSibling?.textContent.includes('Returns a greeting.'))([...document.querySelectorAll('#f${f4} .docs-view .fb-row')].find(r => r.textContent.includes('Say what greeting.')))`), await hash());
+        await shot('11c-docs-feedback');
+        await click(`#f${f4} > .head .tabs button[data-panel="v"]`);
+        check('and on the source tab at its line', await waitFor(`(r => !!r && r.previousElementSibling?.dataset.new === '${greetLine}')([...document.querySelectorAll('#f${f4} .panel table.code-view tr.fb-row')].find(r => r.textContent.includes('Say what greeting.')))`), await hash());
     }
 
     // ---- each level's header sticks while its level is on screen ----

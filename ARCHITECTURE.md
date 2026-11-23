@@ -437,24 +437,27 @@ inline (below).
   expanded in merge N).
 - **Inline notes.** The agent's notes on a file's sections are read where
   the code is, on demand. In the file's `diff` and `source` tabs, a small
-  mark sits in the gutter of the line each section the commit changed starts
-  on (in `docs`, in the gutter of its rendered block): its code's first
-  line, so a sub's mark is on its `sub foo {` rather than on the POD above
-  it (a deleted section's on its old first line, in the diff only). The
-  file's own notes (its `what`) show always on its card, under its head and
-  above its facts and flags: the owner found a mark for them in the code not
-  ideal. Clicking a mark opens a note right above that line: the section's
-  name and package, counts and flag badge, its feedback and request buttons
-  and form, the agent's `what` with read-aloud buttons, and its feedback and
-  requests (not its documentation, which the `docs` tab and the code show:
-  the owner found it noise there). Notes start closed; any number can be
-  open, and clicking the mark again closes one. The marked line stays where
-  it is on screen, the note growing above it, and nothing is drawn again.
-  The open notes are the file's sections in the URL (`cN=f138,s40`), the
-  same on either tab. A tree section node goes to the section's first line
-  on the file's tab (`diff` for a deleted section) and leaves its note
-  closed; a `section` or section `diff` guide step shows the file's `diff`
-  with the note open; feedback on a section opens its note.
+  mark sits in the gutter of the line each section the commit changed (and
+  whose note says something: a `what`, a flag, feedback or a request, or is
+  open: the tree's feedback or request button, a guide step or a link opens
+  it, and closing an empty one's note takes its mark away again) starts on
+  (in `docs`, in the gutter of its rendered block): its code's first line,
+  so a sub's mark is on its `sub foo {` rather than on the POD above it (a
+  deleted section's on its old first line, in the diff only). The file's own
+  notes (its `what`) show always on its card, under its head and above its
+  facts and flags: the owner found a mark for them in the code not ideal.
+  Clicking a mark opens a note right above that line: the section's name and
+  package, counts and flag badge, its feedback and request buttons and form,
+  the agent's `what` with read-aloud buttons, and its feedback and requests
+  (not its documentation, which the `docs` tab and the code show: the owner
+  found it noise there). Notes start closed; any number can be open, and
+  clicking the mark again closes one. The marked line stays where it is on
+  screen, the note growing above it, and nothing is drawn again. The open
+  notes are the file's sections in the URL (`cN=f138,s40`), the same on
+  either tab. A tree section node goes to the section's first line on the
+  file's tab (`diff` for a deleted section) and leaves its note closed; a
+  `section` or section `diff` guide step shows the file's `diff` with the
+  note open; feedback on a section opens its note.
 - **A section's first line in the diff.** A section's changes always read
   under its first line: when no hunk shows it, the diff puts it in as one
   context row, set apart, right before the hunk that follows it, whose
@@ -501,24 +504,32 @@ inline (below).
   all its files on their default tabs; on a merge it shows its
   resolution, if it has one. Leaving the step puts back what the reader
   had.
-- An expanded file's head carries tabs the same way, by the same code:
-  `diff | source | docs`, `diff` the default. `diff` shows the file's diff,
+- An expanded file's head carries tabs the same way, by the same code: `diff
+  | source | docs`, `diff` the default. `diff` shows the file's diff,
   `source` the whole file after the commit, syntax highlighted, under the
   file's facts, and `docs`, only when `GET /api/file` sends `docs`, the
   file's rendered documentation: a block per entry in file order, those
   naming a section (one the commit touched) tinted, a line flag's icon in
-  the gutter of each block its lines fall in. The file's data loads before
-  the URL's tab is checked against its tabs, since `docs` depends on it. An added file has its source alone, a deleted file its diff
-  alone, and a binary file or an image its source alone (its picture, or
-  that it is binary); one tab shows no tabs. The tab is the file's panel
-  slot in the URL (`cN=f138~v`, `~o` for `docs`); the file's first tab, its default, writes
-  nothing, so an empty slot (a guide or flag plan's `''` too) always shows
-  the default, and a panel the file has no tab for shows the default as
-  well. A `diff` guide step on the file switches it to `diff`, a `view`
+  the gutter of each block its lines fall in. Line feedback on documentation
+  lines shows there too (feedback on code does not): each `=headN` or
+  `=item` line of a block pairs, in order, with the heading, `dt` or `li` it
+  renders as (the whole block from its first line when the counts differ or
+  the file's lines cannot be fetched, and what comes before the first), and
+  a run of that element and what follows to the next holds the feedback
+  whose line falls in it, at its end (a list item's before any list nested
+  in it); a speech-mark button on each run opens the line box for its first
+  line, an ordinary `side: new` line comment. The file's data loads before
+  the URL's tab is checked against its tabs, since `docs` depends on it. An
+  added file has its source alone, a deleted file its diff alone, and a
+  binary file or an image its source alone (its picture, or that it is
+  binary); one tab shows no tabs. The tab is the file's panel slot in the
+  URL (`cN=f138~v`, `~o` for `docs`); the file's first tab, its default,
+  writes nothing, so an empty slot (a guide or flag plan's `''` too) always
+  shows the default, and a panel the file has no tab for shows the default
+  as well. A `diff` guide step on the file switches it to `diff`, a `view`
   step to `source`. A line flag lands on `source` (`diff` for a deleted
-  file, on its old lines); on a file with no lines there it marks the
-  flag's line on the card (Flags). Leaving a step puts the reader's tab
-  back.
+  file, on its old lines); on a file with no lines there it marks the flag's
+  line on the card (Flags). Leaving a step puts the reader's tab back.
 - Each level's header (merge heads, then the commit's head, then the
   file's head) sticks under the page header and the levels above it while
   its level is on screen, and leaves with it, so the reader always sees

@@ -317,6 +317,7 @@ async function historyReview() {
         'c2 lib/Foo.pm sub name': 'Falls back to `anon` when no name was given.\n\n- POD updated to match.',
         'c9 lib/Bar.pm sub start': 'Starts the count from the stored value.',
         'c9 lib/Bar.pm sub stop': 'Stops the count and returns where it got to.',
+        'c4 README.md Foo': 'Introduces `Foo` to new readers.',
     };
     const order = {
         c1: ['share/logo.png', 'lib/Foo.pm', 'data.bin'],

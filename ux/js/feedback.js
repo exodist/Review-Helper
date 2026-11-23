@@ -29,7 +29,7 @@ function anchorOf(item) {
 }
 
 function tableKey(table) {
-    return `l${table.dataset.fid}:${table.dataset.sid ?? ''}:`;
+    return `l${table.dataset.fid}:`;
 }
 
 function boxKey(table, tr) {
@@ -315,12 +315,10 @@ export function lineClick(e) {
     const body = el('textarea', { rows: 3, required: true, placeholder: `Feedback on line ${line} (${side})` });
     const f = form('Add feedback', [body], async () => {
         const data = await loadFile(fid);
-        const sid = Number(table.dataset.sid);
-        const s = sid ? data.sections.find(x => x.id === sid) : null;
-        const hunks = !s && side === 'old' ? (await loadDiff(fid)).hunks : [];
+        const hunks = side === 'old' ? (await loadDiff(fid)).hunks : [];
         await post('api/feedback', {
             target: 'line', commit: commit.revision, path: file.path, line, side, body: body.value, iteration: review.iteration,
-            section: s ? { name: s.name, package: s.package ?? null } : diffLineSection(hunks, data.sections, line, side),
+            section: diffLineSection(hunks, data.sections, line, side),
         });
     });
     afterRow(row, el('tr', { class: 'fb-form', 'data-side': side, 'data-line': line }, el('td', { colspan: row.cells.length }, f)));
@@ -363,8 +361,9 @@ function headRow(card, line) {
 }
 
 // Where a comment not drawn is to be counted: the row closed over it, or
-// the head of the open card that stops short of it; null when nothing is
-// to be counted (drawn, in no entry, or a panel still loading).
+// the head of the open card that stops short of it (a section's comment
+// whose note is closed counts on its file's head); null when nothing is to
+// be counted (drawn, in no entry, or a panel still loading).
 function hiddenAt(fb) {
     if (!['commit', 'file', 'section', 'line'].includes(fb.target) || (fb.target === 'commit' && fb.topic != null)) return null;
     const at = entryOf(fb);
@@ -378,19 +377,15 @@ function hiddenAt(fb) {
         if (!card) return node.querySelector(':scope > .row');
     }
     if (!at.file) return null;
-    // The commit's diff or resolution tab stands in for its files.
     const fnode = $('f' + at.file.id);
     if (!fnode) return headRow(card, line);
     card = cardOf(fnode);
     if (!card) return fnode.querySelector(':scope > .row');
     if (fb.target === 'file') return null;
-    const s = fb.section && (fileData.get(at.file.id)?.sections ?? []).find(x => sameSection(x, fb.section));
-    // The file's diff or file tab stands in for its sections.
-    const snode = s && !card.querySelector(':scope > .panel') ? $('s' + s.id) : null;
-    if (!snode) return fb.target === 'section' ? (card.querySelector(':scope > .panel') ? headRow(card, false) : null) : headRow(card, line);
-    const scard = cardOf(snode);
-    if (!scard) return snode.querySelector(':scope > .row');
-    return line ? headRow(scard, line) : null;
+    // A section whose file shows no note of that name keeps its comment in
+    // the summary instead (isAway).
+    if (fb.target === 'section' && !(fileData.get(at.file.id)?.sections ?? []).some(x => sameSection(x, fb.section))) return null;
+    return headRow(card, line);
 }
 
 // Count the comments not drawn on badges where the page stops short of them.
@@ -441,18 +436,14 @@ function countBadge(b, fbs) {
     b.querySelector('.n').textContent = String(n);
 }
 
-// Go to a comment: a line comment on the tab that shows its line (its
-// section's diff when that has it, else the file's diff, or the whole file
-// for a new line the diff leaves out), any other with its item's card.
+// Go to a comment: a line comment on the tab that shows its line (the
+// file's diff, or its source for a new line the diff leaves out), a
+// section's with its note open, any other with its item's card.
 async function showComment(fb) {
     const { commit, file } = entryOf(fb) ?? {};
     if (!commit) return;
     if (fb.target === 'line') {
         const reveal = { path: file.path, side: fb.side, line: fb.line };
-        const s = fb.section && (await loadFile(file.id)).sections.find(x => sameSection(x, fb.section));
-        if (s && lineInHunks((await loadDiff(file.id, s.id)).hunks ?? [], fb.line, fb.side)) {
-            return navigate({ type: 'section', commit, file, section: fb.section, panel: 'd', reveal });
-        }
         const inDiff = lineInHunks((await loadDiff(file.id)).hunks ?? [], fb.line, fb.side);
         const panel = !inDiff && fb.side === 'new' && filePanels(file).includes('v') ? 'v' : 'd';
         return navigate({ type: 'file', commit, file, panel, reveal });

@@ -4,6 +4,7 @@ import {
     encodeState, decodeState, unifiedRows, splitRows, textBlocks, inlineCode, sameSection,
     commitTree, subtree, stepChanges, mergePath, firstLine, flagSide, webUrl, isSvg, identityLine, staleReview,
     commitPanels, filePanels, shownPanel, panelSlot, needsSplit, fileLabel, renameBadge, renameFact, entryLabel, journalPlan,
+    noteLine, withDefinitions,
 } from './logic.js';
 // These modules import from this one. None of them uses its imports while
 // loading, so the cycle is safe.
@@ -118,8 +119,8 @@ export function loadFile(id) {
     });
 }
 
-export function loadDiff(fid, sid) {
-    return cached(`diff:${fid}:${sid ?? ''}`, () => getJSON(`api/diff/${fid}` + (sid ? `?section=${sid}` : '')));
+export function loadDiff(fid) {
+    return cached(`diff:${fid}`, () => getJSON(`api/diff/${fid}`));
 }
 
 async function loadReview(it) {
@@ -209,12 +210,12 @@ function cstate(s, cid) {
     return (s.commits[cid] ??= { panel: '', commits: {}, files: {} });
 }
 
-// Open the merges a commit sits in, down to it.
+// Open the merges a commit sits in, down to it. A merge's commits show
+// under whichever tab it shows, so its tab stays.
 function openPath(s, c) {
     let child = c;
     for (const m of mergePath(tree, c).reverse()) {
         const ms = cstate(s, m.id);
-        ms.panel = '';
         ms.commits[child.id] = true;
         child = m;
     }
@@ -224,13 +225,9 @@ function dropBelow(s, c) {
     for (const k of subtree(tree, c).slice(1)) delete s.commits[k.id];
 }
 
-function isMerge(c) {
-    return tree.kids.has(c.id);
-}
-
 // The panels a commit's or a file's tabs show (commitPanels, filePanels).
 function tabsOf(item) {
-    return item.type === 'commit' ? commitPanels(item.commit, isMerge(item.commit)) : filePanels(item.file);
+    return item.type === 'commit' ? commitPanels(item.commit) : filePanels(item.file);
 }
 
 // The panel of an item shown as a card (a commit's or file's slot resolved
@@ -241,8 +238,7 @@ function panelOf(item) {
     const c = item.commit;
     if (item.type === 'commit') return mergePath(tree, c).length && !state.commits[c.merge_id]?.commits[c.id] ? undefined : shownPanel(tabsOf(item), cs?.panel ?? '');
     const fs = cs?.files[item.file.id];
-    if (item.type === 'file') return fs && shownPanel(tabsOf(item), fs.panel);
-    return fs?.sections[item.section.id];
+    return fs && shownPanel(tabsOf({ type: 'file', file: item.file }), fs.panel);
 }
 
 // reveal ({ sel, side, line }) names a line to scroll to once a panel's line
@@ -264,15 +260,14 @@ export function go(mutate, at, reveal, hold, replace = false) {
     else location.hash = hash;
 }
 
-// Opening a commit collapses anything under it, but opening its panel keeps
-// its files' state, hidden under the panel. Opening a file keeps the sections
-// it has expanded and the commit's other files, and switches the commit to
-// its list tab; opening a section switches its file to its list tab too.
-// Panel undefined keeps the panel the item already shows, and a
-// section newly expanded shows its diff. `also` changes the state first (the
-// guide step, and undoing what the step left changed); a function it returns
-// is called with the state once the item is open. `reveal` and `hold` are
-// passed to go().
+// Opening a commit collapses anything under it, or, for a guide's diff step
+// on it (item.files), opens every file of it on its default tab. Opening a
+// file keeps the notes it has open and the commit's other files; opening a
+// section opens its file and the section's inline note. Panel undefined
+// keeps the tab the item (a section's file) already shows. `also` changes
+// the state first (the guide step, and undoing what the step left changed);
+// a function it returns is called with the state once the item is open.
+// `reveal` and `hold` are passed to go().
 export function open(item, panel, also, reveal, hold) {
     const cid = item.commit.id;
     const fid = item.file?.id;
@@ -281,8 +276,8 @@ export function open(item, panel, also, reveal, hold) {
         openPath(s, item.commit);
         if (item.type === 'commit') {
             dropBelow(s, item.commit);
-            const next = panelSlot(tabsOf(item), panel ?? panelOf(item) ?? '');
-            s.commits[cid] = { panel: next, commits: {}, files: next ? s.commits[cid]?.files ?? {} : {} };
+            const files = item.files ? Object.fromEntries(item.commit.files.map(f => [f.id, { panel: '', sections: {} }])) : {};
+            s.commits[cid] = { panel: panelSlot(tabsOf(item), panel ?? panelOf(item) ?? ''), commits: {}, files };
             return;
         }
         const cs = cstate(s, cid);
@@ -290,16 +285,9 @@ export function open(item, panel, also, reveal, hold) {
             cs.view = item.path;
             return;
         }
-        // The commit's diff tab stands in for its files; a target among them
-        // switches the commit to its list tab.
-        cs.panel = '';
-        if (item.type === 'file') {
-            cs.files[fid] = { panel: panelSlot(tabsOf(item), panel ?? panelOf(item) ?? ''), sections: cs.files[fid]?.sections ?? {} };
-            return;
-        }
         const fs = (cs.files[fid] ??= { panel: '', sections: {} });
-        fs.panel = '';
-        fs.sections[sid] = panel ?? panelOf(item) ?? 'd';
+        fs.panel = panelSlot(tabsOf({ type: 'file', file: item.file }), panel ?? panelOf(item) ?? '');
+        if (item.type === 'section') fs.sections[sid] = '';
     };
     const at = { commit: 'c' + cid, blob: 'b' + cid, file: 'f' + fid, section: 's' + sid }[item.type];
     go(s => {
@@ -323,7 +311,7 @@ export async function navigate(plan, g, first) {
         return after => { after.u = stepChanges(before, after) };
     };
     if (plan.type === 'summary') return go(also, 'summary');
-    const item = { type: plan.type, commit: plan.commit, file: plan.file, path: plan.path };
+    const item = { type: plan.type, commit: plan.commit, file: plan.file, path: plan.path, files: plan.files };
     if (plan.section) {
         const data = await loadFile(plan.file.id);
         item.section = data.sections.find(s => sameSection(s, plan.section));
@@ -332,16 +320,14 @@ export async function navigate(plan, g, first) {
     }
     const r = plan.reveal;
     const f = r && plan.commit.files.find(x => x.path === r.path);
-    const sel = f ? panelSel(plan.panel, f, item.section) : r && plan.type === 'blob' ? blobSel(plan.commit.revision, r.path) : null;
+    const sel = f ? panelSel(plan.panel, f) : r && plan.type === 'blob' ? blobSel(plan.commit.revision, r.path) : null;
     open(item, plan.panel, also, sel && { sel, side: r.side, line: r.line });
 }
 
-// The line table of the panel a plan opens, so the reveal skips the other
-// tables of the same file: an expanded section's diff, or the file's.
-function panelSel(panel, f, section) {
+// The line table of the tab a plan opens. Panel '' is the file's default.
+function panelSel(panel, f) {
     const fid = `[data-fid="${f.id}"]`;
-    if (panel === 'v') return 'table.code-view' + fid;
-    return 'table.diff' + fid + (section ? `[data-sid="${section.id}"]` : ':not([data-sid])');
+    return ((panel || filePanels(f)[0]) === 'v' ? 'table.code-view' : 'table.diff') + fid;
 }
 
 function blobSel(revision, path) {
@@ -357,6 +343,8 @@ function tryReveal() {
         if (!row) continue;
         pendingReveal = null;
         row.scrollIntoView({ block: 'center' });
+        // The page's own scroll, not the reader's.
+        placed = { hold: placed?.hold ?? null, y: scrollY };
         return;
     }
 }
@@ -470,11 +458,6 @@ async function pictured(node) {
     return node;
 }
 
-// A panel opens in place: when the item is on screen, the page holds still.
-function togglePanel(item, panel) {
-    open(item, panelOf(item) === panel ? '' : panel, null, null, holdOf(item));
-}
-
 // A commit's or file's tab shows in place too, keeping what is expanded
 // under it.
 function showTab(item, panel) {
@@ -486,9 +469,9 @@ function showTab(item, panel) {
     }, 'c' + item.commit.id, null, holdOf(item));
 }
 
-// A merged-in commit's, file's or section's row expands and collapses in
-// place, collapsed from its head stuck over a card scrolled above too.
-// Collapsing a commit drops everything under it.
+// A merged-in commit's or file's row expands and collapses in place,
+// collapsed from its head stuck over a card scrolled above too. Collapsing a
+// commit drops everything under it.
 function toggleRow(item) {
     const hold = holdOf(item);
     if (panelOf(item) === undefined) return open(item, undefined, null, null, hold);
@@ -500,8 +483,7 @@ function toggleRow(item) {
         }, 'c' + c.id, null, hold);
     }
     const fid = item.file.id;
-    if (item.type === 'file') return go(s => { delete cstate(s, item.commit.id).files[fid] }, 'f' + fid, null, hold);
-    go(s => { delete cstate(s, item.commit.id).files[fid].sections[item.section.id] }, 's' + item.section.id, null, hold);
+    go(s => { delete cstate(s, item.commit.id).files[fid] }, 'f' + fid, null, hold);
 }
 
 // Drop anything in the URL that does not belong to the loaded iteration.
@@ -546,6 +528,7 @@ async function apply() {
         for (const c of tree.mainline) {
             if (rendered[c.id]?.spec !== sectionSpec(c) && !redrawFiles(c)) renderCommit(c);
         }
+        for (const host of $('main').querySelectorAll(NOTE_HOSTS)) syncNotes(host);
         renderTree();
         syncCommentBadges();
         if (focusId && !focused.isConnected) $(focusId)?.querySelector(focusSel)?.focus({ preventScroll: true });
@@ -612,54 +595,32 @@ function rerenderAll() {
 // ---- widgets ----
 
 // Each maker returns a widget element for an item, or null.
-export const widgetMakers = [
-    // A commit or file picks its panel from its tabs (tabsBar).
-    item => (item.type === 'section' ? panelButton(item, 'd', 'diff', 'Show the diff') : null),
-    item => (item.type === 'section' ? panelButton(item, 'v', 'file', 'View the whole file after this commit') : null),
-    feedbackButton,
-    requestButton,
-];
+export const widgetMakers = [feedbackButton, requestButton];
 
 export function widgetBar(item) {
     return el('span', { class: 'widgets' }, widgetMakers.map(make => make(item)));
 }
 
-function panelButton(item, panel, label, title) {
-    return el('button', {
-        class: 'tool' + (panelOf(item) === panel ? ' active' : ''),
-        title,
-        'aria-pressed': String(panelOf(item) === panel),
-        onclick: e => {
-            e.stopPropagation();
-            togglePanel(item, panel);
-        },
-    }, label);
-}
-
-// A commit's or file's tabs (tabsOf). A commit's: list (its files, or a
-// merge's commits, as rows), diff (the whole commit's diff) and, for a merge
-// that resolved conflicts, resolution. A file's: list (its sections), diff
-// and file (the whole file after the commit). Each other tab shows its panel
-// in place of the list; an item with nothing to list has no list tab and
-// opens on its first other tab. Fewer than two choices show no tabs at all.
-// One choice of a few, so a radio group, the tab shown checked.
+// A commit's or file's tabs (tabsOf). A commit's: details (its message),
+// notes (the agent's what, why and how) and, for a merge that resolved
+// conflicts, resolution; its files, or a merge's commits, show under
+// whichever. A file's: diff and source (the whole file after the commit).
+// Fewer than two choices show no tabs at all. One choice of a few, so a
+// radio group, the tab shown checked.
 const TABS = {
-    d: ['diff', 'Show the whole diff'],
+    m: ['details', 'Show the commit message'],
+    n: ['notes', "Show the agent's notes: what, why and how"],
     r: ['resolution', 'Show how the merge resolved its conflicts'],
-    v: ['file', 'View the whole file after this commit'],
+    d: ['diff', 'Show the diff'],
+    v: ['source', 'Show the whole file after this commit'],
 };
-
-function listTitle(item) {
-    if (item.type === 'file') return 'Show the sections';
-    return isMerge(item.commit) ? 'Show the commits it brought in' : 'Show the files';
-}
 
 function tabsBar(item) {
     const panels = tabsOf(item);
     if (panels.length < 2) return null;
     const shown = panelOf(item);
     const tab = panel => {
-        const [label, title] = panel ? TABS[panel] : ['list', listTitle(item)];
+        const [label, title] = TABS[panel];
         return el('button', {
             class: shown === panel ? 'active' : null,
             title,
@@ -715,8 +676,8 @@ function toggleButton(label, expanded, cls, title) {
         expanded ? '▾ ' : '▸ ', label);
 }
 
-// One level of the page, whatever its kind (commit, merge, file, section,
-// blob, which sets its color): closed, a one-line row; open, a card whose
+// One level of the page, whatever its kind (commit, merge, file, blob,
+// which sets its color): closed, a one-line row; open, a card whose
 // head carries the same title and parts, then its tabs and widgets, with
 // the item's form slot and its body under it. The title is a heading of
 // tag, or a span; rowParts show only in the row. onToggle, when given,
@@ -834,9 +795,15 @@ function commitLabel(c) {
     return entryLabel(c, review.commits);
 }
 
+// A commit's state as drawn: open notes are kept in step in place
+// (syncNotes), so they are left out.
+function drawnState(cs) {
+    return cs && { ...cs, files: Object.fromEntries(Object.entries(cs.files ?? {}).map(([fid, fs]) => [fid, { ...fs, sections: {} }])) };
+}
+
 // Everything a mainline section shows, to tell when it must be redrawn.
 function sectionSpec(c) {
-    return subtree(tree, c).map(x => encodeCommit(state.commits[x.id])).join('|');
+    return subtree(tree, c).map(x => encodeCommit(drawnState(state.commits[x.id]))).join('|');
 }
 
 function renderCommit(c) {
@@ -849,7 +816,7 @@ function renderCommit(c) {
 // the rest, to tell when only some files changed.
 function drawnParts(c) {
     return new Map(subtree(tree, c).map(x => {
-        const cs = state.commits[x.id];
+        const cs = drawnState(state.commits[x.id]);
         const files = new Map(Object.entries(cs?.files ?? {}).map(([fid, fs]) => [fid, encodeCommit({ files: { [fid]: fs } })]));
         return [x.id, { rest: encodeCommit(cs && { ...cs, files: {} }), files }];
     }));
@@ -883,9 +850,8 @@ function redrawFiles(c) {
 
 // A commit or merge: a mainline one is always open, its section carrying
 // its id; one a merge brought in is a row in that merge until opened. Its
-// diff or resolution tab shows in place of its files or commits, right
-// under its summary and the flags no row carries; their state stays, to show
-// again on the list tab.
+// tab (details, notes or resolution) shows right under its head, then the
+// flags no row carries, then its commits or files.
 function commitView(c) {
     const item = { type: 'commit', commit: c };
     const cs = state.commits[c.id];
@@ -900,24 +866,29 @@ function commitView(c) {
         return levelNode({ ...node, rowParts: [flagBadge(item), gist ? el('span', { class: 'gist' }, inline(gist)) : null] });
     }
     const { files, pending } = orderedFiles(c);
-    const date = c.authored ? new Date(c.authored * 1000).toLocaleString() : null;
-    const panel = panelBox(item, shownPanel(tabsOf(item), cs?.panel ?? ''));
-    const list = !kids && !panel && tabsOf(item).includes('');
+    const panel = shownPanel(tabsOf(item), cs?.panel ?? '');
     return levelNode({ ...node, tabs: tabsBar(item), body: [
-        el('div', { class: 'meta' }, el('code', {}, c.revision.slice(0, 12)), c.author ? ' ' + c.author : '', date ? ' ' + date : ''),
-        facts([['Renamed', renameFact(c.files)]]),
-        proseBlock('What', c.what),
-        proseBlock('Why', c.why),
-        proseBlock('How', c.how),
-        el('details', {}, el('summary', {}, 'Commit message'), el('pre', { class: 'message' }, c.message)),
+        commitPanel(item, panel),
         cardFlagList(item),
-        panel,
-        kids && !panel ? [el('h3', {}, 'Commits'), el('div', { class: 'commit-list' }, kids.map(commitView))] : null,
+        kids ? [el('h3', {}, 'Commits'), el('div', { class: 'commit-list' }, kids.map(commitView))] : null,
         cs?.view ? blobView(c, cs.view) : null,
-        list ? el('h3', {}, 'Files', pending ? el('span', { class: 'pending', title: 'The agent has not set a reading order; showing A–Z' }, ' reading order pending') : null) : null,
-        list ? el('div', { class: 'files' }, files.map(f => fileView(c, f, cs?.files[f.id]))) : null,
+        files.length ? el('h3', {}, 'Files', pending ? el('span', { class: 'pending', title: 'The agent has not set a reading order; showing A–Z' }, ' reading order pending') : null) : null,
+        files.length ? el('div', { class: 'files' }, files.map(f => fileView(c, f, cs?.files[f.id]))) : null,
         notesSlot(item),
     ] });
+}
+
+// What a commit's tab shows: its details (who, when, what it renamed, and
+// its message), the agent's notes, or a merge's resolution.
+function commitPanel(item, panel) {
+    const c = item.commit;
+    if (panel === 'r') return panelBox(item, panel);
+    if (panel === 'n') return el('div', { class: 'tab-body' }, proseBlock('What', c.what), proseBlock('Why', c.why), proseBlock('How', c.how));
+    const date = c.authored ? new Date(c.authored * 1000).toLocaleString() : null;
+    return el('div', { class: 'tab-body' },
+        el('div', { class: 'meta' }, el('code', {}, c.revision.slice(0, 12)), c.author ? ' ' + c.author : '', date ? ' ' + date : ''),
+        facts([['Renamed', renameFact(c.files)]]),
+        el('pre', { class: 'message' }, c.message));
 }
 
 // A file shown whole as it is at a commit that need not have changed it, as
@@ -941,25 +912,24 @@ async function fillBlob(box, c, path) {
     if (kind === 'binary') return box.replaceChildren(el('p', { class: 'missing' }, 'Binary file.'));
     const lines = await contentLines(c.revision, path, kind);
     if (!lines) return box.replaceChildren(el('p', { class: 'missing' }, 'Not in this commit.'));
-    box.replaceChildren(codeTable({ 'data-revision': c.revision, 'data-path': path }, lines, null, []));
+    box.replaceChildren(codeTable({ 'data-revision': c.revision, 'data-path': path }, lines));
     decorateIn(box);
 }
 
 const STATUS_LABEL = { A: 'added', D: 'deleted', M: 'modified', R: 'renamed' };
 
 // A file as a one-line row that expands in place, or, expanded (fs
-// defined), as a card with its tabs, facts, summary, the flags no section
-// row carries, and its sections or the panel its tab shows in their place
-// (their state stays, to show again on the list tab). The row shows only
-// the path (its color tells the status, its tooltip says it), the counts and
-// the flags, as a section's row does.
+// defined), as a card with its tabs, facts, the flags none of its notes
+// carry, and the panel its tab shows. The row shows only the path (its
+// color tells the status, its tooltip says it), the counts and the flags.
+// The agent's notes on it and its sections open inside the panel (see
+// Inline notes).
 function fileView(c, f, fs) {
     const item = { type: 'file', commit: c, file: f };
     const node = { kind: 'file', cls: 'file', id: 'f' + f.id, open: !!fs, label: fileLabel(f), tip: `${fileLabel(f)} (${STATUS_LABEL[f.status]})`,
         labelCls: sizeClass(f), parts: [renameTag(f), counts(f), flagBadge(item)], item, onToggle: () => toggleRow(item) };
     if (!fs) return levelNode(node);
     const data = fileData.get(f.id);
-    const shown = shownPanel(tabsOf(item), fs.panel);
     const size = f.size_before == null && f.size_after == null ? null
         : `${f.size_before ?? '—'} → ${f.size_after ?? '—'} ${f.size_unit}`;
     return levelNode({ ...node, tabs: tabsBar(item), body: [
@@ -971,12 +941,8 @@ function fileView(c, f, fs) {
             ['Object system', f.object_system],
             ['Paradigms', f.paradigms],
         ]),
-        proseBlock('What changed', f.what),
-        !data.sections.length && needsSplit(f) && f.split_source === 'none' ? el('p', { class: 'meta' }, 'No sections yet: the agent has not split this file.') : null,
         cardFlagList(item, data.sections),
-        panelBox(item, shown),
-        !shown && data.sections.length ? el('h3', {}, 'Sections') : null,
-        !shown && data.sections.length ? el('div', { class: 'sections' }, data.sections.map(s => sectionView(c, f, s, fs.sections[s.id]))) : null,
+        panelBox(item, shownPanel(tabsOf(item), fs.panel)),
         notesSlot(item),
     ] });
 }
@@ -987,27 +953,114 @@ function renameTag(f) {
     return badge ? el('span', { class: 'tag', title: `Renamed from ${f.old_path}` }, badge) : null;
 }
 
-// A section as a one-line row that expands in place, or, expanded (panel
-// defined), as a card with its summary, docs and panel.
-function sectionView(c, f, s, panel) {
+// ---- inline notes ----
+
+// The agent's notes on a file and on each section of it open in place, in
+// whichever tab shows their line, above the line a section starts on
+// (logic.js noteLine) or, for the file's own, its first line shown; a mark in
+// that line's gutter opens and closes them. They start closed. The open ones
+// are the file's sections in the view state, the file's own as section 0;
+// they are kept in step with it in place (syncNotes), never by drawing the
+// file again. A panel with no lines (a picture, a binary file, no line
+// changes) holds a note host instead, for the file's own.
+const NOTE_HOSTS = 'table[data-fid], .note-host[data-fid]';
+
+function noteHost(f) {
+    return el('div', { class: 'note-host', 'data-fid': f.id });
+}
+
+// Put the note marks in a host and its notes in step with the view state.
+function placeNotes(host) {
+    for (const m of host.querySelectorAll('.note-mark')) m.remove();
+    const fid = Number(host.dataset.fid);
+    const { file } = fileIndex.get(fid);
+    const sections = fileData.get(fid)?.sections ?? [];
+    const spots = [{ sid: 0, side: flagSide(file), line: 1 }, ...sections.map(s => ({ sid: s.id, section: s, ...noteLine(s) })).filter(x => x.line)];
+    for (const spot of spots) {
+        let row = host;
+        if (host.matches('table')) {
+            // The file's own note goes on the first line shown when its first
+            // line is not.
+            row = host.querySelector(`tr[data-${spot.side}="${spot.line}"]`) ?? (spot.sid ? null : host.querySelector('tr[data-old], tr[data-new]'));
+            if (!row) continue;
+        }
+        else if (spot.sid) continue;
+        row.id = `n${fid}.${spot.sid}`;
+        const cell = row.matches('tr') ? row.querySelector(`td.ln[data-side="${spot.side}"]`) ?? row.querySelector('td.ln') : row;
+        cell.prepend(noteMark(file, spot.section));
+    }
+    syncNotes(host);
+}
+
+function noteMark(f, s) {
+    const what = s ? `the agent's notes on ${s.name}` : "the agent's notes on this file";
+    return el('button', { class: 'note-mark', type: 'button', 'data-note': s ? s.id : 0, title: `Show ${what}`, 'aria-label': `Show ${what}`, 'aria-expanded': 'false' },
+        el('span', { 'aria-hidden': 'true' }, 'i'), s ? null : el('span', { class: 'label' }, 'notes'));
+}
+
+// Open the notes the view state has open in a host, and close the others.
+function syncNotes(host) {
+    const fid = Number(host.dataset.fid);
+    const { commit } = fileIndex.get(fid);
+    const open = state.commits[commit.id]?.files[fid]?.sections ?? {};
+    for (const n of host.querySelectorAll('.note-row')) if (!(n.dataset.note in open)) n.remove();
+    for (const m of host.querySelectorAll('.note-mark')) {
+        const sid = m.dataset.note;
+        const shown = sid in open;
+        m.setAttribute('aria-expanded', String(shown));
+        m.title = m.title.replace(/^(Show|Hide)/, shown ? 'Hide' : 'Show');
+        if (!shown || host.querySelector(`.note-row[data-note="${sid}"]`)) continue;
+        const anchor = m.closest('tr') ?? host;
+        const note = noteView(fid, Number(sid));
+        const box = anchor.matches('tr')
+            ? el('tr', { class: 'note-row', 'data-note': sid }, el('td', { colspan: anchor.cells.length }, note))
+            : el('div', { class: 'note-row', 'data-note': sid }, note);
+        box.id = Number(sid) ? 's' + sid : null;
+        anchor.before(box);
+    }
+}
+
+// A note: the file's what (and that it is not split yet), or a section's
+// name, flags, what and documentation, with its feedback and requests.
+function noteView(fid, sid) {
+    const { file: f, commit: c } = fileIndex.get(fid);
+    if (!sid) {
+        return el('div', { class: 'inline-note' },
+            proseBlock('What changed', f.what),
+            !fileData.get(fid).sections.length && needsSplit(f) && f.split_source === 'none' ? el('p', { class: 'meta' }, 'No sections yet: the agent has not split this file.') : null);
+    }
+    const s = fileData.get(fid).sections.find(x => x.id === sid);
     const item = { type: 'section', commit: c, file: f, section: s };
-    const node = { kind: 'section', cls: 'section', id: 's' + s.id, open: panel !== undefined, label: s.name,
-        labelCls: s.deleted ? 'deleted' : null, parts: [counts(s), flagBadge(item)], item, onToggle: () => toggleRow(item) };
-    if (panel === undefined) return levelNode(node);
     const docs = el('div', { class: 'docs' });
     if (s.doc_ranges.length) track(docs, fillDocs(docs, f, s).catch(showError));
-    return levelNode({ ...node, body: [
-        el('div', { class: 'section-body' + (s.doc_ranges.length ? ' with-docs' : '') },
-            el('div', {},
-                facts([
-                    ['Package', s.package],
-                    ['Deleted', s.deleted ? 'yes' : null],
-                ]),
-                proseBlock('What changed', s.what)),
-            docs),
-        notesSlot(item),
-        panelBox(item, panel),
-    ] });
+    return el('div', { class: 'inline-note' },
+        el('div', { class: 'head' },
+            el('div', { class: 'row' }, el('span', { class: 'title' + (s.deleted ? ' deleted' : '') }, s.name), s.package ? el('span', { class: 'meta' }, s.package) : null,
+                s.deleted ? el('span', { class: 'meta' }, 'deleted') : null, counts(s), flagBadge(item)),
+            widgetBar(item)),
+        formSlot(item),
+        proseBlock('What changed', s.what),
+        docs,
+        notesSlot(item));
+}
+
+// A note mark opens or closes its note in place, its line staying where it
+// is on screen. Returns whether the click was on one.
+function noteClick(e) {
+    const m = e.target.closest('.note-mark');
+    if (!m) return false;
+    const host = m.closest(NOTE_HOSTS);
+    const fid = Number(host.dataset.fid);
+    const cid = fileIndex.get(fid).commit.id;
+    const sid = m.dataset.note;
+    const anchor = m.closest('tr') ?? host;
+    const hold = { id: anchor.id, top: anchor.getBoundingClientRect().top, sticks: -Infinity };
+    go(s => {
+        const open = cstate(s, cid).files[fid].sections;
+        if (sid in open) delete open[sid];
+        else open[sid] = '';
+    }, 'f' + fid, null, hold);
+    return true;
 }
 
 // Documentation the backend rendered arrives as doc_html (standards/API.md,
@@ -1016,15 +1069,14 @@ async function fillDocs(box, f, s) {
     if (s.doc_html != null) return box.append(el('h3', {}, 'Documentation'), el('div', { class: 'pod', html: s.doc_html }));
     const lines = await newLines(f);
     if (!lines) return;
-    box.append(el('h3', {}, 'Documentation'), codeTable({ 'data-fid': f.id }, lines, l => inRanges(l, s.doc_ranges), []));
-    decorateIn(box);
+    box.append(el('h3', {}, 'Documentation'), codeTable({ class: 'code-view doc-lines' }, lines, l => inRanges(l, s.doc_ranges)));
 }
 
-// ---- diff and file panels ----
+// ---- diff and source panels ----
 
 function panelBox(item, panel) {
     if (!panel) return null;
-    const box = el('div', { class: 'panel' + (panel === 'v' ? ' view' : '') }, el('p', { class: 'missing loading' }, 'Loading…'));
+    const box = el('div', { class: 'panel' }, el('p', { class: 'missing loading' }, 'Loading…'));
     const fill = { d: fillDiff, v: fillView, r: fillResolution }[panel];
     // Filled, the panel shows the line comments it has; the others are
     // counted where the page stops short of them.
@@ -1035,27 +1087,23 @@ function panelBox(item, panel) {
 }
 
 async function fillDiff(box, item) {
-    if (item.type !== 'commit') box.replaceChildren(await fileDiff(item.file, item.section?.id));
-    else {
-        const parts = await Promise.all(orderedFiles(item.commit).files.map(async f =>
-            el('div', { class: 'file-diff' }, el('h4', { class: sizeClass(f) }, fileLabel(f), ' ', renameTag(f)), await fileDiff(f))));
-        box.replaceChildren(...parts);
-    }
+    const f = item.file;
+    const shown = await fileDiff(f);
+    box.replaceChildren(...[shown.matches('table') ? null : noteHost(f), shown].filter(Boolean));
     decorateIn(box);
 }
 
-async function fileDiff(f, sid) {
-    const c = fileIndex.get(f.id).commit;
-    if (f.kind === 'image') return pictured(beforeAfter(c, f));
-    const diff = await loadDiff(f.id, sid);
+async function fileDiff(f) {
+    const diff = await loadDiff(f.id);
     if (diff.binary || f.kind === 'binary') return el('p', { class: 'missing' }, 'Binary file; no diff.');
     if (!diff.hunks.length) return el('p', { class: 'missing' }, 'No line changes.');
-    const [oldL, newL] = await Promise.all([oldLines(f), newLines(f)]);
-    return diffTable(diff.hunks, oldL, newL, { 'data-fid': f.id, 'data-sid': sid });
+    const [oldL, newL, data] = await Promise.all([oldLines(f), newLines(f), loadFile(f.id)]);
+    return diffTable(withDefinitions(diff.hunks, data.sections), oldL, newL, { 'data-fid': f.id });
 }
 
 // Hunks as a unified or side-by-side table; oldL and newL are the
-// highlighted lines of each side, or null to show the hunks' own text.
+// highlighted lines of each side, or null to show the hunks' own text. A
+// definition line withDefinitions put in is marked def.
 function diffTable(hunks, oldL, newL, attrs) {
     const code = (lines, n, text) => lines?.[n - 1] ?? escapeHtml(text);
     const cls = { ' ': 'ctx', '-': 'del', '+': 'add' };
@@ -1065,33 +1113,28 @@ function diffTable(hunks, oldL, newL, attrs) {
             ? `<td class="ln ${cls[x.type]}" data-side="${x === r.left ? 'old' : 'new'}">${x.line}</td><td class="code ${cls[x.type]}">${code(lines, x.line, x.text)}</td>`
             : '<td class="ln none"></td><td class="code none"></td>';
         for (const r of splitRows(hunks)) {
-            html += r.kind === 'part' ? `<tr class="part"><td colspan="4">${escapeHtml(r.label)}</td></tr>`
-                : r.kind === 'hunk' ? `<tr class="hunk"><td colspan="4">${escapeHtml(r.header)}</td></tr>`
-                : `<tr${r.left ? ` data-old="${r.left.line}"` : ''}${r.right ? ` data-new="${r.right.line}"` : ''}>${side(r, r.left, oldL)}${side(r, r.right, newL)}</tr>`;
+            html += r.kind === 'hunk' ? `<tr class="hunk"><td colspan="4">${escapeHtml(r.header)}</td></tr>`
+                : `<tr${r.def ? ' class="def"' : ''}${r.left ? ` data-old="${r.left.line}"` : ''}${r.right ? ` data-new="${r.right.line}"` : ''}>${side(r, r.left, oldL)}${side(r, r.right, newL)}</tr>`;
         }
     }
     else {
         for (const r of unifiedRows(hunks)) {
-            if (r.kind === 'part') {
-                html += `<tr class="part"><td colspan="3">${escapeHtml(r.label)}</td></tr>`;
-                continue;
-            }
             if (r.kind === 'hunk') {
                 html += `<tr class="hunk"><td colspan="3">${escapeHtml(r.header)}</td></tr>`;
                 continue;
             }
             const text = r.type === '-' ? code(oldL, r.old, r.text) : code(newL, r.new, r.text);
-            html += `<tr class="${cls[r.type]}"${r.old ? ` data-old="${r.old}"` : ''}${r.new ? ` data-new="${r.new}"` : ''}>`
+            html += `<tr class="${cls[r.type]}${r.def ? ' def' : ''}"${r.old ? ` data-old="${r.old}"` : ''}${r.new ? ` data-new="${r.new}"` : ''}>`
                 + `<td class="ln" data-side="old">${r.old ?? ''}</td><td class="ln" data-side="new">${r.new ?? ''}</td><td class="code">${text}</td></tr>`;
         }
     }
     return el('table', { class: 'diff ' + diffMode, ...attrs, html: '<tbody>' + html + '</tbody>' });
 }
 
-// The file before and after the commit, side by side: an image's diff, and
-// the picture atop an SVG's file tab (SVG is also diffed as text).
-function beforeAfter(c, f, preview) {
-    return el('div', { class: 'images' + (preview ? ' preview' : '') },
+// The file before and after the commit, side by side: the picture atop an
+// SVG's source tab (SVG is also diffed as text).
+function beforeAfter(c, f) {
+    return el('div', { class: 'images preview' },
         f.status !== 'A' && c.parent ? el('figure', {}, el('img', { src: contentUrl(c.parent, f.old_path || f.path), alt: 'before' }), el('figcaption', {}, 'before')) : null,
         f.status !== 'D' ? el('figure', {}, el('img', { src: contentUrl(c.revision, f.path), alt: 'after' }), el('figcaption', {}, 'after')) : null);
 }
@@ -1106,28 +1149,29 @@ async function fillResolution(box, item) {
         el('div', { class: 'file-diff' }, el('h4', {}, f.path), diffTable(f.hunks, null, null, { 'data-merge': item.commit.id }))));
 }
 
+// A file's source: its lines, an image's picture, or that it is binary; an
+// SVG's picture above its lines.
 async function fillView(box, item) {
     const f = item.file;
     const c = item.commit;
-    if (f.status === 'D') return box.replaceChildren(el('p', { class: 'missing' }, 'Deleted in this commit.'));
-    if (f.kind === 'image') return box.replaceChildren(await pictured(el('img', { src: contentUrl(c.revision, f.path), alt: f.path })));
-    if (f.kind === 'binary') return box.replaceChildren(el('p', { class: 'missing' }, 'Binary file.'));
-    const lines = await newLines(f);
-    const marks = item.section ? [...item.section.ranges, ...item.section.doc_ranges] : [];
-    // A file's own tab shows an SVG as a picture too, above its source.
-    const picture = item.type === 'file' && isSvg(f.path) ? beforeAfter(c, f, true) : null;
-    // Its size is known before the table goes in, so a reveal in the box
-    // stays put.
-    if (picture) await pictured(picture);
-    box.replaceChildren(...[picture, codeTable({ 'data-fid': f.id }, lines || [], null, marks)].filter(Boolean));
-    const first = box.querySelector('tr.mark');
-    if (first) box.scrollTop = first.offsetTop - 40;
+    if (f.kind === 'image') box.replaceChildren(noteHost(f), await pictured(el('img', { src: contentUrl(c.revision, f.path), alt: f.path })));
+    else if (f.kind === 'binary') box.replaceChildren(noteHost(f), el('p', { class: 'missing' }, 'Binary file.'));
+    else {
+        const lines = await newLines(f);
+        const picture = isSvg(f.path) ? beforeAfter(c, f) : null;
+        // Its size is known before the table goes in, so a reveal in the box
+        // stays put.
+        if (picture) await pictured(picture);
+        box.replaceChildren(...[picture, codeTable({ 'data-fid': f.id }, lines || [])].filter(Boolean));
+    }
     decorateIn(box);
 }
 
 // Lines as a numbered table; attrs say whose lines they are (see decorateIn),
-// `only` filters which lines appear, `marks` tints ranges.
-function codeTable(attrs, lines, only, marks) {
+// `only` filters which lines appear. A table inside a note (only given) is
+// read, not a line table: its rows carry no line numbers to place flags,
+// feedback or a reveal on.
+function codeTable(attrs, lines, only) {
     let html = '';
     let last = 0;
     lines.forEach((line, i) => {
@@ -1135,14 +1179,15 @@ function codeTable(attrs, lines, only, marks) {
         if (only && !only(n)) return;
         if (only && last && n !== last + 1) html += '<tr class="gap"><td colspan="2"></td></tr>';
         last = n;
-        html += `<tr data-new="${n}"${inRanges(n, marks) ? ' class="mark"' : ''}><td class="ln" data-side="new">${n}</td><td class="code">${line}</td></tr>`;
+        html += only ? `<tr><td class="ln">${n}</td><td class="code">${line}</td></tr>`
+            : `<tr data-new="${n}"><td class="ln" data-side="new">${n}</td><td class="code">${line}</td></tr>`;
     });
     return el('table', { class: 'code-view', ...attrs, html: '<tbody>' + html + '</tbody>' });
 }
 
-// Line tables carry data-fid (and data-sid for a section diff), or, for a
-// whole file at a commit that did not change it, data-revision and data-path.
-// Their rows carry data-old/data-new and their line-number cells data-side.
+// Line tables carry data-fid or, for a whole file at a commit that did not
+// change it, data-revision and data-path. Their rows carry data-old/data-new
+// and their line-number cells data-side.
 export const LINE_TABLES = 'table[data-fid], table[data-path]';
 
 // The commit revision, path and flag side of a line table's lines.
@@ -1152,14 +1197,16 @@ export function lineSource(table) {
     return { revision: commit.revision, path: file.path, side: flagSide(file) };
 }
 
-// Flags, line feedback and guide highlights on the line tables in box. Line
-// feedback needs a file entry, so whole files at other commits take none.
+// Flags, line feedback, guide highlights and inline notes on the line
+// tables in box. Line feedback and notes need a file entry, so whole files
+// at other commits take none.
 function decorateIn(box) {
     for (const t of box.querySelectorAll(LINE_TABLES)) {
         decorateFlags(t);
         if (t.dataset.fid) placeLineFeedback(t);
         applyHighlights(t);
     }
+    for (const host of box.querySelectorAll(NOTE_HOSTS)) placeNotes(host);
     syncCommentBadges();
     tryReveal();
 }
@@ -1200,7 +1247,7 @@ function renderTree() {
                     secs.length ? el('ul', {}, secs.map(s => {
                         const sitem = { type: 'section', commit: c, file: f, section: s };
                         return node('s' + s.id, s.name, (s.deleted ? 'deleted' : '') + (s.id in fs.sections ? ' open' : ''),
-                            () => open(sitem), sitem);
+                            () => goToSection(sitem), sitem);
                     })) : null);
             }),
         ];
@@ -1211,6 +1258,16 @@ function renderTree() {
         tree.mainline.map(entry)));
     nav.scrollTop = top;
     markCurrent();
+}
+
+// A section of the tree goes to the line it starts on, in the tab its file
+// shows: the diff for a deleted section, which only the diff has.
+function goToSection(item) {
+    const at = noteLine(item.section);
+    if (!at) return;
+    const fs = state.commits[item.commit.id]?.files[item.file.id];
+    const panel = at.side === 'old' ? 'd' : shownPanel(tabsOf(item), fs?.panel ?? '');
+    navigate({ type: 'file', commit: item.commit, file: item.file, panel, reveal: { path: item.file.path, ...at } }).catch(showError);
 }
 
 function markCurrent() {
@@ -1324,7 +1381,7 @@ function setupLayout() {
     $('diff_toggle').addEventListener('keydown', radioKeys);
 
     $('main').addEventListener('click', e => {
-        if (flagClick(e) || lineClick(e)) e.preventDefault();
+        if (noteClick(e) || flagClick(e) || lineClick(e)) e.preventDefault();
     });
     $('close_review').addEventListener('click', () => closeReview().catch(showError));
     $('guide_play').addEventListener('click', playGuide);

@@ -13,6 +13,7 @@ import {
     commitTree, subtree, mergePath, firstLine, webUrl, diffLineSection, lineInHunks,
     isSvg, identityLine, staleReview, stepChanges, undoChanges, sortFlags, seenMark, walkSteps, wasOn, needsSplit, requestKinds, fileLabel, renameBadge, renameFact,
     isAway, entryLabel, FLAG_COLORS, badgeOf, badgeTitle, journalPlan, flagComments, speechSentences, SPEECH_MAX, topicJumps,
+    noteLine, withDefinitions,
 } from '../js/logic.js';
 
 hljs.registerLanguage('perl', perl);
@@ -169,19 +170,19 @@ test('state round trip', () => {
         g: 3,
         w: 'f',
         commits: {
-            3: { panel: 'd', files: {} },
+            3: { panel: 'n', files: {} },
             4: {
                 panel: '',
                 files: {
                     13: { panel: '', sections: {} },
-                    12: { panel: 'd', sections: { 46: 'v', 45: '' } },
+                    12: { panel: 'v', sections: { 46: '', 45: '', 0: '' } },
                 },
             },
             5: { panel: '', files: {} },
         },
     };
     const hash = encodeState(state);
-    assert.equal(hash, 'i=2&at=s45&g=3&w=f&c3=d&c4=f12~d,s45,s46~v,f13');
+    assert.equal(hash, 'i=2&at=s45&g=3&w=f&c3=n&c4=f12~v,s0,s45,s46,f13');
     const back = decodeState('#' + hash);
     assert.equal(encodeState(back), hash);
     assert.equal(back.w, 'f', 'the flag walk');
@@ -190,7 +191,10 @@ test('state round trip', () => {
     assert.equal(decodeState('#w=fg').w, null, 'no green');
     assert.equal(decodeState('#w=f4').w, null, 'no severity');
     assert.equal(encodeState(decodeState('#w=ay')), 'w=ay', 'round trip');
-    assert.equal(back.commits[4].files[12].sections[46], 'v');
+    assert.equal(back.commits[4].files[12].sections[46], '', 'an open note');
+    assert.equal(back.commits[4].files[12].sections[0], '', "the file's own note");
+    assert.deepEqual(decodeState('#c4=f12,s46~v').commits[4].files[12].sections, {}, 'a section panel from before inline notes is dropped');
+    assert.deepEqual(decodeState('#c3=d').commits[3], undefined, 'a commit diff tab from before is dropped');
     assert.equal(back.commits[5], undefined, 'empty commit state dropped');
 });
 
@@ -251,8 +255,8 @@ test('unifiedRows', () => {
     const rows = unifiedRows(hunks);
     assert.equal(rows[0].header, '@@ -10,5 +10,4 @@');
     assert.equal(rows.length, 9);
-    assert.deepEqual(rows[2], { kind: 'line', type: '-', old: 11, new: null, text: 'b' });
-    assert.deepEqual(rows[5], { kind: 'line', type: '+', old: null, new: 11, text: 'B' });
+    assert.deepEqual(rows[2], { kind: 'line', type: '-', old: 11, new: null, text: 'b', def: false });
+    assert.deepEqual(rows[5], { kind: 'line', type: '+', old: null, new: 11, text: 'B', def: false });
 });
 
 test('splitRows pairs removals with additions', () => {
@@ -261,13 +265,42 @@ test('splitRows pairs removals with additions', () => {
     assert.deepEqual(sig, [' 10| 10', '-11|+11', '-12|+12', '-13|_', ' 14| 13', '_|+14']);
 });
 
-test('a unit diff names its parts', () => {
-    const h = (part, start, count) => ({ part, old_start: start, old_count: count, new_start: start, new_count: count, lines: [{ type: ' ', text: 'x', old: start, new: start }] });
-    const kinds = rows => rows.map(r => r.kind === 'part' ? r.label : r.kind).filter(k => k !== 'line' && k !== 'pair');
-    assert.deepEqual(kinds(unifiedRows([h('code', 4, 3), h('docs', 20, 6)])), ['hunk', 'documentation — lines 20–25', 'hunk']);
-    assert.deepEqual(kinds(splitRows([h('docs', 2, 1), h('code', 3, 3)])), ['documentation — line 2', 'hunk', 'code — lines 3–5', 'hunk']);
-    assert.deepEqual(kinds(unifiedRows([h('docs', 2, 2), h('docs', 8, 2)])), ['documentation — lines 2–9', 'hunk', 'hunk']);
-    assert.deepEqual(kinds(unifiedRows(hunks)), ['hunk'], 'a plain diff has no parts');
+test('noteLine: where a section starts, its code before its documentation', () => {
+    assert.deepEqual(noteLine({ ranges: [[30, 40], [12, 20]], doc_ranges: [[5, 10]], old_ranges: [], deleted: 0 }), { side: 'new', line: 12 });
+    assert.deepEqual(noteLine({ ranges: [], doc_ranges: [[50, 60]], old_ranges: [], deleted: 0 }), { side: 'new', line: 50 }, 'documentation alone');
+    assert.deepEqual(noteLine({ ranges: [], doc_ranges: [], old_ranges: [[7, 9]], deleted: 1 }), { side: 'old', line: 7 }, 'a deleted section, on the old side');
+    assert.equal(noteLine({ ranges: [], doc_ranges: [], old_ranges: [], deleted: 1 }), null);
+});
+
+test("withDefinitions puts a section's first line before its changes", () => {
+    const sec = (start, end, extra = {}) => ({ ranges: [[start, end]], doc_ranges: [], old_ranges: [], deleted: 0, ...extra });
+    // A hunk at new 20-24 (old 18-21): line 22 changed.
+    const h = { old_start: 18, old_count: 4, new_start: 20, new_count: 5, lines: [
+        { type: ' ', text: 'x', old: 18, new: 20 },
+        { type: ' ', text: 'x', old: 19, new: 21 },
+        { type: '+', text: 'y', new: 22 },
+        { type: ' ', text: 'x', old: 20, new: 23 },
+        { type: ' ', text: 'x', old: 21, new: 24 },
+    ] };
+    const out = withDefinitions([h], [sec(10, 30)]);
+    assert.equal(out.length, 2);
+    assert.deepEqual(out[0], { def: true, old_start: 8, old_count: 1, new_start: 10, new_count: 1, lines: [{ type: ' ', text: '', old: 8, new: 10 }] },
+        'the start line, numbered on both sides by the offset the hunk starts with');
+    assert.equal(out[1], h);
+    assert.deepEqual(unifiedRows(out).map(r => r.kind + (r.def ? ' def' : '')), ['line def', 'hunk', 'line', 'line', 'line', 'line', 'line'],
+        'the hunk header after it marks the lines left out');
+    assert.equal(splitRows(out)[0].def, true);
+    assert.deepEqual(withDefinitions([h], [sec(21, 30)]), [h], 'a start line the hunk shows is not repeated');
+    assert.deepEqual(withDefinitions([h], [sec(40, 50)]), [h], 'none for a section after every hunk');
+    assert.deepEqual(withDefinitions([h], [sec(2, 5)]), [h], 'none when the next hunk holds none of the section');
+    const two = withDefinitions([h], [sec(12, 30), sec(10, 11, { ranges: [[10, 11], [23, 23]] })]);
+    assert.deepEqual(two.map(x => x.new_start), [10, 12, 20], 'several before one hunk, in line order');
+    // An insertion with no context: its old side starts after old_start.
+    const ins = { old_start: 5, old_count: 0, new_start: 8, new_count: 1, lines: [{ type: '+', text: 'z', new: 8 }] };
+    assert.deepEqual(withDefinitions([ins], [sec(3, 9)])[0].lines[0], { type: ' ', text: '', old: 1, new: 3 });
+    const del = { old_start: 30, old_count: 2, new_start: 29, new_count: 0, lines: [{ type: '-', text: 'q', old: 30 }, { type: '-', text: 'r', old: 31 }] };
+    assert.deepEqual(withDefinitions([del], [{ ranges: [], doc_ranges: [], old_ranges: [[25, 31]], deleted: 1 }])[0].lines[0], { type: ' ', text: '', old: 25, new: 25 },
+        "a deleted section's start, on the old side");
 });
 
 test('textBlocks and inlineCode', () => {
@@ -547,10 +580,10 @@ test('stepPlan', () => {
     assert.equal(plan({ type: 'commit', commit: 'zz' }), null);
     assert.equal(plan({ type: 'file', commit: 'c1', path: 'nope' }), null);
     const sec = plan({ type: 'section', commit: 'c1', path: 'lib/Foo.pm', section: { name: 'bar', package: 'Foo' } }, [{ path: 'lib/Foo.pm', side: 'new', lines: [12, 14] }]);
-    assert.deepEqual([sec.type, sec.file.id, sec.section.name, sec.panel], ['section', 5, 'bar', 'd'], 'a section step shows its diff');
+    assert.deepEqual([sec.type, sec.file.id, sec.section.name, sec.panel], ['section', 5, 'bar', 'd'], "a section step shows its file's diff, the section's note open");
     assert.deepEqual(sec.reveal, { path: 'lib/Foo.pm', side: 'new', line: 12 }, 'and scrolls to its highlight');
     const d = plan({ type: 'diff', commit: 'c1' }, [{ path: 'old.pm', side: 'old', lines: [4, 6] }]);
-    assert.deepEqual([d.type, d.panel, d.reveal], ['commit', 'd', { path: 'old.pm', side: 'old', line: 4 }]);
+    assert.deepEqual([d.type, d.panel, d.files, d.reveal], ['commit', '', true, { path: 'old.pm', side: 'old', line: 4 }], "a commit's diff step opens all its files");
     const fd = plan({ type: 'diff', commit: 'c1', path: 'lib/Foo.pm' }, [{ path: 'old.pm', side: 'old', lines: [4, 6] }]);
     assert.equal(fd.reveal, undefined, 'highlight in another file is not revealed');
     const v = plan({ type: 'view', commit: 'c1', path: 'lib/Foo.pm', lines: [7, 9] });
@@ -565,42 +598,38 @@ test('stepPlan', () => {
             { id: 4, revision: 'c4', merge_id: 7, files: [] }, { id: 5, revision: 'c5', merge_id: 8, files: [] },
         ],
     };
-    const mp = revision => stepPlan({ target: { type: 'diff', commit: revision } }, merges).panel;
-    assert.equal(mp('m7'), '', 'a diff step on a merge with no resolution shows its list');
-    assert.equal(mp('m8'), 'r', 'and on a merge with one, its resolution');
-    assert.equal(mp('c4'), 'd', 'a commit in a merge keeps its diff');
+    const mp = revision => stepPlan({ target: { type: 'diff', commit: revision } }, merges);
+    assert.deepEqual([mp('m7').panel, mp('m7').files], ['', false], 'a diff step on a merge with no resolution shows the merge');
+    assert.equal(mp('m8').panel, 'r', 'and on a merge with one, its resolution');
+    assert.deepEqual([mp('c4').panel, mp('c4').files], ['', true], 'a commit in a merge opens its files');
 });
 
 test('commitPanels', () => {
-    const files = [{ path: 'a.pm' }];
-    assert.deepEqual(commitPanels({ files }, false), ['', 'd']);
-    assert.deepEqual(commitPanels({ files: [] }, false), [], 'a commit with no files: nothing to list or diff');
-    assert.deepEqual(commitPanels({ files: [] }, true), ['']);
-    assert.deepEqual(commitPanels({ files: [], resolution: 'x' }, true), ['', 'r']);
+    assert.deepEqual(commitPanels({ message: 'Add a\n' }), ['m', 'n'], 'details and notes');
+    assert.deepEqual(commitPanels({ message: 'Merge\n', resolution: 'x' }), ['m', 'n', 'r'], 'and a merge\'s resolution');
+    assert.deepEqual(commitPanels({ topic: 'Perl', message: 'x' }), ['n'], 'a topic: its notes alone');
 });
 
 test('filePanels', () => {
-    const section_names = [{ name: 'sub f', package: 'Foo' }];
-    assert.deepEqual(filePanels({ status: 'M', kind: 'perl', section_names }), ['', 'd', 'v'], 'list, diff and file');
-    assert.deepEqual(filePanels({ status: 'M', kind: 'perl', section_names: [] }), ['d', 'v'], 'no sections to list: no list tab');
-    assert.deepEqual(filePanels({ status: 'A', kind: 'image', section_names: [] }), ['d', 'v'], 'an image: before and after, and the picture');
-    assert.deepEqual(filePanels({ status: 'D', kind: 'perl', section_names }), ['', 'd'], 'a deleted file has no file after the commit');
-    assert.deepEqual(filePanels({ status: 'D', kind: 'perl', section_names: [] }), ['d'], 'nor, with no sections, a list');
-    assert.deepEqual(filePanels({ status: 'M', kind: 'binary', section_names: [] }), [], 'a binary file: no tabs');
+    assert.deepEqual(filePanels({ status: 'M', kind: 'perl' }), ['d', 'v'], 'diff and source');
+    assert.deepEqual(filePanels({ status: 'R', kind: 'perl' }), ['d', 'v']);
+    assert.deepEqual(filePanels({ status: 'A', kind: 'perl' }), ['v'], 'an added file: its source alone');
+    assert.deepEqual(filePanels({ status: 'D', kind: 'perl' }), ['d'], 'a deleted file: its diff alone');
+    assert.deepEqual(filePanels({ status: 'M', kind: 'image' }), ['v'], 'an image: its picture');
+    assert.deepEqual(filePanels({ status: 'M', kind: 'binary' }), ['v'], 'a binary file: that it is binary');
 });
 
 test("an empty panel slot shows the item's first tab", () => {
-    assert.equal(shownPanel(['', 'd', 'v'], ''), '', 'the list');
-    assert.equal(shownPanel(['d', 'v'], ''), 'd', 'no list: the diff');
+    assert.equal(shownPanel(['d', 'v'], ''), 'd', 'the diff');
     assert.equal(shownPanel(['d', 'v'], 'v'), 'v');
-    assert.equal(shownPanel(['', 'd'], 'v'), '', 'a panel with no tab: the first');
+    assert.equal(shownPanel(['v'], 'd'), 'v', 'a panel with no tab: the first');
     assert.equal(shownPanel([], 'v'), '', 'no tabs');
     assert.equal(panelSlot(['d', 'v'], 'd'), '', 'the first tab writes nothing');
     assert.equal(panelSlot(['d', 'v'], 'v'), 'v');
-    assert.equal(panelSlot(['', 'd'], 'v'), '', 'nor does a panel with no tab');
-    assert.equal(panelSlot(['', 'd', 'v'], 'd'), 'd');
-    const plan = flagPlan(flags[1], { commits: [{ id: 1, revision: 'c1', files: [{ id: 5, path: 'lib/Foo.pm', status: 'M', section_names: [] }] }], flags });
-    assert.equal(shownPanel(filePanels(plan.file), plan.panel), 'd', 'a whole-file flag on a file with no list opens its diff');
+    assert.equal(panelSlot(['v'], 'd'), '', 'nor does a panel with no tab');
+    assert.equal(panelSlot(['m', 'n', 'r'], 'r'), 'r');
+    const plan = flagPlan(flags[1], { commits: [{ id: 1, revision: 'c1', files: [{ id: 5, path: 'lib/Foo.pm', status: 'M', kind: 'perl' }] }], flags });
+    assert.equal(shownPanel(filePanels(plan.file), plan.panel), 'd', 'a whole-file flag opens its file on its default tab');
 });
 
 test('cardFlags: what no row under a card carries', () => {
@@ -619,12 +648,15 @@ test('a plan shows a file only on a tab it has', () => {
         flags: [],
         commits: [{ id: 1, revision: 'c1', files: [{ id: 5, path: 'a.bin', status: 'M', kind: 'binary' }, { id: 6, path: 'old.pm', status: 'D', kind: 'perl' }] }],
     };
+    bin.commits[0].files.push({ id: 7, path: 'new.pm', status: 'A', kind: 'perl' });
     const fl = flagPlan({ commit: 'c1', path: 'a.bin', line_start: 3, line_end: 3 }, bin);
-    assert.deepEqual([fl.type, fl.panel, fl.reveal], ['file', '', undefined], "a line flag on a binary file shows its default tab, the flag on its card");
+    assert.deepEqual([fl.type, fl.panel], ['file', 'v'], 'a line flag on a binary file shows its source; with no lines there, the flag shows on its card');
     const v = stepPlan({ target: { type: 'view', commit: 'c1', path: 'old.pm', lines: [2] } }, bin);
     assert.deepEqual([v.panel, v.reveal], ['', undefined], 'a view step on a deleted file shows its default tab');
     const d = stepPlan({ target: { type: 'diff', commit: 'c1', path: 'old.pm' } }, bin);
     assert.equal(d.panel, 'd', 'its diff step its diff tab');
+    const a = stepPlan({ target: { type: 'diff', commit: 'c1', path: 'new.pm', section: { name: 'f', package: null } }, highlight: [{ path: 'new.pm', side: 'new', lines: [4, 5] }] }, bin);
+    assert.deepEqual([a.type, a.panel, a.reveal], ['section', '', { path: 'new.pm', side: 'new', line: 4 }], 'a section step on an added file shows its source, the line revealed there');
 });
 
 test('commitTree, subtree and mergePath', () => {
@@ -750,13 +782,13 @@ test('staleReview', () => {
 });
 
 test('stepChanges records what a step changed; undoChanges puts back only that', () => {
-    const reader = '#c1=d,pa.pm,f5~v,s8~d,f6&c2=d&c7=c4';
+    const reader = '#c1=n,pa.pm,f5~v,s8,f6&c2=n&c7=c4';
     const step = s => {
-        // Opens c1's f6 diff and its section 9, closing c1's panel to show
-        // it; drills c7 to c3; opens c2's f7; shows c1's file b.pm.
+        // Opens c1's f6 diff and its section 9's note, switching c1 to its
+        // first tab; drills c7 to c3; opens c2's f7; shows c1's file b.pm.
         s.commits[1].panel = '';
         s.commits[1].view = 'b.pm';
-        s.commits[1].files[6] = { panel: 'd', sections: { 9: 'd' } };
+        s.commits[1].files[6] = { panel: 'd', sections: { 9: '' } };
         s.commits[7].commits[3] = true;
         s.commits[2].files[7] = { panel: '', sections: {} };
         delete s.commits[1].files[5];
@@ -765,41 +797,41 @@ test('stepChanges records what a step changed; undoChanges puts back only that',
     const after = decodeState(reader);
     step(after);
     const u = stepChanges(before, after);
-    assert.deepEqual(u, [['c1', 'd'], ['c1f5', 'v'], ['c1f5s8', 'd'], ['c1f6', ''], ['c1f6s9', null], ['c1p', 'a.pm'], ['c2f7', null], ['c7c3', null]]);
+    assert.deepEqual(u, [['c1', 'n'], ['c1f5', 'v'], ['c1f5s8', ''], ['c1f6', ''], ['c1f6s9', null], ['c1p', 'a.pm'], ['c2f7', null], ['c7c3', null]]);
     // The reader expands another file meanwhile; it stays.
     after.commits[2].files[8] = { panel: 'v', sections: {} };
     undoChanges(after, u);
-    assert.equal(encodeState(after), 'c1=d,pa.pm,f5~v,s8~d,f6&c2=d,f8~v&c7=c4');
+    assert.equal(encodeState(after), 'c1=n,pa.pm,f5~v,s8,f6&c2=n,f8~v&c7=c4');
     assert.deepEqual(stepChanges(before, decodeState(reader)), [], 'a step that changes nothing records nothing');
-    const s = decodeState('#c2=d');
+    const s = decodeState('#c2=n');
     undoChanges(s, [['c1f5s8', null], ['c1f5', null]]);
-    assert.equal(encodeState(s), 'c2=d', 'a slot already gone stays gone');
+    assert.equal(encodeState(s), 'c2=n', 'a slot already gone stays gone');
 });
 
 test('a step\'s changes round trip through the URL', () => {
-    const state = { ...decodeState('#g=2&c1=d'), u: [['c1', 'd'], ['c1f5', ''], ['c1p', 'a,b~c.pm'], ['c7c3', null]] };
+    const state = { ...decodeState('#g=2&c1=n'), u: [['c1', 'n'], ['c1f5', ''], ['c1p', 'a,b~c.pm'], ['c7c3', null]] };
     const hash = encodeState(state);
-    assert.equal(hash, 'g=2&u=c1~d,c1f5~,c1p~a%2Cb~c.pm,c7c3&c1=d');
+    assert.equal(hash, 'g=2&u=c1~n,c1f5~,c1p~a%2Cb~c.pm,c7c3&c1=n');
     assert.deepEqual(decodeState('#' + hash).u, state.u);
     assert.deepEqual(decodeState('#u=x5,c1f2~%E0%A4%A,c3').u, [['c3', null]], 'bad slots and values dropped');
     assert.deepEqual(decodeState('#g=1').u, [], 'no changes');
-    assert.deepEqual(decodeState('#u=c1~d%26c5%3Df9,c2~x,c1f2~r,c1f2s3~v,c4c5~d,c4c6~,c4p~,c4p~a.pm,c7~r,c7f1~').u,
-        [['c1f2s3', 'v'], ['c4c6', ''], ['c4p', 'a.pm'], ['c7', 'r'], ['c7f1', '']], 'a value that does not fit its slot dropped');
+    assert.deepEqual(decodeState('#u=c1~n%26c5%3Df9,c2~x,c1f2~r,c1f2s3~v,c1f2s4~,c4c5~d,c4c6~,c4p~,c4p~a.pm,c7~r,c7f1~').u,
+        [['c1f2s4', ''], ['c4c6', ''], ['c4p', 'a.pm'], ['c7', 'r'], ['c7f1', '']], 'a value that does not fit its slot dropped');
 });
 
 test('encodeCommit writes only the panels the fragment carries', () => {
-    const cs = { panel: 'd&c5=f9', commits: {}, files: { 3: { panel: 'x', sections: { 4: 'd,c9', 5: 'v' } } } };
-    assert.equal(encodeCommit(cs), 'f3,s4,s5~v');
-    assert.equal(encodeState({ ...decodeState(''), commits: { 1: cs } }), 'c1=f3,s4,s5~v');
+    const cs = { panel: 'n&c5=f9', commits: {}, files: { 3: { panel: 'x', sections: { 4: 'd,c9', 5: 'v' } } } };
+    assert.equal(encodeCommit(cs), 'f3,s4,s5');
+    assert.equal(encodeState({ ...decodeState(''), commits: { 1: cs } }), 'c1=f3,s4,s5');
 });
 
 test('undoChanges leaves a merged-in commit the reader closed closed', () => {
     // Merge c7 brought in merge c3, which brought in c4.
     const tree = commitTree([{ id: 1, position: 1 }, { id: 7, position: 2 }, { id: 3, position: 3, merge_id: 7 }, { id: 4, position: 4, merge_id: 3 }]);
-    // The step closed c3's diff under merge c7; the reader then closed c3.
-    const s = decodeState('#c7=d');
-    undoChanges(s, [['c3', 'd'], ['c3f5', null], ['c3f6', 'v'], ['c1', 'd']], tree);
-    assert.equal(encodeState(s), 'c1=d&c7=d', 'its slots skipped, a mainline commit put back');
+    // The step switched c3's tab under merge c7; the reader then closed c3.
+    const s = decodeState('#c7=n');
+    undoChanges(s, [['c3', 'n'], ['c3f5', null], ['c3f6', 'v'], ['c1', 'n']], tree);
+    assert.equal(encodeState(s), 'c1=n&c7=n', 'its slots skipped, a mainline commit put back');
     // A step that showed c7's resolution closed its drill: it is put back,
     // then what was under it.
     const t = decodeState('#c7=r');
@@ -810,39 +842,37 @@ test('undoChanges leaves a merged-in commit the reader closed closed', () => {
 test('undoChanges closing a merged-in commit drops all under it', () => {
     const tree = commitTree([{ id: 1, position: 1 }, { id: 7, position: 2 }, { id: 3, position: 3, merge_id: 7 }, { id: 4, position: 4, merge_id: 3 }]);
     // The step opened c3 under c7; the reader then opened c4 and its file.
-    const s = decodeState('#c1=d&c3=c4&c4=f8~d&c7=c3');
+    const s = decodeState('#c1=n&c3=c4&c4=f8~v&c7=c3');
     undoChanges(s, [['c7c3', null]], tree);
-    assert.equal(encodeState(s), 'c1=d', 'as closing c3 by hand does');
+    assert.equal(encodeState(s), 'c1=n', 'as closing c3 by hand does');
     assert.deepEqual(Object.keys(s.commits).sort(), ['1', '7']);
 });
 
-test("a commit's tab is its panel slot: list is none, the files' state kept", () => {
-    const list = decodeState('#c2=f4,s5~d,f6~v');
-    const diff = decodeState('#c2=d,f4,s5~d,f6~v');
-    assert.equal(list.commits[2].panel, '', 'list');
-    assert.equal(diff.commits[2].panel, 'd', 'diff');
-    assert.deepEqual(diff.commits[2].files, list.commits[2].files, 'the list kept under the diff');
-    assert.equal(encodeState(diff), 'c2=d,f4,s5~d,f6~v');
+test("a commit's tab is its panel slot, its files' state kept", () => {
+    const details = decodeState('#c2=f4,s5,f6~v');
+    const notes = decodeState('#c2=n,f4,s5,f6~v');
+    assert.equal(details.commits[2].panel, '', 'details');
+    assert.equal(notes.commits[2].panel, 'n', 'notes');
+    assert.deepEqual(notes.commits[2].files, details.commits[2].files, 'the files kept under either');
+    assert.equal(encodeState(notes), 'c2=n,f4,s5,f6~v');
     assert.equal(encodeState(decodeState('#c7=r')), 'c7=r', 'resolution');
-    // A step switching to diff records the list; undoing it goes back.
-    const u = stepChanges(list, diff);
+    // A step switching to notes records details; undoing it goes back.
+    const u = stepChanges(details, notes);
     assert.deepEqual(u, [['c2', null]]);
-    undoChanges(diff, u);
-    assert.equal(encodeState(diff), 'c2=f4,s5~d,f6~v');
+    undoChanges(notes, u);
+    assert.equal(encodeState(notes), 'c2=f4,s5,f6~v');
 });
 
-test("a file's tab is its panel slot: list is none, the sections' state kept", () => {
-    const list = decodeState('#c2=f4,s5~d,s7');
-    const diff = decodeState('#c2=f4~d,s5~d,s7');
-    const file = decodeState('#c2=f4~v,s5~d,s7');
-    assert.deepEqual([list, diff, file].map(s => s.commits[2].files[4].panel), ['', 'd', 'v']);
-    assert.deepEqual(diff.commits[2].files[4].sections, list.commits[2].files[4].sections, 'the sections kept under the diff');
-    assert.deepEqual(file.commits[2].files[4].sections, list.commits[2].files[4].sections, 'and under the file');
-    assert.equal(encodeState(file), 'c2=f4~v,s5~d,s7');
+test("a file's tab is its panel slot, its open notes kept", () => {
+    const diff = decodeState('#c2=f4,s5,s7');
+    const source = decodeState('#c2=f4~v,s5,s7');
+    assert.deepEqual([diff, source].map(s => s.commits[2].files[4].panel), ['', 'v']);
+    assert.deepEqual(source.commits[2].files[4].sections, diff.commits[2].files[4].sections, 'the open notes kept on either tab');
+    assert.equal(encodeState(source), 'c2=f4~v,s5,s7');
     assert.equal(encodeState(decodeState('#c2=f4~r')), '', 'a file has no resolution tab; the token is dropped');
-    // A step switching to the file tab records the list; undoing it goes back.
-    const u = stepChanges(list, file);
+    // A step switching to the source tab records the diff; undoing it goes back.
+    const u = stepChanges(diff, source);
     assert.deepEqual(u, [['c2f4', '']]);
-    undoChanges(file, u);
-    assert.equal(encodeState(file), 'c2=f4,s5~d,s7');
+    undoChanges(source, u);
+    assert.equal(encodeState(source), 'c2=f4,s5,s7');
 });

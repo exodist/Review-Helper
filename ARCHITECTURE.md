@@ -310,12 +310,12 @@ section before it (after it, at the top of the file). There is no catch-all
 section: the agent names the header, code between subs and a closing `1;`
 too (`header`, `imports`, `use constant LIMIT`, `end`), with the context to
 name them usefully. Empty (`[]`), the file is one unit: the page shows the
-file and its diff with no section rows (vendored, generated, trivial files).
+file and its diff with no section notes (vendored, generated, trivial files).
 
 A unit's `doc_ranges` are its documentation wherever it is: Perl POD naming
 it (often after `__END__`), a JavaScript `/** */` block. In a Perl file,
 documentation that is POD (each range's first line starts with `=` and a
-letter) shows rendered beside the unit's summary. Comment lines directly
+letter) shows rendered in the unit's inline note. Comment lines directly
 above a unit are part of its code `ranges`.
 
 ### The split item
@@ -353,8 +353,8 @@ above a unit are part of its code `ranges`.
   file, keeping the section's name and package as context, which the page
   shows ("was on: sub foo"); nothing else about them changes (`RULINGS.md`).
   The server refuses new ones on an untouched section.
-- The page says when a file has no sections yet because the agent has not
-  split it; it shows no other split label (every split is the agent's).
+- The page says, in the file's own note, when a file has no sections yet
+  because the agent has not split it; it shows no other split label (every split is the agent's).
 
 ---
 
@@ -400,56 +400,72 @@ parent's head reads across the top, a guide line runs down the left, and
 nothing frames the right or bottom. Each deeper level indents by one more
 guide line.
 
-Every level (a commit or topic, a merge, a file, a section, a whole-file
-view) is one level node (`levelNode` in `app.js`): closed, a one-line row
-outlined in its level's strip; open, a card whose head carries the same
-title and parts, then its tabs and widgets, with the feedback form slot and
-the level's body under it. A level supplies only its kind (its color), its
-title, the parts its row shows (counts, badges, a commit's summary line),
-its tabs and its body. One path opens and closes every level, holds the
-clicked head where it was, and sticks the heads (`RULINGS.md`). Each kind
-has its own color (merge, commit, file and whole-file view, section), on
-its row, its card, its stuck head and, for merges and commits, its tree
-node; every title, row or head, has one size.
+Every level (a commit or topic, a merge, a file, a whole-file view) is one
+level node (`levelNode` in `app.js`): closed, a one-line row outlined in its
+level's strip; open, a card whose head carries the same title and parts,
+then its tabs and widgets, with the feedback form slot and the level's body
+under it. A level supplies only its kind (its color), its title, the parts
+its row shows (counts, badges, a commit's summary line), its tabs and its
+body. One path opens and closes every level, holds the clicked head where
+it was, and sticks the heads (`RULINGS.md`). Each kind has its own color
+(merge, commit, file and whole-file view), on its row, its card, its stuck
+head and, for merges and commits, its tree node; every title, row or head,
+has one size. Sections are not levels: the agent's notes on them open
+inline (below).
 
-- An open commit keeps its own summary and lists all its files under it, in
-  the current file order, as compact rows like a file's section rows: path
-  (its color tells the status; its tooltip gives path and status), counts
-  and flag badge. A renamed file shows `old/path → new/path` with a badge,
-  `renamed` when its content is the same and `renamed + changed` otherwise,
-  in its row, its tree node and the commit's diff, and a commit that renamed
-  files says how many among its facts ("Renamed: 3 files (2 changed)"). A
-  collapsed row is the file level's strip outlined in its line with every
-  corner rounded; expanded, the file returns to the strip and left guide
-  line. Clicking a row (or a tree file node, a guide step, a flag link)
-  expands that file in place into its summary, facts and section rows, and
-  expands the tree to its sections; the other files stay listed.
-  Any number of files can be expanded at once. The fragment keeps its
-  shape: `cN=f138` means file 138 is expanded in commit N.
+- An open commit shows its tab, then the flags no file carries, then all
+  its files, in the current file order, as compact rows: path (its color
+  tells the status; its tooltip gives path and status), counts and flag
+  badge. A renamed file shows `old/path → new/path` with a badge, `renamed`
+  when its content is the same and `renamed + changed` otherwise, in its
+  row and its tree node, and a commit that renamed files says how many
+  among its details ("Renamed: 3 files (2 changed)"). A collapsed row is the
+  file level's strip outlined in its line with every corner rounded;
+  expanded, the file returns to the strip and left guide line. Clicking a
+  row (or a tree file node, a guide step, a flag link) expands that file in
+  place into its facts and its tab, and expands the tree to its sections;
+  the other files stay listed. Any number of files can be expanded at
+  once. The fragment keeps its shape: `cN=f138` means file 138 is expanded
+  in commit N.
 - A merge lists the commits it brought in instead of files, as rows the
   same way: a collapsed row is its level's strip (commit or merge),
   outlined, with the commit's label, its badges and the first line of its
   summary. Clicking a row (or a tree node, a guide step, a flag link)
-  expands that commit in place into its card; the merge keeps its summary,
-  its other commits stay listed, and the clicked row's head stays where the
+  expands that commit in place into its card; the merge keeps its tab, its
+  other commits stay listed, and the clicked row's head stays where the
   row was. Any number can be expanded at once, nested merges alike (`cN=c5` means commit 5 is
   expanded in merge N).
-- An open file lists the sections its commit changed under its summary as
-  compact rows: name, counts, and flag badge, outlined in the section
-  level's strip like a file's row. Clicking a row expands that
-  section in place into its agent summary, with its documentation
-  alongside and its diff open below; clicking its head collapses it. Any
-  number of sections can be expanded at once, so several methods of a file
-  can be read side by side without the tree. A tree section node, a guide
-  step or a flag link expands its section and scrolls to it; a `section`
-  guide step opens its diff as a click does, so the step's highlight shows
-  there.
-- An expanded file's, section's, merged-in commit's or whole-file view's
-  head collapses it when clicked anywhere but its buttons (tabs, a
-  section's diff and file, feedback, request), unless a mouse click ends a drag
-  selecting text in it (a section row's counts; the path is
-  the toggle button's label, which browsers do not drag-select); its toggle
-  button carries keyboard focus, kept across the redraw, and
+- **Inline notes.** The agent's notes on a file's sections are read where
+  the code is, on demand. In the file's `diff` and `source` tabs, a small
+  mark sits in the gutter of the line each section the commit changed
+  starts on: its code's first line, so a sub's mark is on its
+  `sub foo {` rather than on the POD above it (a deleted section's on its
+  old first line, in the diff only). The file's own notes have a mark on
+  its first line shown (or, in a panel with no lines, a picture, a binary
+  file, no line changes, above the panel's text). Clicking a mark opens a
+  note right above that line: the section's name and package, counts and
+  flag badge, its feedback and request buttons and form, the agent's
+  `what` with read-aloud buttons, its documentation (rendered POD when the
+  backend sends it, else its lines, which take no line feedback), and its
+  feedback and requests; the file's own note holds its `what`, or says the
+  agent has not split it yet. Notes start closed; any number can be open,
+  and clicking the mark again closes one. The marked line stays where it
+  is on screen, the note growing above it, and nothing is drawn again. The
+  open notes are the file's sections in the URL (`cN=f138,s40`, the file's
+  own `s0`), the same on either tab. A tree section node goes to the
+  section's first line on the file's tab (`diff` for a deleted section)
+  and leaves its note closed; a `section` or section `diff` guide step
+  shows the file's `diff` with the note open; feedback on a section opens
+  its note.
+- **A section's first line in the diff.** A section's changes always read
+  under its first line: when no hunk shows it, the diff puts it in as one
+  context row, set apart, right before the hunk that follows it, whose
+  header then marks the lines left out (logic.js `withDefinitions`).
+- An expanded file's, merged-in commit's or whole-file view's head
+  collapses it when clicked anywhere but its buttons (tabs, feedback,
+  request), unless a mouse click ends a drag selecting text in it (the path
+  is the toggle button's label, which browsers do not drag-select); its
+  toggle button carries keyboard focus, kept across the redraw, and
   `aria-expanded`. Nothing has a separate close button. A click on a head
   (its toggle, tabs or buttons) keeps that head where it is on screen,
   under the mouse, however much what it shows grows or shrinks, and again
@@ -471,65 +487,52 @@ node; every title, row or head, has one size.
   head (closing a whole-file view barely scrolled) can
   land higher than the head was, by up to the scroll left.
 - Each commit's head carries tabs styled like the header's Unified | Side
-  by side switch: `list | diff`, plus `resolution` on a merge with
-  `resolution: true`. A merge has no `diff` tab; its tabs are `list` (its
-  commits) and `resolution` when it has one, and a merge with no resolution
-  shows no tabs, as `list` would be its only choice; a commit or topic
-  with no files has nothing to list or diff, so no tabs. Switching is a mode,
-  not open and close: the tabs are a radio group, the tab shown checked
-  (`active`, `aria-checked`, the one in the tab order; arrow keys move it,
-  and the focus stays on the tab across the redraw), and pressing it again
-  does nothing. A panel the commit has no tab for (a hand-made URL) shows
-  `list`, and a `diff` guide step on a merge shows its resolution, or its
-  list when it has none. The header's Unified | Side by side switch is a
-  radio group the same way. `list`, the default, shows the files (or
-  a merge's commits) as rows; `diff` or `resolution` shows that panel in
-  their place, right under the summary and commit message. The tab is the
-  commit's panel slot in the URL (`list` writes nothing, `cN=d`, `cN=r`);
-  the files' and sections' state stays there the whole time
-  (`cN=d,f138,s40~d`), so back on `list` they show exactly as they were. A
-  `diff` guide step on the commit switches it to `diff`, keeping that state;
-  anything that targets a file, section or line in the commit (a row, a
-  tree node, a guide step, a flag link or the flag walker) switches it to
-  `list` to show it. Leaving the step puts the reader's tab back.
+  by side switch: `details | notes`, plus `resolution` on a merge with
+  `resolution: true`. `details`, the default, shows who wrote it and when,
+  what it renamed, and its message; `notes` the agent's what, why and how;
+  `resolution` the merge's conflict resolutions. A topic has no message, so
+  its notes are its one tab and it shows no tabs. Its files, or a merge's
+  commits, show under whichever tab. Switching is a mode, not open and
+  close: the tabs are a radio group, the tab shown checked (`active`,
+  `aria-checked`, the one in the tab order; arrow keys move it, and the
+  focus stays on the tab across the redraw), and pressing it again does
+  nothing. A panel the commit has no tab for (a hand-made URL) shows its
+  first tab. The header's Unified | Side by side switch is a radio group
+  the same way. The tab is the commit's panel slot in the URL (`details`
+  writes nothing, `cN=n`, `cN=r`). A `diff` guide step on a commit opens
+  all its files on their default tabs; on a merge it shows its
+  resolution, if it has one. Leaving the step puts back what the reader
+  had.
 - An expanded file's head carries tabs the same way, by the same code:
-  `list | diff | file`, `list` the default. `list` shows the file's sections
-  as rows; `diff` (the file's diff) or `file` (the whole file after the
-  commit) shows in their place, under the file's facts and summary, the
-  sections' state kept. A file with no sections to list (split into none,
-  or none its commit changed) has no `list` tab and opens on `diff`. A
-  deleted file has no `file` tab, and a binary file no tabs at all. The tab
-  is the file's panel slot in the URL (`cN=f138~d`, `cN=f138~v`); the
-  file's first tab, its default, writes nothing, so an empty slot (a guide
-  or flag plan's `''` too) always shows the default, and a panel the file
-  has no tab for shows the default as well. A `diff` guide step on the file
-  switches it to `diff`, a `view` step to `file`; a section step, or a tree
-  section node, switches it to `list`. A line flag lands on `file` (`diff`
-  for a deleted file, on its old lines); on a file with no such tab it
-  marks the flag's line on the card (Flags). Leaving a step puts the
-  reader's tab back.
+  `diff | source`, `diff` the default. `diff` shows the file's diff,
+  `source` the whole file after the commit, syntax highlighted, under the
+  file's facts. An added file has its source alone, a deleted file its diff
+  alone, and a binary file or an image its source alone (its picture, or
+  that it is binary); one tab shows no tabs. The tab is the file's panel
+  slot in the URL (`cN=f138~v`); the file's first tab, its default, writes
+  nothing, so an empty slot (a guide or flag plan's `''` too) always shows
+  the default, and a panel the file has no tab for shows the default as
+  well. A `diff` guide step on the file switches it to `diff`, a `view`
+  step to `source`. A line flag lands on `source` (`diff` for a deleted
+  file, on its old lines); on a file with no lines there it marks the
+  flag's line on the card (Flags). Leaving a step puts the reader's tab
+  back.
 - Each level's header (merge heads, then the commit's head, then the
-  file's head, then an expanded section's head) sticks under the page header
-  and the levels above it while its level is on screen, and leaves with it,
-  so the reader always sees where they are. Commit, merge and file heads
-  are one line of fixed height, and anything scrolled to lands below
-  them. A section's head, the last level, keeps its own height; a target
-  inside an expanded section allows the fixed head height for it, so it can
-  land a few pixels under a taller section head.
+  file's head) sticks under the page header and the levels above it while
+  its level is on screen, and leaves with it, so the reader always sees
+  where they are. Heads are one line of fixed height, and anything scrolled
+  to lands below them.
 - Clicking a parent's tree node collapses back to it.
-  The browser back button undoes the last expand or collapse.
-- Each commit section remembers its own open path and expanded sections. The
+  The browser back button undoes the last expand or collapse, or the last
+  note opened or closed.
+- Each commit section remembers its own open path and open notes. The
   full view state lives in the URL fragment, so back, forward and reload
   restore it.
 
 ### Per-item widgets
 
-Every tree node and every open section carries:
+Every tree node, every open card and every open section note carries:
 
-- **diff** — a section's diff (its ranges); a commit or file shows its diff
-  on its `diff` tab instead (Drilling right);
-- **view file** — for a section, the whole file after the commit, syntax
-  highlighted, its ranges marked; a file shows it on its `file` tab;
 - **feedback** — add a comment at that level;
 - **request** — flag a debate (and, for files, a new split).
 
@@ -541,10 +544,9 @@ the item instead, as a click on it there does, the form under its head and
 below the heads stuck over it; it does not move when both already show.
 
 An SVG file (by its `.svg` extension) is text: diffed and taking line
-feedback like any other. Its `file` tab also shows the picture above the
+feedback like any other. Its `source` tab also shows the picture above the
 source, before (from the parent commit) and after, side by side when
-modified. An image's `diff` tab shows it before and after, its `file` tab the
-picture after the commit.
+modified. An image's `source` tab shows the picture after the commit.
 
 Unified and side-by-side diff are a global toggle, remembered per browser in
 `localStorage`.
@@ -565,18 +567,13 @@ their own (Flags).
 - Diff rendering is ours: two table layouts (unified, side-by-side) over the
   server's hunk JSON. Each line is its own row, so line feedback can attach to
   any of them.
-- A named unit's section diff is the whole unit and its whole documentation,
-  changes marked. Documentation next to the code (nothing or only blank
-  lines between) is one diff with it. Documentation apart from it, such as
-  under `__END__`, is a second part (`docs`) after a separator row
-  ("documentation — lines A–B"), with nothing from between them. Diffs
-  always show documentation raw.
-- The documentation beside a section's summary is Perl POD rendered to HTML
-  by the server, when it is POD; other documentation shows as highlighted
-  lines.
-- Diffs and documentation grow with the page and scroll only sideways, so
-  the mouse wheel always scrolls the page. Only a whole-file view is a window
-  with its own scroll, opened at the lines it marks.
+- Diffs always show documentation raw. The documentation in a section's
+  note is Perl POD rendered to HTML by the server, when it is POD; other
+  documentation shows as highlighted lines.
+- Diffs, sources and notes grow with the page and scroll only sideways
+  (a note stays in view as its table scrolls), so the mouse wheel always
+  scrolls the page. Only a whole file at a commit that did not change it
+  is a window with its own scroll.
 
 ### Reading order
 
@@ -634,15 +631,17 @@ and its rules are in `standards/FORMAT.md`; the page shows them as follows.
   move to its file (its commit, for a whole-commit flag), shown as "was on
   flag: <sentence>". Flag feedback whose flag the shown iteration lacks is
   listed in the summary, never hidden.
-- **Badges.** Tree nodes and rows (commit, file, section) carry a count of
+- **Badges.** Tree nodes, rows (commit, file) and section notes carry a count of
   their flags, red when any of them is, else yellow, and a small dot says
   some of them are unseen by you. Seen flags are counted and shown like any
   other; there are no view settings that hide flags.
 - Every flag a badge counts can be seen on its card without the walker. A
-  file card lists, in its info block under its summary and above whatever
-  tab is open, the flags no section row carries: its whole-file flags and
-  line flags in none of the sections it lists, the latter with their lines
-  (`:12–14`), which jump to them. A commit or topic card lists its
+  file card lists, in its info block under its facts and above whatever
+  tab is open, the flags no section carries: its whole-file flags and line
+  flags in none of the sections its commit changed, the latter with their
+  lines (`:12–14`), which jump to them; a section's line flags show in the
+  gutter of its lines (every one on the `source` tab) and on its note's
+  badge. A commit or topic card lists its
   whole-commit flags and flags on files it did not change (with path and
   lines) the same way. One line per flag: the gutter's icon, kind and
   sentence, and its read-aloud buttons; clicking it opens the gutter popup.
@@ -661,7 +660,7 @@ and its rules are in `standards/FORMAT.md`; the page shows them as follows.
   and bar on that line instead; one on a whole-file view with no line to
   show gets them on the card's head, with the callout under it. On arrival
   the page scrolls it into the upper part of the screen below the stuck
-  heads (a whole-file view scrolls its own box too) and the callout or line
+  heads (a whole file at another commit scrolls its own box too) and the callout or line
   pulses, unless the reader prefers reduced motion.
   The mark lives only in the page, not the URL: it lasts while the URL is the
   one the jump made, so any other navigation, the walker's next step
@@ -742,16 +741,15 @@ The agent's presentation of the iteration: an ordered list of steps.
   again (`RULINGS.md`); until then the page plays that step as one whose
   target is missing, showing its commentary only.
 - **Playing drives the real page.** A step sets the same view state a click
-  would (tree, expanded levels and sections, diff), then scrolls to the
+  would (tree, expanded levels, tabs, open notes), then scrolls to the
   target and marks highlighted lines with a strong warm tint, laid over the
   line's own diff color so added and removed lines stay distinct, and a thick
   gutter bar.
   Steps change the URL, so the browser's back button follows them too.
 - **Leaving a step undoes exactly what entering it changed.** Entering step n
   records in the URL (`u=`) each piece of view state it changed and its value
-  before: the panels it opened, the files and sections it expanded, the
-  merged-in commits it expanded, its whole-file card, and the commit tab it
-  switched. Moving to another step, or exiting guide mode, puts those back
+  before: the tabs it switched, the files it expanded and notes it opened,
+  the merged-in commits it expanded, and its whole-file card. Moving to another step, or exiting guide mode, puts those back
   (a file the step expanded collapses, a commit it switched to another tab
   goes back to the reader's tab, a merged-in commit it opened closes with
   everything under it); what the reader had open before the step stays as
@@ -875,12 +873,12 @@ Agent prose read aloud by the browser's Web Speech API (`speechSynthesis`,
   its line, under the row of every line table showing it, never under a
   card. Feedback on a flag shows in the flag's popup (Flags).
 - **Comments out of sight.** Where the page stops short of a comment (a
-  closed commit, file or section row over it, or a tab that does not show
-  it), a badge, a speech mark and a count, sits on that row or on the head
-  of the open card whose tab leaves it out. Clicking it opens the page down to the first comment it counts:
-  a line comment on the tab that shows its line (its section's diff when
-  that has it, else the file's diff, or the whole file for a new line the
-  diff leaves out), any other with its card. Feedback the iteration has no
+  closed commit or file row over it, a tab that does not show it, or a
+  section's closed note), a badge, a speech mark and a count, sits on that
+  row or on the head of the open card that leaves it out. Clicking it opens the page down to the first comment it counts:
+  a line comment on the tab that shows its line (the file's diff, or its
+  source for a new line the diff leaves out), a section's with its note
+  open, any other with its card. Feedback the iteration has no
   entry for is listed in the summary, so every comment is findable.
 - A line number click opens a feedback box under its row. A box with text
   stays open when another line is clicked, so a draft is never dropped; an

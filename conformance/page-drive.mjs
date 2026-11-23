@@ -192,9 +192,9 @@ const underHead = sel => `c => c.previousElementSibling === ${q(sel)}`;
 // The element before n, skipping a card's empty flag list (drawn when it has
 // flags to show).
 const prevShown = n => `(n => { let p = n.previousElementSibling; while (p?.matches('.flag-slot:empty')) p = p.previousElementSibling; return p })(${n})`;
-// Delay file fid's whole diff, and only it, so its panel stays "Loading…"
-// for a while.
-const slowDiff = fid => js(`(f => { window.fetch = (u, ...a) => /^api\\/diff\\/${fid}(\\?|$)/.test(String(u))
+// Delay file fid's diff and its content at path, and only them, so its
+// panel stays "Loading…" for a while.
+const slowFile = (fid, path) => js(`(f => { window.fetch = (u, ...a) => /^api\\/diff\\/${fid}(\\?|$)/.test(String(u)) || String(u).endsWith('/${path}')
     ? new Promise(r => setTimeout(r, 700)).then(() => f(u, ...a)) : f(u, ...a) })(window.fetch)`);
 
 // The squashed review split into topics: each topic shows where commits do,
@@ -282,7 +282,7 @@ try {
     const flag1 = flagOf('greet returns');
     const flag5 = flagOf('A test showed');
     const flag7 = flagOf('The changelog starts');
-    const step5 = `#g=5&at=s${s22}&c${c2}=f${f4},s${s22}~d`;
+    const step5 = `#g=5&at=s${s22}&c${c2}=f${f4},s${s22}`;
 
     check('page loads', await load());
 
@@ -502,16 +502,15 @@ try {
     check('step 3 opens the file', await waitFor(`${param('g')} === '3' && !!${q(`#f${f4}.card`)}`));
     check("step 3 keeps the commit's other files listed", await js(`document.querySelectorAll('#c${c2} .files > .file').length === ${C2.files.length} && document.querySelectorAll('#c${c2} .file.card').length === 1`));
     await click('#guide_next');
-    check('step 4 opens the section', await waitFor(`${param('g')} === '4' && !!${q(`#s${s23}.card`)}`));
-    check('step 4 shows the section diff', await waitFor(`!!${q(`#s${s23} .panel table.diff[data-sid="${s23}"]`)}`), await hash());
+    check("step 4 opens the section's note in its file's diff", await waitFor(`${param('g')} === '4' && !!${q(`#f${f4} .panel table.diff[data-fid="${f4}"] tr.note-row#s${s23}`)}`), await hash());
     check('step 4 shows its highlighted line, tinted and on screen', await waitFor(`(row => row && getComputedStyle(row.querySelector('td.code')).backgroundImage !== 'none'
-        && (r => r.top >= 0 && r.bottom <= innerHeight)(row.getBoundingClientRect()))(${q(`#s${s23} .panel table.diff tr.hl[data-new="12"]`)})`), await hash());
+        && (r => r.top >= 0 && r.bottom <= innerHeight)(row.getBoundingClientRect()))(${q(`#f${f4} .panel table.diff tr.hl[data-new="12"]`)})`), await hash());
     // Moving on closes what step 4 opened, and only that.
-    await js(`${tab(`#c${c1}`, 'diff')}.click()`);
-    await waitFor(`${param('c' + c1)} === 'd'`);
+    await js(`${tab(`#c${c1}`, 'notes')}.click()`);
+    await waitFor(`${param('c' + c1)} === 'n'`);
     await click('#guide_next');
-    check('step 5 closes the section step 4 opened', await waitFor(`${param('g')} === '5' && !${q(`#s${s23}.card`)} && !!${q(`#s${s23} .toggle`)}`), await hash());
-    check('a panel the reader opened stays open', await js(`${param('c' + c1)} === 'd' && !!${q(`#c${c1} .panel`)}`), await hash());
+    check('step 5 closes the note step 4 opened', await waitFor(`${param('g')} === '5' && !${q(`#s${s23}`)} && ${q(`#f${f4} .note-mark[data-note="${s23}"]`)}?.getAttribute('aria-expanded') === 'false'`), await hash());
+    check('a tab the reader chose stays chosen', await js(`${param('c' + c1)} === 'n' && !!${q(`#c${c1} .tab-body .prose-head`)}`), await hash());
     check('step 5 highlights the diff line', await waitFor(`!!${q(`.panel table[data-fid="${f4}"] tr.hl[data-new="8"]`)}`), await hash());
     check('step 5 highlights nothing else', await js(`document.querySelectorAll('.hl').length`) === 1);
     // The tint layers over the row's own color, so an added line stays green.
@@ -522,7 +521,7 @@ try {
     await shot('03-guide-5');
     await click('#guide_next');
     check('step 6 shows the flagged lines', await waitFor(`${param('g')} === '6' && !!${q(`.panel table.code-view[data-fid="${f4}"] .flag-icon[data-flag="${flag1}"]`)}`));
-    check('step 6 closes the section diff step 5 opened', await js(`!${q(`#s${s22}.card`)}`), await hash());
+    check('step 6 closes the note step 5 opened', await js(`!${q(`#s${s22}`)}`), await hash());
     check('step 6 scrolls to the flagged line', await waitFor(`(r => r.top > 0 && r.bottom < innerHeight)(${q(`.panel table.code-view[data-fid="${f4}"] tr[data-new="10"]`)}.getBoundingClientRect())`),
         await js(`${q(`.panel table.code-view[data-fid="${f4}"] tr[data-new="10"]`)}.getBoundingClientRect().top`));
     check('highlight cleared on step change', await js(`document.querySelectorAll('.hl').length`) === 0);
@@ -595,10 +594,10 @@ try {
     check('step 8 commit diff with old-side highlight', await waitFor(`!!${q(`.panel table[data-fid="${f7}"] tr.hl[data-old="8"]`)}`));
     await click('#guide_next');
     check('step 9 opens the merges down to the nested commit', await waitFor(`${param('g')} === '9' && ${param('c' + c6)} === 'c${c5}' && ${param('c' + c7)} === 'c${c6}' && !!${q(`#c${c7} #c${c6} #c${c5}.card`)}`), await hash());
-    await js(`${tab(`#c${c8}`, 'diff')}.click()`);
-    await waitFor(`${param('c' + c8)} === 'd'`);
+    await js(`${tab(`#c${c8}`, 'notes')}.click()`);
+    await waitFor(`${param('c' + c8)} === 'n'`);
     await click('#guide_next');
-    check('a whole-file step keeps the commit diff the reader opened', await waitFor(`!!${q(`#b${c8}`)} && ${param('c' + c8)}.split(',')[0] === 'd' && !!${q(`#c${c8} > .card > .panel table.diff`)}`), await hash());
+    check('a whole-file step keeps the commit tab the reader chose', await waitFor(`!!${q(`#b${c8}`)} && ${param('c' + c8)}.split(',')[0] === 'n' && !!${q(`#c${c8} > .card > .tab-body .prose-head`)}`), await hash());
     check('step 10 shows the file at the head with its highlight', await waitFor(`!!${q(`#b${c8} .panel table[data-path="lib/Foo.pm"] tr.hl[data-new="12"]`)}`), await hash());
     check('a whole-file view has no close button', await js(`!document.querySelector('#commits .tool.close') && ${q(`#b${c8} > .head`)}.classList.contains('collapsible')`));
     check('step 10 shows no flags of other commits', await js(`document.querySelectorAll('#b${c8} .flag-icon').length`) === 0);
@@ -765,9 +764,9 @@ try {
     check('and shows the seen ones too', await waitFor(`${q('#guide_text')}.textContent === ${JSON.stringify(readme.commentary)} && ${q('#walk_mark')}.textContent === 'Mark unseen'`), await bar());
     await click('#guide_exit');
     check('exit leaves the walk', await waitFor(`${param('w')} === null && ${param('g')} === null && ${q('#guide_bar')}.hidden`));
-    await load(`#w=f&g=999999&u=c${c2}~d`);
+    await load(`#w=f&g=999999&u=c${c2}~n`);
     check('a walk at a flag it does not have is left', await waitFor(`${param('w')} === null && ${param('g')} === null && ${q('#guide_bar')}.hidden`), await hash());
-    check('leaving it undoes what its step changed', await waitFor(`${param('u')} === null && ${param('c' + c2)} === 'd'`), await hash());
+    check('leaving it undoes what its step changed', await waitFor(`${param('u')} === null && ${param('c' + c2)} === 'n'`), await hash());
     // The tab's history is capped (50 entries in Chrome): start it afresh,
     // so a new entry would show.
     await send('Page.resetNavigationHistory');
@@ -797,33 +796,38 @@ try {
     check("leaving the walk by the browser's Back marks its flag seen", await waitFor(`${param('w')} === null`) && await seenSoon(yellows[0].flag), await hash());
     check('fixture: mark every flag unseen again', await markAll(false));
     // The walker's own moves undo the step they leave too.
-    await load(`#c${c2}=d`);
+    await load(`#c${c2}=n`);
     await click('#walk_new');
     await waitFor(`${param('g')} === '${gOf(0)}' && ${shows0}`);
     const walked = new URLSearchParams((await hash()).slice(1)).get('u');
     await click('#walk_all');
     check('walk all from the same flag redoes the step with the same record', await waitFor(`${param('w')} === 'a' && ${param('u')} === ${JSON.stringify(walked)} && ${shows0}`), await hash());
     await click('#guide_exit');
-    check("exit after it restores the reader's layout", await waitFor(`${param('w')} === null && ${param('u')} === null && ${param('c' + c2)} === 'd' && !${shows0}`), await hash());
+    check("exit after it restores the reader's layout", await waitFor(`${param('w')} === null && ${param('u')} === null && ${param('c' + c2)} === 'n' && !${shows0}`), await hash());
     check('fixture: mark every flag unseen once more', await seenSoon(walk[0].flag) && await markAll(false));
-    await load(`#g=6&c${c2}=d`);
+    await load(`#g=6&c${c2}=n`);
     await click('#guide_next');
     await waitFor(`${param('g')} === '7' && !!${q(`#f${f5}.card .panel table.code-view`)}`);
     await click('#walk_new');
     check('a walk from a guide step undoes the step', await waitFor(`${param('w')} === 'f' && ${shows0} && !${q(`#f${f5}.card`)}`), await hash());
     await click('#guide_exit');
-    check("and exit restores the reader's layout", await waitFor(`${param('w')} === null && ${param('c' + c2)} === 'd' && !${q(`#f${f5}.card`)} && !${shows0}`), await hash());
+    check("and exit restores the reader's layout", await waitFor(`${param('w')} === null && ${param('c' + c2)} === 'n' && !${q(`#f${f5}.card`)} && !${shows0}`), await hash());
     check('fixture: and unseen at the end of the walker', await seenSoon(walk[0].flag) && await markAll(false));
     check('feedback shows who wrote it', await js(`[...document.querySelectorAll('#summary .notes .fb')].some(f => f.textContent.includes('why the logo') && f.querySelector('.reviewer')?.textContent === 'Ann Other <ann@example.com>')`));
 
-    // ---- SVG: its picture on its file tab, above its source ----
+    // ---- SVG: its picture on its source tab, above its source ----
     const fSvg = fileOf(C2, 'share/icon.svg');
     await load(`#at=f${fSvg}&c${c2}=f${fSvg}`);
-    check('a file with no sections has no list tab and opens on its diff, the URL writing no tab',
-        await waitFor(`!!${q(`#f${fSvg}.card > .panel table.diff`)}`) && await tabsOf(`#f${fSvg}`) === 'diff*|file' && await js(param('c' + c2)) === `f${fSvg}`,
+    check('a file opens on its diff, the URL writing no tab',
+        await waitFor(`!!${q(`#f${fSvg}.card > .panel table.diff`)}`) && await tabsOf(`#f${fSvg}`) === 'diff*|source' && await js(param('c' + c2)) === `f${fSvg}`,
         [await tabsOf(`#f${fSvg}`), await hash()]);
     check('its diff shows no picture', await js(`!${q(`#f${fSvg} .images`)}`));
-    check('a file the agent has not split yet says so', await js(`${q(`#f${fSvg}`)}.textContent.includes('No sections yet') && !${q(`#f${fSvg} .sections`)}`));
+    check("the file's own note is closed, its mark on the diff's first line", await js(`(m => !!m && m.getAttribute('aria-expanded') === 'false' && !m.closest('table').querySelector('.note-row'))(${q(`#f${fSvg} .panel table.diff .note-mark[data-note="0"]`)})`));
+    await click(`#f${fSvg} .panel table.diff .note-mark[data-note="0"]`);
+    check('a file the agent has not split yet says so in its note', await waitFor(`(n => !!n && n.textContent.includes('No sections yet') && n.textContent.includes('What changed'))(${q(`#f${fSvg} .panel tr.note-row`)})`)
+        && await js(`${param('c' + c2)} === 'f${fSvg},s0' && ${q(`#f${fSvg} .note-mark[data-note="0"]`)}.getAttribute('aria-expanded') === 'true'`), await hash());
+    await click(`#f${fSvg} .panel table.diff .note-mark[data-note="0"]`);
+    check('and closes again', await waitFor(`!${q(`#f${fSvg} .panel tr.note-row`)} && ${param('c' + c2)} === 'f${fSvg}'`), await hash());
     check('a file card states no split kind', await js(`![...document.querySelectorAll('#f${fSvg} dl.facts dt')].some(d => d.textContent === 'Split')`));
     // Whether its pictures have their size when its source goes in, so a
     // reveal in the box is not pushed down by them.
@@ -833,11 +837,11 @@ try {
         window.svgSized = [...card.querySelectorAll('.images img')].map(i => i.complete && i.naturalHeight > 0);
         o.disconnect();
     }).observe(top, { childList: true, subtree: true }) })(document.body)`);
-    await js(`${tab(`#f${fSvg}`, 'file')}.click()`);
+    await js(`${tab(`#f${fSvg}`, 'source')}.click()`);
     await waitFor('window.svgSized !== null');
     const sized = await js('window.svgSized');
     check('its pictures are loaded before its source goes in', sized?.length === 2 && sized.every(Boolean), sized);
-    check('its file tab shows before and after first, side by side, then the source', await waitFor(`(b => b && b === ${q(`#f${fSvg} > .panel`)}.firstElementChild
+    check('its source tab shows before and after first, side by side, then the source', await waitFor(`(b => b && b === ${q(`#f${fSvg} > .panel`)}.firstElementChild
         && b.nextElementSibling?.matches('table.code-view')
         && [...b.querySelectorAll('figcaption')].map(x => x.textContent).join() === 'before,after'
         && [...b.querySelectorAll('img')].every(i => i.complete && i.naturalWidth > 0)
@@ -854,14 +858,16 @@ try {
     check('a renamed file row shows both paths and a renamed + changed badge', JSON.stringify(await rowOf(fRename)) === JSON.stringify(['▾ notes.txt → docs-notes.txt', 'renamed + changed']), await rowOf(fRename));
     check('a file only renamed shows a renamed badge', JSON.stringify(await rowOf(fLicense)) === JSON.stringify(['▸ COPYING → LICENSE', 'renamed']), await rowOf(fLicense));
     check('and so does the tree', JSON.stringify(await treeOf(fLicense)) === JSON.stringify(['COPYING → LICENSE', 'renamed']), await treeOf(fLicense));
-    await load(`#at=f${fLicense}&c${c8}=f${fLicense}`);
-    check('a file only renamed has no sections and is not waiting for a split', await waitFor(`!!${q(`#f${fLicense}.card`)}`) && await js(`!${q(`#f${fLicense} .sections`)} && !${q(`#f${fLicense}`)}.textContent.includes('No sections yet')`));
+    await load(`#at=f${fLicense}&c${c8}=f${fLicense},s0`);
+    check("a file only renamed, with no lines to show, keeps its own note above the panel's text, not waiting for a split",
+        await waitFor(`(n => !!n && n.nextElementSibling?.matches('.note-host') && !n.textContent.includes('No sections yet'))(${q(`#f${fLicense} > .panel > div.note-row[data-note="0"]`)})`)
+        && await js(`${q(`#f${fLicense} > .panel`)}.textContent.includes('No line changes.')`), await js(`${q(`#f${fLicense} > .panel`)}?.innerHTML.slice(0, 300)`));
     await click(`#f${fLicense} .head .widgets button[title^="Ask the agent"]`);
     check('and a request on it offers no split', await waitFor(`!!${q(`#f${fLicense} .form-slot form select`)}`) && await js(`[...${q(`#f${fLicense} .form-slot form select`)}.options].map(o => o.value).join()`) === 'debate');
     await js(`${q(`#f${fLicense} .form-slot form button[type="button"]`)}?.click()`);
-    check('the commit facts count its renames', await js(`(c => c && [...c.querySelectorAll(':scope > dl.facts dt, :scope > dl.facts dd')].map(x => x.textContent).join('|'))(${q(`#f${fLicense}`)}?.closest('.card:not(#f${fLicense})'))`) === 'Renamed|2 files (1 changed)', await js(`${q(`#f${fLicense}`)}?.closest('.card:not(#f${fLicense})')?.querySelector('dl.facts')?.textContent`));
-    await load(`#at=f${fRename}&c${c8}=f${fRename}`);
-    check('a file the agent left whole shows no section rows and does not ask for a split', await js(`!${q(`#f${fRename} .sections`)} && !${q(`#f${fRename}`)}.textContent.includes('No sections yet')`));
+    check("the commit's details count its renames", await js(`(c => c && [...c.querySelectorAll(':scope > .tab-body > dl.facts dt, :scope > .tab-body > dl.facts dd')].map(x => x.textContent).join('|'))(${q(`#f${fLicense}`)}?.closest('.card:not(#f${fLicense})'))`) === 'Renamed|2 files (1 changed)', await js(`${q(`#f${fLicense}`)}?.closest('.card:not(#f${fLicense})')?.querySelector('dl.facts')?.textContent`));
+    await load(`#at=f${fRename}&c${c8}=f${fRename},s0`);
+    check('a file the agent left whole has only its own note and does not ask for a split', await waitFor(`(t => !!t && t.querySelectorAll('.note-mark').length === 1 && !!t.querySelector('tr.note-row') && !t.textContent.includes('No sections yet'))(${q(`#f${fRename} > .panel table.diff`)})`));
 
     // ---- feedback a re-split moved to its file ----
     await load(`#at=f${f5}&c${c2}=f${f5}`);
@@ -891,8 +897,8 @@ try {
     // Redrawing a card keeps its open forms and what was typed in them.
     await click(`#f${f4} .head .widgets button[title="Add feedback for the agent"]`);
     await js(`${q(`#f${f4} .form-slot form textarea`)}.value = 'Half typed.'`);
-    await js(`${tab(`#f${f4}`, 'list')}.click()`);
-    check('an open feedback form survives its card redrawn', await waitFor(`!${q(`#f${f4} > .panel`)} && ${q(`#f${f4} .form-slot form textarea`)}?.value === 'Half typed.'`));
+    await js(`${tab(`#f${f4}`, 'source')}.click()`);
+    check('an open feedback form survives its card redrawn', await waitFor(`!!${q(`#f${f4} > .panel table.code-view`)} && ${q(`#f${f4} .form-slot form textarea`)}?.value === 'Half typed.'`));
     await js(`${q(`#f${f4} .form-slot form button[type="button"]`)}?.click()`);
     await js(`${tab(`#f${f4}`, 'diff')}.click()`);
     await waitFor(`!!${q(`.panel table[data-fid="${f4}"] tr[data-new="10"]`)}`);
@@ -923,30 +929,26 @@ try {
     // click on the badge goes to it.
     const badges = `Object.fromEntries([...document.querySelectorAll('#main .cmt-badge')].map(b => [b.parentElement.closest('[id]').id, b.textContent]))`;
     const fbCount = text => `[...document.querySelectorAll('#main .fb')].filter(f => f.textContent.includes(${JSON.stringify(text)})).length`;
-    await load(`#at=s${s22}&c${c2}=f${f4},s${s22}~d`);
-    check('a line comment shows once, at its line, in an open section', await waitFor(`${fbCount('Why default to anon?')} === 1 && !!${q(`#s${s22} tr.fb-row`)}`), await js(fbCount('Why default to anon?')));
     await load(`#at=c${c2}`);
     // lib/Foo.pm: four line comments and one on a section; js/util.js: one
     // on the file.
     check('a closed file row counts the comments in it', await waitFor(`(b => b.f${f4} === '5' && b.f${f5} === '1')(${badges})`), await js(badges));
     await load(`#at=f${f4}&c${c2}=f${f4}`);
-    check('open on its sections, the closed section rows count theirs, the head those on no section', await waitFor(`(b => b.f${f4} === '1' && b.s${s22} === '2' && b.s${s23} === '2' && b.f${f5} === '1')(${badges})`), await js(badges));
-    await click(`#s${s22} > .row .cmt-badge`);
-    check('a click on a row\'s badge opens it down to the lines and shows them', await waitFor(`${param('at')} === 's${s22}' && ${fbCount('Why default to anon?')} === 1 && ${fbCount('Old side.')} === 1
-        && !${q(`#s${s22} .cmt-badge`)}`), [await hash(), await js(badges)]);
+    await waitFor(`!!${q(`.panel table[data-fid="${f4}"] tr.fb-row`)}`);
+    check("the diff tab shows each line comment once, at its line; the head counts the one on a closed section's note",
+        await waitFor(`(b => b.f${f4} === '1' && b.f${f5} === '1')(${badges})`)
+        && await js(`${fbCount('Old side.')} === 1 && ${fbCount('Name the greeting word')} === 1 && ${fbCount('Why default to anon?')} === 1`), await js(badges));
+    await click(`#f${f4} > .head .cmt-badge`);
+    check("its badge opens the section's note and shows the comment", await waitFor(`${param('at')} === 's${s23}' && !!${q(`#f${f4} .panel tr.note-row#s${s23} .notes .fb`)}
+        && !${q(`#f${f4} > .head .cmt-badge`)}`), [await hash(), await js(badges)]);
     await load(`#at=f${f4}&c${c2}=f${f4}~v`);
-    // The file tab leaves out the two old-side lines, and hides the section
-    // comment's section.
+    // The source tab leaves out the two old-side lines, and the section
+    // comment's note is closed.
     check('a tab that leaves comments out counts them on its head', await waitFor(`(b => b.f${f4} === '3' && Object.keys(b).length === 2)(${badges})`), await js(badges));
     // Counted again, a badge stays the same element, keeping the focus.
     await js(`${q(`#f${f4} > .head .cmt-badge`)}.focus()`);
     await js(`import(new URL('static/js/feedback.js', document.baseURI).href).then(m => m.syncCommentBadges())`);
     check('a badge counted again keeps the keyboard focus', await js(`document.activeElement === ${q(`#f${f4} > .head .cmt-badge`)} && document.activeElement.textContent === '3'`), await js('document.activeElement?.outerHTML'));
-    await load(`#at=f${f4}&c${c2}=f${f4}~d`);
-    await waitFor(`!!${q(`.panel table[data-fid="${f4}"] tr.fb-row`)}`);
-    check('the diff tab shows every line comment; the head counts the section comment', await waitFor(`(b => b.f${f4} === '1')(${badges})`) && await js(`${fbCount('Old side.')} === 1 && ${fbCount('Name the greeting word')} === 1`), await js(badges));
-    await click(`#f${f4} > .head .cmt-badge`);
-    check('its badge opens the section and shows the comment', await waitFor(`${param('at')} === 's${s23}' && !!${q(`#s${s23} > .notes .fb`)}`), await hash());
     await load(`#at=f${f4}&c${c2}=f${f4}~d`);
 
     // ---- requests ----
@@ -988,7 +990,7 @@ try {
     // ---- flags list navigation ----
     await load();
     await js(`[...document.querySelectorAll('#summary .flag-list button')].find(b => b.textContent.startsWith('A test showed')).click()`);
-    check('flag link opens the file view at the line', await waitFor(`${param('c' + c1)} === 'f${f1}~v' && !!${q(`.panel table[data-fid="${f1}"] .flag-icon[data-flag="${flag5}"]`)}`));
+    check("flag link opens the file's source at the line", await waitFor(`${param('c' + c1)} === 'f${f1}' && !!${q(`.panel table.code-view[data-fid="${f1}"] .flag-icon[data-flag="${flag5}"]`)}`));
     check("a flag link keeps the commit's other files listed", await js(`document.querySelectorAll('#c${c1} .files > .file').length === ${C1.files.length}`));
     check('flag line scrolled into view', await waitFor(`(r => r.top > 0 && r.bottom < innerHeight)(${q(`.panel table[data-fid="${f1}"] tr[data-new="5"]`)}.getBoundingClientRect())`));
     check("a flag's gutter icon is in its color", await waitFor(`(i => i?.classList.contains('flag-yellow') && getComputedStyle(i).color === 'rgb(229, 176, 0)')(${q(`.panel table .flag-icon[data-flag="${flag5}"]`)})`));
@@ -1001,7 +1003,7 @@ try {
     check('a line flag link marks its line in its color, its sentence above, in view below the stuck heads',
         await focused([f1row], 'flag-yellow', 'A test showed the constructor must copy the arguments.', aboveRow(f1row)) === true,
         await focused([f1row], 'flag-yellow', 'A test showed', aboveRow(f1row)));
-    check('on its file tab', await tabsOf(`#f${f1}`) === 'list|diff|file*', await tabsOf(`#f${f1}`));
+    check('on its source, an added file having no other tab, so no tabs', await js(`!${q(`#f${f1} > .head .tabs`)} && !!${q(`#f${f1} > .panel table.code-view`)}`), await hash());
     check("its bar is thicker than a guide highlight's", await js(`getComputedStyle(${q(f1row + ' > td.ln')}).boxShadow.includes('10px')`));
     check('the pulse runs', await js(`getComputedStyle(${q('.flag-callout')}).animationName`) === 'flag-arrive');
     await shot('20-flag-focus-line');
@@ -1036,7 +1038,7 @@ try {
     await waitFor(`!!${q(todoRows[0] + '[data-flag-focus]')}`);
     check("a deleted file's line flag marks its old lines in the diff",
         await focused(todoRows, 'flag-yellow', 'The TODO list goes', aboveRow(todoRows[0])) === true, await focused(todoRows, 'flag-yellow', 'The TODO list goes', aboveRow(todoRows[0])));
-    check('on its diff, a deleted file with no sections having no other tab, so no tabs',
+    check('on its diff, a deleted file having no other tab, so no tabs',
         await js(`!${q(`#f${fTodo} > .head .tabs`)} && !!${q(`#f${fTodo} > .panel table.diff`)}`), await hash());
     let seen = await look(todoRows[0] + ' > td.code');
     check('its tint shows over the removed color', yellowTint(seen) && seen[1] === 'rgb(255, 224, 224)', seen);
@@ -1065,8 +1067,8 @@ try {
     await flagLink('The old blob');
     const binLine = cardFlag(`#f${fOldBin}`, flagOf('The old blob'));
     await waitFor(`!!${q(binLine + '[data-flag-focus]')}`);
-    check('a line flag on a binary file marks its line on the card, no tab opened',
-        await focusedLine(binLine, 'flag-yellow', 'The old blob goes') === true && await js(`!${q(`#f${fOldBin} > .panel`)}`), await focusedLine(binLine, 'flag-yellow', 'The old blob goes'));
+    check('a line flag on a binary file marks its line on the card, its panel having no lines',
+        await focusedLine(binLine, 'flag-yellow', 'The old blob goes') === true && await js(`!!${q(`#f${fOldBin} > .panel`)} && !${q(`#f${fOldBin} > .panel table`)}`), await focusedLine(binLine, 'flag-yellow', 'The old blob goes'));
     // A line flag whose panel has no line table (an image's file tab) marks
     // its line on the card once the panel settles.
     await load();
@@ -1074,7 +1076,7 @@ try {
     const fLogoImg = fileOf(C1, 'share/logo.png');
     const imgLine = cardFlag(`#f${fLogoImg}`, flagOf('The logo picture'));
     await waitFor(`!!${q(imgLine + '[data-flag-focus]')}`);
-    check("a line flag on an image's file tab marks its line on the card once the panel settles",
+    check("a line flag on an image's source tab marks its line on the card once the panel settles",
         await js(`!!${q(`#f${fLogoImg} > .panel img`)} && !${q(`#f${fLogoImg} > .panel .loading`)}`)
         && await focusedLine(imgLine, 'flag-yellow', 'The logo picture') === true, await focusedLine(imgLine, 'flag-yellow', 'The logo picture'));
     await js(`${q('#tree li[data-node="summary"] .link')}.click()`);
@@ -1089,23 +1091,22 @@ try {
         await click(cardFlag(card, id) + ' > [data-flag]');
         return waitFor(`(p => p && p.textContent.includes(${JSON.stringify(R.flags.find(f => f.id === id).sentence)}))(${q('.flag-popup')})`);
     };
-    // The open flags a file's badge counts, and those its section rows' badges
-    // and its card's open flag lines show.
+    // The open flags a file's badge counts, and those its source's gutter
+    // and its card's flag lines show.
     const reachable = fid => js(`(c => [
         Number(c.querySelector(':scope > .head .row .badge')?.textContent ?? 0),
-        [...c.querySelectorAll(':scope > .sections > .section .row .badge')].reduce((n, b) => n + Number(b.textContent), 0)
-            + c.querySelectorAll(':scope > .flag-slot > ul.card-flags > li > .flag-icon').length,
+        new Set([...c.querySelectorAll(':scope > .panel table .flag-icon[data-flag], :scope > .flag-slot > ul.card-flags > li > .flag-icon[data-flag]')].map(i => i.dataset.flag)).size,
     ])(${q(`#f${fid}`)})`);
     const fAssumed = flagOf('Assumed nothing');
-    await load(`#at=f${f4}&c${c2}=f${f4}`);
-    await waitFor(`!!${q(`#f${f4} > .sections`)}`);
-    check('a whole-file flag, and a line flag in none of its listed sections with its lines, show on the file card: icon, kind and sentence',
+    await load(`#at=f${f4}&c${c2}=f${f4}~v`);
+    await waitFor(`!!${q(`#f${f4} > .panel table.code-view .flag-icon`)}`);
+    check('a whole-file flag, and a line flag in none of its sections with its lines, show on the file card: icon, kind and sentence',
         JSON.stringify(await cardFlagText(`#f${f4}`)) === JSON.stringify(['⚑ assumption: Assumed nothing else reads the name field directly.',
             '⚑ other: The constructor is unchanged; callers still pass a name. :5']), await cardFlagText(`#f${f4}`));
     check('clicking one opens its popup', await popupOf(`#f${f4}`, fAssumed));
     await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
     const [badge, found] = await reachable(f4);
-    check("the file's badge counts what its section rows and card show", badge === 3 && found === badge, [badge, found]);
+    check("the file's badge counts what its source and card show", badge === 3 && found === badge, [badge, found]);
     // The popup just opened marked the whole-file flag seen; it stays on the
     // card, with its eye, and counted.
     check('a flag just seen stays on its card, with its eye, and counted', await waitFor(`!!${q(cardFlag(`#f${f4}`, fAssumed) + ' .flag-icon.seen .flag-mark.eye')}
@@ -1114,7 +1115,7 @@ try {
     check('the lines show on its diff tab too', await waitFor(`!!${q(`#f${f4} > .panel table.diff`)} && !!${q(cardFlag(`#f${f4}`, fAssumed))}`));
     await click(cardFlag(`#f${f4}`, flagOf('The constructor is unchanged')) + ' > .where');
     const newRow = `.panel table[data-fid="${f4}"] tr[data-new="5"]`;
-    check("a line flag's lines jump to them, marked, on the file tab", await waitFor(`${param('c' + c2)} === 'f${f4}~v' && !!${q(newRow + '[data-flag-focus]')}`)
+    check("a line flag's lines jump to them, marked, on the source tab", await waitFor(`${param('c' + c2)} === 'f${f4}~v' && !!${q(newRow + '[data-flag-focus]')}`)
         && await focused([newRow], 'flag-yellow', 'The constructor is unchanged', aboveRow(newRow)) === true, await hash());
     // The keyboard: Space opens a gutter flag's popup and the focus moves
     // into it; using a control there, which draws the popup and every icon
@@ -1138,46 +1139,59 @@ try {
     check('its popup gives the reason its color changed', await popupOf(`#c${c1} > .card`, flagOf('The binary file'))
         && await js(`${q('.flag-popup .flag-reason')}?.textContent`) === 'Color changed: Removed in the next commit, as planned.' && await js(`${q('.flag-popup')}.textContent.includes('Yellow flag, a reviewer may object')`));
     await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
-    await load(`#at=c${c9}&c${c9}=d`);
-    check("a flag on a file its commit did not change shows on the commit's card with its path and lines, on its diff tab too",
-        await waitFor(`!!${q(`#c${c9} > .card > .panel table.diff`)}`)
+    await load(`#at=c${c9}&c${c9}=n`);
+    check("a flag on a file its commit did not change shows on the commit's card with its path and lines, on its notes tab too",
+        await waitFor(`!!${q(`#c${c9} > .card > .tab-body .prose-head`)}`)
         && JSON.stringify(await cardFlagText(`#c${c9} > .card`)) === JSON.stringify(['⚑ note: Bar copies the constructor of Foo. lib/Foo.pm:3–4']), await cardFlagText(`#c${c9} > .card`));
     await click(cardFlag(`#c${c9} > .card`, flagOf('Bar copies')) + ' > [data-flag]');
     check("a pending flag's popup says the agent has yet to decide on it", await waitFor(`${q('.flag-popup')}?.textContent.includes('the agent has yet to keep, recolor or retire it')`));
     await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
 
     // ---- panels open in place ----
-    await load(`#at=s${s22}&c${c2}=f${f4},s${s22}`);
-    for (const [label, sel] of [['diff', `#s${s22}`], ['file', `#s${s22}`], ['diff', `#f${f5}`], ['diff', `#f${f4}`]]) {
-        if (sel === `#f${f5}`) await load(`#at=f${f5}&c${c2}=f${f5}`);
-        // An open diff above the file does not move it, once it has filled.
-        if (sel === `#f${f4}`) {
-            await load(`#at=f${f4}&c${c2}=f${f4},f${f5}~d`);
-            await waitFor(`!!${q(`#f${f5} > .panel table.diff`)}`);
+    await load(`#at=f${f4}&c${c2}=f${f4}`);
+    for (const [label, sel, above] of [['source', `#f${f4}`], ['diff', `#f${f4}`], ['source', `#f${f4}`, true]]) {
+        // An open file above does not move it, once it has filled.
+        if (above) {
+            await load(`#at=f${f4}&c${c2}=f${f4},f${f5}`);
+            await waitFor(`!!${q(`#f${f5} > .panel table.code-view`)}`);
         }
         await js(`window.scrollTo(0, ${q(sel)}.getBoundingClientRect().top + scrollY - 300)`);
-        // A section's panels are widgets; a file's are tabs.
-        const button = (sel[1] === 'f' ? tab : tool)(sel, label);
+        const button = tab(sel, label);
         const before = await js(`${button}.getBoundingClientRect().top`);
         await js(`${button}.click()`);
         const opened = await waitFor(`!!${q(sel + (label === 'diff' ? ' .panel table.diff' : ' .panel table.code-view'))}`);
         const after = await js(`${button}.getBoundingClientRect().top`);
-        check(`${label} on ${sel} opens in place`, opened && Math.abs(after - before) < 1, { opened, before, after });
+        check(`${label} on ${sel}${above ? ' under an open file' : ''} opens in place`, opened && Math.abs(after - before) < 1, { opened, before, after });
     }
-    // A tab clicked while a diff above is still filling from an earlier
+    // A note opens and closes in place: its line stays where it is, the
+    // note growing above it, and nothing is drawn again.
+    await load(`#at=f${f4}&c${c2}=f${f4}`);
+    const s22mark = `#f${f4} .panel table.diff .note-mark[data-note="${s22}"]`;
+    await waitFor(`!!${q(s22mark)}`);
+    await js(`window.scrollTo(0, ${q(s22mark)}.getBoundingClientRect().top + scrollY - innerHeight / 2)`);
+    await js(`${q(`#f${f4} .panel table.diff`)}.dataset.kept = '1'`);
+    for (const opening of [true, false]) {
+        const before = await js(`${q(s22mark)}.getBoundingClientRect().top`);
+        await click(s22mark);
+        const done = await waitFor(`${opening ? '!!' : '!'}${q(`#f${f4} .panel tr.note-row#s${s22}`)}`);
+        const after = await js(`${q(s22mark)}.getBoundingClientRect().top`);
+        check(`a note ${opening ? 'opens' : 'closes'} in place, its line held, the table not drawn again`, done && Math.abs(after - before) < 1
+            && await js(`${q(`#f${f4} .panel table.diff`)}.dataset.kept === '1'`) && await js(`${param('c' + c2)}`) === (opening ? `f${f4},s${s22}` : `f${f4}`), { done, before, after });
+    }
+    // A tab clicked while a file above is still filling from an earlier
     // apply holds once that fill lands too.
     await load(`#at=f${f4}&c${c2}=f${f4}`);
-    await slowDiff(f5);
-    await js(`location.hash = '#at=f${f4}&c${c2}=f${f4},f${f5}~d'`);
+    await slowFile(f5, 'js/util.js');
+    await js(`location.hash = '#at=f${f4}&c${c2}=f${f4},f${f5}'`);
     const loading = await waitFor(`!!${q(`#f${f5} > .panel .loading`)}`);
     await js(`window.scrollTo(0, ${q(`#f${f4}`)}.getBoundingClientRect().top + scrollY - 300)`);
-    const heldTab = tab(`#f${f4}`, 'diff');
+    const heldTab = tab(`#f${f4}`, 'source');
     const heldAt = await js(`${heldTab}.getBoundingClientRect().top`);
     await js(`${heldTab}.click()`);
     const unanchored = await js(`getComputedStyle(${q('#main')}).overflowAnchor === 'none'`);
-    const filled = await waitFor(`!!${q(`#f${f5} > .panel table.diff`)} && !!${q(`#f${f4} > .panel table.diff`)}`);
+    const filled = await waitFor(`!!${q(`#f${f5} > .panel table.code-view`)} && !!${q(`#f${f4} > .panel table.code-view`)}`);
     const heldOk = await waitFor(`Math.abs(${heldTab}.getBoundingClientRect().top - ${heldAt}) < 1`, 1000);
-    check('a tab clicked under a diff still filling holds once the fill lands', loading && filled && heldOk,
+    check('a tab clicked under a file still filling holds once the fill lands', loading && filled && heldOk,
         { loading, filled, heldAt, now: await js(`${heldTab}.getBoundingClientRect().top`) });
     // The browser does not anchor the scroll while the page waits to place
     // itself, so a scroll then is the reader's; it does again after.
@@ -1185,7 +1199,7 @@ try {
         unanchored && await waitFor(`getComputedStyle(${q('#main')}).overflowAnchor === 'auto'`), unanchored);
 
     // ---- a header clicked holds still under the mouse ----
-    // A commit's, file's or section's header stays where it was, under the
+    // A commit's or file's header stays where it was, under the
     // mouse, after a real click on its tabs or widgets redraws what is under
     // it, from tall to short and back, also stuck over its card scrolled
     // above (then its card's content starts under it again), and when a fill
@@ -1217,9 +1231,8 @@ try {
         const [now, under] = await js(`[${headOf(id)}.getBoundingClientRect().top, document.elementFromPoint(${x}, ${y})?.closest('.head') === ${headOf(id)}]`);
         return { label, top, now, under, ok: went && under && Math.abs(now - top) < 1 };
     };
-    const heldBase = `#c${c1}=d&c${c2}=f${f4},s${s22}~d,s${s23}~d,f${f5}~d&c${c3}=d`;
-    for (const [id, labels] of [[`s${s22}`, ['file', 'diff', 'file', 'diff']], [`f${f4}`, ['diff', 'file', 'list', 'file', 'diff', 'list']],
-        [`c${c2}`, ['diff', 'list', 'diff', 'list']]]) {
+    const heldBase = `#c${c1}=n&c${c2}=f${f4},s${s22},s${s23},f${f5}~d&c${c3}=n`;
+    for (const [id, labels] of [[`f${f4}`, ['source', 'diff', 'source', 'diff']], [`c${c2}`, ['notes', 'details', 'notes', 'details']]]) {
         for (const stuck of [false, true]) {
             await load(heldBase);
             await settled();
@@ -1236,45 +1249,44 @@ try {
         }
     }
     // A fill above landing after the click keeps it there too.
-    for (const [id, label] of [[`s${s22}`, 'file'], [`f${f4}`, 'diff']]) {
-        for (const stuck of [false, true]) {
-            await load(`#c${c2}=f${f4},s${s22}${stuck ? '~v' : '~d'},f${f5}~d`);
-            await settled();
-            await slowDiff(f1);
-            // As in a browser that never anchors the scroll: the page places
-            // the header itself once the fill lands.
-            await js(`${q('#main')}.style.overflowAnchor = 'none'`);
-            await js(`location.hash = '#c${c1}=d&c${c2}=f${f4},s${s22}${stuck ? '~v' : '~d'},f${f5}~d'`);
-            const loadingAbove = await waitFor(`!!${q(`#c${c1} .panel .loading`)}`);
-            const isStuck = await placeHead(id, stuck);
-            const r = await clickHeld(id, stuck && id[0] === 's' ? 'diff' : label);
-            check(`${id}'s header holds under the mouse${stuck ? ', stuck' : ''} when a diff above fills after the click`,
-                loadingAbove && r.ok && isStuck === stuck && await js(`!!${q(`#c${c1} .panel table.diff`)}`), { loadingAbove, isStuck, ...r });
-        }
+    for (const stuck of [false, true]) {
+        await load(`#c${c2}=f${f4}`);
+        await settled();
+        await slowFile(f5, 'js/util.js');
+        // As in a browser that never anchors the scroll: the page places
+        // the header itself once the fill lands.
+        await js(`${q('#main')}.style.overflowAnchor = 'none'`);
+        await js(`location.hash = '#c${c2}=f${f4},f${f5}'`);
+        const loadingAbove = await waitFor(`!!${q(`#f${f5} .panel .loading`)}`);
+        const isStuck = await placeHead(`f${f4}`, stuck);
+        const r = await clickHeld(`f${f4}`, 'source');
+        check(`f${f4}'s header holds under the mouse${stuck ? ', stuck' : ''} when a file above fills after the click`,
+            loadingAbove && r.ok && isStuck === stuck && await js(`!!${q(`#f${f5} .panel table.code-view`)}`), { loadingAbove, isStuck, ...r });
     }
 
     // A form opened on a stuck header while an earlier click still waits on
     // a fill above holds that header once the fill lands: the page's own
     // scroll for it is not the reader's.
     {
-        await load(`#c${c2}=f${f4},s${s22}~v,f${f5}~d`);
+        await load(`#c${c2}=f${f4}`);
         await settled();
-        await slowDiff(f1);
+        await slowFile(f5, 'js/util.js');
         await js(`${q('#main')}.style.overflowAnchor = 'none'`);
-        await js(`location.hash = '#c${c1}=d&c${c2}=f${f4},s${s22}~v,f${f5}~d'`);
-        const loadingAbove = await waitFor(`!!${q(`#c${c1} .panel .loading`)}`);
-        await js(`(h => window.scrollBy(0, h.parentElement.getBoundingClientRect().top - parseFloat(getComputedStyle(h).top) + 100))(${headOf(`f${f4}`)})`);
-        await mouseClick(`[...${headOf(`s${s22}`)}.querySelectorAll('.widgets button')].find(b => b.textContent === 'diff')`);
-        await waitFor(`!!${q(`#s${s22} .panel table.diff, #s${s22} .panel .loading`)}`);
+        await js(`location.hash = '#c${c2}=f${f4},f${f5}'`);
+        const loadingAbove = await waitFor(`!!${q(`#f${f5} .panel .loading`)}`);
+        await js(`(h => window.scrollBy(0, h.parentElement.getBoundingClientRect().top - parseFloat(getComputedStyle(h).top) + 60))(${headOf(`f${f4}`)})`);
+        // A note opened below the stuck header: a click that holds its line.
+        await mouseClick(q(`#f${f4} .panel .note-mark[data-note="${s23}"]`));
+        await waitFor(`!!${q(`#s${s23}.note-row`)}`);
         const stuckF = await js(`(h => h.getBoundingClientRect().top - h.parentElement.getBoundingClientRect().top > 20)(${headOf(`f${f4}`)})`);
         await mouseClick(`[...${headOf(`f${f4}`)}.querySelectorAll('.widgets button')].find(b => b.textContent === 'feedback')`);
         const formShown = await waitFor(`!!${formUnder(`f${f4}`)}`);
         const fTop = await js(`${headOf(`f${f4}`)}.getBoundingClientRect().top`);
-        const stillLoading = await js(`!!${q(`#c${c1} .panel .loading`)}`);
+        const stillLoading = await js(`!!${q(`#f${f5} .panel .loading`)}`);
         await settled();
         const fNow = await js(`${headOf(`f${f4}`)}.getBoundingClientRect().top`);
         check('a form opened on a stuck header while a fill above still waits keeps that header once the fill lands',
-            loadingAbove && stuckF && formShown && stillLoading && Math.abs(fNow - fTop) < 1 && await js(`!!${q(`#c${c1} .panel table.diff`)}`),
+            loadingAbove && stuckF && formShown && stillLoading && Math.abs(fNow - fTop) < 1 && await js(`!!${q(`#f${f5} .panel table.code-view`)}`),
             { loadingAbove, stuckF, formShown, stillLoading, fTop, fNow });
     }
 
@@ -1283,10 +1295,10 @@ try {
     {
         await load();
         await settled();
-        await slowDiff(f1);
+        await slowFile(f5, 'js/util.js');
         await js(`${q('#main')}.style.overflowAnchor = 'none'`);
-        await js(`location.hash = '#c${c1}=d'`);
-        const loadingAbove = await waitFor(`!!${q(`#c${c1} .panel .loading`)}`);
+        await js(`location.hash = '#c${c2}=f${f5}'`);
+        const loadingAbove = await waitFor(`!!${q(`#f${f5} .panel .loading`)}`);
         await flagLink('The README was not');
         const drawn = await waitFor(`!!${q(`#f${f8}`)}`);
         await mouseClick(`[...${headOf(`c${c4}`)}.querySelectorAll('.widgets button')].find(b => b.textContent === 'feedback')`);
@@ -1294,11 +1306,11 @@ try {
         // Its card's top, which moves even when the header sticks.
         const cardTop = `${headOf(`c${c4}`)}.parentElement.getBoundingClientRect().top`;
         const cTop = await js(cardTop);
-        const stillLoading = await js(`!!${q(`#c${c1} .panel .loading`)}`);
+        const stillLoading = await js(`!!${q(`#f${f5} .panel .loading`)}`);
         await settled();
         const cNow = await js(cardTop);
         check('a form opened while a flag link still waits on a fill above keeps its header, the page not going on to the flag',
-            loadingAbove && drawn && formShown && stillLoading && Math.abs(cNow - cTop) < 1 && await js(`!!${q(`#c${c1} .panel table.diff`)}`),
+            loadingAbove && drawn && formShown && stillLoading && Math.abs(cNow - cTop) < 1 && await js(`!!${q(`#f${f5} .panel table.code-view`)}`),
             { loadingAbove, drawn, formShown, stillLoading, cTop, cNow });
     }
 
@@ -1344,32 +1356,32 @@ try {
     check('the room under the page goes once the reader scrolls up', await waitFor(`${q('#room')}.offsetHeight === 0`), await js(`${q('#room')}.offsetHeight`));
     // A header its card's end pushes up from where it sticks holds where it
     // sticks, its card's content under it, once the card grows.
-    await load(`#c${c2}=f${f4}&c${c3}=d`);
+    await load(`#c${c2}=f${f4}&c${c3}=n`);
     await settled();
     const [pushed, sticksAt] = await js(`(h => {
         const at = parseFloat(getComputedStyle(h).top);
         window.scrollBy(0, h.parentElement.getBoundingClientRect().bottom - at - h.offsetHeight / 2);
         return [h.getBoundingClientRect().top < at - 2, at];
     })(${headOf(`f${f4}`)})`);
-    await js(`${tab(`#f${f4}`, 'diff')}.click()`);
+    await js(`${tab(`#f${f4}`, 'source')}.click()`);
     await settled();
     const [pHead, pCard] = await js(`(h => [h.getBoundingClientRect().top, h.parentElement.getBoundingClientRect().top])(${headOf(`f${f4}`)})`);
     check('a header pushed up from where it sticks holds where it sticks, its content under it, once its card grows',
         pushed && Math.abs(pHead - sticksAt) < 1 && Math.abs(pCard - sticksAt) < 1, { pushed, sticksAt, pHead, pCard });
-    // Left a short card instead (here only its head shows once its list
+    // Left a short card instead (here only its head shows once its diff
     // tab redraws it), it stays where it was, short of the card's end.
-    await load(`#c${c2}=f${f4}~d&c${c3}=d`);
+    await load(`#c${c2}=f${f4}~v&c${c3}=n`);
     await settled();
     await js(`document.head.append(Object.assign(document.createElement('style'), { id: 'short_card',
-        textContent: '#f${f4} > :not(.head):not(:has(table.diff)) { display: none }' }))`);
+        textContent: '#f${f4} > :not(.head):not(:has(table.code-view)) { display: none }' }))`);
     const [shortPushed, shortAt] = await js(`(h => {
         const at = parseFloat(getComputedStyle(h).top);
         window.scrollBy(0, h.parentElement.getBoundingClientRect().bottom - at - h.offsetHeight + 10);
         return [h.getBoundingClientRect().top < at - 2, h.getBoundingClientRect().top];
     })(${headOf(`f${f4}`)})`);
-    const [sx, sy] = await js(`(r => [Math.round(r.left + r.width / 2), Math.ceil(Math.max(r.top + r.height / 2, parseFloat(getComputedStyle(${headOf(`f${f4}`)}).top) + 3))])(${tab(`#f${f4}`, 'list')}.getBoundingClientRect())`);
+    const [sx, sy] = await js(`(r => [Math.round(r.left + r.width / 2), Math.ceil(Math.max(r.top + r.height / 2, parseFloat(getComputedStyle(${headOf(`f${f4}`)}).top) + 3))])(${tab(`#f${f4}`, 'diff')}.getBoundingClientRect())`);
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: sx, y: sy, button: 'left', clickCount: 1 });
-    const shortened = await waitFor(`!${q(`#f${f4} > .panel table.diff`)}`);
+    const shortened = await waitFor(`!${q(`#f${f4} > .panel table.code-view`)}`);
     await settled();
     const [shortNow, shortCard] = await js(`(h => [h.getBoundingClientRect().top, h.parentElement.offsetHeight - h.offsetHeight])(${headOf(`f${f4}`)})`);
     await js(`${q('#short_card')}.remove()`);
@@ -1377,7 +1389,7 @@ try {
         { shortPushed, shortened, shortAt, shortNow, shortCard });
     // Collapsed instead, it leaves its row where the head was (pushed up a
     // little, so the mouse reaches it under the heads stuck above).
-    await load(`#c${c2}=f${f4}&c${c3}=d`);
+    await load(`#c${c2}=f${f4}&c${c3}=n`);
     await settled();
     const [pushedC, pushedAt] = await js(`(h => {
         const at = parseFloat(getComputedStyle(h).top);
@@ -1397,8 +1409,9 @@ try {
     let fileRows = await rowsOf(c2);
     check('an open commit lists every file, the opened one expanded', fileRows.length === C2.files.length && fileRows.filter(r => r[1]).map(r => r[0]).join() === `f${f4}`
         && fileRows.every(r => r[2] === String(r[1])), fileRows);
-    check("the commit's own summary stays above its files", await js(`(c => c.querySelector(':scope > .head h2')?.textContent === '${C2.position}. ${C2.subject}'
-        && [...c.querySelectorAll(':scope > .prose-head > h3')].map(h => h.textContent).slice(0, 3).join() === 'What,Why,How')(${q(`#c${c2} > .card`)})`));
+    check("the commit's details stay above its files, its message shown", await js(`(c => c.querySelector(':scope > .head h2')?.textContent === '${C2.position}. ${C2.subject}'
+        && c.querySelector(':scope > .tab-body > pre.message')?.textContent.startsWith(${JSON.stringify(C2.subject)})
+        && c.querySelector(':scope > .tab-body').compareDocumentPosition(c.querySelector(':scope > .files')) === Node.DOCUMENT_POSITION_FOLLOWING)(${q(`#c${c2} > .card`)})`));
     check('a collapsed file row shows only path, counts and flags, its status in the tooltip', await js(`(r => r.querySelector('.toggle').title === 'js/util.js (added)'
         && !!r.querySelector('.counts') && !r.querySelector('.meta, .gist') && !r.textContent.includes('added'))(${q(`#f${f5} > .row`)})`), await js(`${q(`#f${f5} > .row`)}.outerHTML`));
     const corners = sel => js(`(s => [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius, s.borderBottomWidth])(getComputedStyle(${q(sel)}))`);
@@ -1409,8 +1422,8 @@ try {
     await click(`#f${f5} > .row`);
     check('a second file expands beside the first', await waitFor(`!!${q(`#f${f5}.card`)} && !!${q(`#f${f4}.card`)} && ${param('c' + c2)} === '${[f4, f5].sort((a, b) => a - b).map(f => 'f' + f).join()}'`), await hash());
     await shot('10a-files-expanded');
-    await js(`${tab(`#f${f5}`, 'diff')}.click()`);
-    check("a head's tabs do not collapse it", await waitFor(`!!${q(`#f${f5}.card .panel table.diff`)}`), await hash());
+    await js(`${tab(`#f${f4}`, 'source')}.click()`);
+    check("a head's tabs do not collapse it", await waitFor(`!!${q(`#f${f4}.card .panel table.code-view`)}`), await hash());
     await click(`#f${f5} > .head .widgets button[title="Add feedback for the agent"]`);
     check('nor does its feedback button', await waitFor(`!!${q(`#f${f5}.card .form-slot form`)}`));
     await js(`${q(`#f${f5} .form-slot form button[type="button"]`)}?.click()`);
@@ -1419,7 +1432,7 @@ try {
     check("a collapsed row shows no summary text", await js(`!!${q(`#f${f4} > .row`)} && !${q(`#f${f4} > .row .gist`)} && !${q(`#f${f4} > .row`)}.textContent.includes('Defaults the name')`));
     check('no close buttons on files', await js(`!document.querySelector('#commits .tool.close')`));
     const oneOpen = await hash();
-    check('reload restores which files are expanded', await load(oneOpen) && await waitFor(`!!${q(`#f${f5}.card .panel table.diff`)} && !${q(`#f${f4}.card`)} && !!${q(`#f${f4} .toggle`)}`), oneOpen);
+    check('reload restores which files are expanded', await load(oneOpen) && await waitFor(`!!${q(`#f${f5}.card .panel table.code-view`)} && !${q(`#f${f4}.card`)} && !!${q(`#f${f4} .toggle`)}`), oneOpen);
     await click(`#f${f5} .toggle`);
     check("the expanded file's toggle collapses it", await waitFor(`!${q(`#f${f5}.card`)} && ${param('c' + c2)} === null`), await hash());
     await js('history.back()');
@@ -1441,146 +1454,134 @@ try {
     await click(`li[data-node="f${f4}"] > .node > .link`);
     check('a tree file click expands it in place and scrolls to it', await waitFor(`!!${q(`#f${f4}.card`)} && !!${q(`#f${f5}.card`)} && (r => r.top >= 0 && r.top < innerHeight / 2)(${q(`#f${f4}`)}.getBoundingClientRect())`), await hash());
 
-    // A commit's panel stands in for its files, right under its summary; the
-    // files' state stays, to show again when it closes.
-    await load(`#at=c${c2}&c${c2}=f${f4},s${s22}~d,f${f5}~d`);
-    await waitFor(`!!${q(`#f${f5} .panel table.diff`)} && !!${q(`#s${s22} .panel table.diff`)}`);
-    const twoFiles = [[f4, `,s${s22}~d`], [f5, '~d']].sort((a, b) => a[0] - b[0]).map(([f, p]) => `f${f}${p}`).join();
-    const commitPanel = `(c => !!c.querySelector(':scope > .panel table.diff') && ${prevShown(`c.querySelector(':scope > .panel')`)}.tagName === 'DETAILS'
-        && !c.querySelector('.files, .file') && ![...c.querySelectorAll(':scope > h3')].some(h => h.textContent.startsWith('Files')))(${q(`#c${c2} > .card`)})`;
-    const listShown = `!${q(`#c${c2} > .card > .panel`)} && !!${q(`#f${f4}.card`)} && !!${q(`#s${s22}.card .panel table.diff`)} && !!${q(`#f${f5}.card .panel table.diff`)}`;
-    check('a commit shows its list tab by default; it has no diff widget', await tabsOf(`#c${c2} > .card`) === 'list*|diff'
+    // ---- a commit's tabs ----
+    // A commit's head carries details | notes (a merge's resolution too);
+    // its files show under whichever tab, their state kept.
+    await load(`#at=c${c2}&c${c2}=f${f4},s${s22},f${f5}`);
+    const filesShown = `!!${q(`#f${f4}.card .panel tr.note-row#s${s22}`)} && !!${q(`#f${f5}.card .panel table.code-view`)}`;
+    await waitFor(filesShown);
+    const twoFiles = [[f4, `,s${s22}`], [f5, '']].sort((a, b) => a[0] - b[0]).map(([f, p]) => `f${f}${p}`).join();
+    const notesTab = `(c => [...c.querySelectorAll(':scope > .tab-body > .prose-head > h3')].map(h => h.textContent).join() === 'What,Why,How' && !c.querySelector(':scope > .tab-body > pre.message'))(${q(`#c${c2} > .card`)})`;
+    const detailsTab = `(c => !!c.querySelector(':scope > .tab-body > pre.message') && !c.querySelector(':scope > .tab-body > .prose-head'))(${q(`#c${c2} > .card`)})`;
+    check('a commit shows its details tab by default, its message; it has no diff tab or widget', await tabsOf(`#c${c2} > .card`) === 'details*|notes' && await js(detailsTab)
         && await js(`[...document.querySelectorAll('#c${c2} > .card > .head .widgets button')].every(b => b.textContent !== 'diff')`) && !await js(`${q(`li[data-node="c${c2}"] > .node .widgets`)}.textContent.includes('diff')`), await tabsOf(`#c${c2} > .card`));
-    await js(`${tab(`#c${c2} > .card`, 'diff')}.click()`);
-    check("its diff tab replaces its files, right under its summary, keeping their state", await waitFor(`${param('c' + c2)} === 'd,${twoFiles}' && ${commitPanel}`), await hash());
-    check('the diff tab shows pressed', await tabsOf(`#c${c2} > .card`) === 'list|diff*', await tabsOf(`#c${c2} > .card`));
+    await js(`${tab(`#c${c2} > .card`, 'notes')}.click()`);
+    check("its notes tab shows the agent's what, why and how, its files kept under it", await waitFor(`${param('c' + c2)} === 'n,${twoFiles}' && ${notesTab} && ${filesShown}`)
+        && await tabsOf(`#c${c2} > .card`) === 'details|notes*', await hash());
     const tabDepth = await js('history.length');
-    await js(`${tab(`#c${c2} > .card`, 'diff')}.click()`);
-    check('the pressed tab again changes nothing', await js(`${param('c' + c2)} === 'd,${twoFiles}' && history.length === ${tabDepth} && ${commitPanel}`), await hash());
-    const panelOpen = await hash();
-    check('reload restores the diff tab over its files', await load(panelOpen) && await waitFor(commitPanel) && await tabsOf(`#c${c2} > .card`) === 'list|diff*', panelOpen);
-    await js(`${tab(`#c${c2} > .card`, 'list')}.click()`);
-    check('the list tab restores the same expanded files and sections', await waitFor(`${param('c' + c2)} === '${twoFiles}' && ${listShown}`), await hash());
-    check('the list tab shows pressed', await tabsOf(`#c${c2} > .card`) === 'list*|diff', await tabsOf(`#c${c2} > .card`));
+    await js(`${tab(`#c${c2} > .card`, 'notes')}.click()`);
+    check('the pressed tab again changes nothing', await js(`${param('c' + c2)} === 'n,${twoFiles}' && history.length === ${tabDepth} && ${notesTab}`), await hash());
+    const notesOpen = await hash();
+    check('reload restores the notes tab', await load(notesOpen) && await waitFor(`${notesTab} && ${filesShown}`) && await tabsOf(`#c${c2} > .card`) === 'details|notes*', notesOpen);
+    await js(`${tab(`#c${c2} > .card`, 'details')}.click()`);
+    check('the details tab shows again, the same files open', await waitFor(`${param('c' + c2)} === '${twoFiles}' && ${detailsTab} && ${filesShown}`)
+        && await tabsOf(`#c${c2} > .card`) === 'details*|notes', await hash());
     await js('history.back()');
-    check('back shows the diff tab again', await waitFor(commitPanel) && await tabsOf(`#c${c2} > .card`) === 'list|diff*', await hash());
-    await js(`${tab(`#c${c2} > .card`, 'diff')}.focus()`);
+    check('back shows the notes tab again', await waitFor(notesTab) && await tabsOf(`#c${c2} > .card`) === 'details|notes*', await hash());
+    await js(`${tab(`#c${c2} > .card`, 'notes')}.focus()`);
     await arrow('ArrowLeft');
-    check('an arrow key moves to the list tab, which keeps the focus', await waitFor(`${param('c' + c2)} === '${twoFiles}' && ${listShown}`)
-        && await waitFor(`document.activeElement === ${tab(`#c${c2} > .card`, 'list')}`) && await tabsOf(`#c${c2} > .card`) === 'list*|diff',
-        await js('document.activeElement.outerHTML.slice(0, 80)'));
+    check('an arrow key moves to the details tab, which keeps the focus', await waitFor(`${param('c' + c2)} === '${twoFiles}' && ${detailsTab}`)
+        && await waitFor(`document.activeElement === ${tab(`#c${c2} > .card`, 'details')}`), await js('document.activeElement.outerHTML.slice(0, 80)'));
     await arrow('ArrowRight');
-    check('and back to the diff tab', await waitFor(`${commitPanel} && document.activeElement === ${tab(`#c${c2} > .card`, 'diff')}`)
-        && await tabsOf(`#c${c2} > .card`) === 'list|diff*', await js('document.activeElement.outerHTML.slice(0, 80)'));
+    check('and back to the notes tab', await waitFor(`${notesTab} && document.activeElement === ${tab(`#c${c2} > .card`, 'notes')}`), await js('document.activeElement.outerHTML.slice(0, 80)'));
+    // The tree goes to a section's first line on its file's tab, its note
+    // left closed, the commit's tab left as it is.
+    const s23start = Math.min(...(await sections(f4)).find(x => x.id === s23).ranges.map(r => r[0]));
     await click(`li[data-node="s${s23}"] > .node > .link`);
-    check('a tree target in the commit closes its diff and shows the target', await waitFor(`!${param('c' + c2)}.startsWith('d') && !!${q(`#s${s23}.card .panel table.diff`)} && !!${q(`#s${s22}.card`)}`), await hash());
-    await load(panelOpen);
-    await waitFor(commitPanel);
+    check("a tree section goes to its first line on its file's tab, its note closed, the commit's tab kept",
+        await waitFor(`${param('c' + c2)} === 'n,${twoFiles}' && !${q(`#s${s23}`)} && (r => r.top > 0 && r.bottom < innerHeight)(${q(`#f${f4} .panel table.diff tr[data-new="${s23start}"]`)}.getBoundingClientRect())`), await hash());
     await js(`[...document.querySelectorAll('#summary .flag-list button')].find(b => b.textContent.startsWith('greet returns')).click()`);
-    check('a flag link in the commit closes its diff and shows the flagged line', await waitFor(`!${param('c' + c2)}.startsWith('d') && !!${q(`.panel table.code-view[data-fid="${f4}"] .flag-icon[data-flag="${flag1}"]`)}`), await hash());
+    check("a flag link in the commit keeps its tab and shows the flagged line", await waitFor(`${param('c' + c2)}.startsWith('n,') && !!${q(`.panel table.code-view[data-fid="${f4}"] .flag-icon[data-flag="${flag1}"]`)}`), await hash());
 
     // ---- a file's tabs ----
-    // An expanded file's head carries list | diff | file, as a commit's
-    // carries list | diff; diff or file shows in place of its sections, whose
-    // state stays for the list tab.
+    // An expanded file's head carries diff | source; its open notes stay
+    // open on either.
     const fileTabsOf = fid => tabsOf(`#f${fid}`);
-    const sectionsShown = `!${q(`#f${f4} > .panel`)} && !!${q(`#f${f4} > .sections`)} && !!${q(`#s${s22}.card .panel table.diff`)}`;
-    const filePanel = cls => `(c => !!c.querySelector(':scope > .panel table.${cls}:not([data-sid])') && !c.querySelector('.sections, .section')
-        && ${prevShown(`c.querySelector(':scope > .panel')`)}.matches('.prose, .missing, .flag-slot') && ![...c.querySelectorAll(':scope > h3')].some(h => h.textContent === 'Sections'))(${q(`#f${f4}`)})`;
-    await load(`#at=f${f4}&c${c2}=f${f4},s${s22}~d`);
-    await waitFor(sectionsShown);
-    check('a file shows its list tab by default, its sections listed', await fileTabsOf(f4) === 'list*|diff|file', await fileTabsOf(f4));
-    check('its head has no diff or file widget, nor its tree node, and nothing closes it', await js(`[...document.querySelectorAll('#f${f4} > .head .widgets button')].every(b => !['diff', 'file'].includes(b.textContent))
-        && ![...document.querySelectorAll('li[data-node="f${f4}"] > .node .widgets button')].some(b => ['diff', 'file'].includes(b.textContent))
+    const filePanel = cls => `!!${q(`#f${f4} > .panel table.${cls}`)} && !!${q(`#f${f4} > .panel table.${cls} tr.note-row#s${s22}`)}`;
+    await load(`#at=f${f4}&c${c2}=f${f4},s${s22}`);
+    await waitFor(filePanel('diff'));
+    check('a file shows its diff tab by default', await fileTabsOf(f4) === 'diff*|source', await fileTabsOf(f4));
+    check('its head has no diff or source widget, nor its tree node, and nothing closes it', await js(`[...document.querySelectorAll('#f${f4} > .head .widgets button')].every(b => !['diff', 'source', 'file'].includes(b.textContent))
+        && ![...document.querySelectorAll('li[data-node="f${f4}"] > .node .widgets button')].some(b => ['diff', 'source', 'file'].includes(b.textContent))
         && !document.querySelector('#commits .tool.close')`));
-    check('a section keeps its diff and file widgets', await js(`!!${tool(`#s${s22}`, 'diff')} && !!${tool(`#s${s22}`, 'file')}`));
-    await js(`${tab(`#f${f4}`, 'diff')}.click()`);
-    check("its diff tab replaces its sections, keeping their state", await waitFor(`${param('c' + c2)} === 'f${f4}~d,s${s22}~d' && ${filePanel('diff')}`)
-        && await fileTabsOf(f4) === 'list|diff*|file', await hash());
-    await js(`${tab(`#f${f4}`, 'file')}.click()`);
-    check('its file tab shows the whole file in their place', await waitFor(`${param('c' + c2)} === 'f${f4}~v,s${s22}~d' && ${filePanel('code-view')}`)
-        && await fileTabsOf(f4) === 'list|diff|file*', await hash());
+    check('the file has no sections list and no list tab', await js(`!${q(`#f${f4} .sections, #f${f4} .section`)} && ![...document.querySelectorAll('#f${f4} > h3')].some(h => h.textContent === 'Sections')`));
+    await js(`${tab(`#f${f4}`, 'source')}.click()`);
+    check('its source tab shows the whole file, its open note on it too', await waitFor(`${param('c' + c2)} === 'f${f4}~v,s${s22}' && ${filePanel('code-view')}`)
+        && await fileTabsOf(f4) === 'diff|source*', await hash());
     await shot('10b-file-tabs');
     const fileTabOpen = await hash();
-    check('reload restores the file tab', await load(fileTabOpen) && await waitFor(filePanel('code-view')) && await fileTabsOf(f4) === 'list|diff|file*', fileTabOpen);
-    await js(`${tab(`#f${f4}`, 'list')}.click()`);
-    check('the list tab shows the same expanded sections', await waitFor(`${param('c' + c2)} === 'f${f4},s${s22}~d' && ${sectionsShown}`)
-        && await fileTabsOf(f4) === 'list*|diff|file', await hash());
+    check('reload restores the source tab', await load(fileTabOpen) && await waitFor(filePanel('code-view')) && await fileTabsOf(f4) === 'diff|source*', fileTabOpen);
+    await js(`${tab(`#f${f4}`, 'diff')}.click()`);
+    check('the diff tab shows the same note open', await waitFor(`${param('c' + c2)} === 'f${f4},s${s22}' && ${filePanel('diff')}`)
+        && await fileTabsOf(f4) === 'diff*|source', await hash());
     await js('history.back()');
-    check('back shows the file tab again', await waitFor(filePanel('code-view')) && await fileTabsOf(f4) === 'list|diff|file*', await hash());
-    await js(`${tab(`#f${f4}`, 'file')}.focus()`);
+    check('back shows the source tab again', await waitFor(filePanel('code-view')) && await fileTabsOf(f4) === 'diff|source*', await hash());
+    await js(`${tab(`#f${f4}`, 'source')}.focus()`);
     await arrow('ArrowLeft');
     check("an arrow key moves to the file's diff tab, which keeps the focus", await waitFor(`${filePanel('diff')} && document.activeElement === ${tab(`#f${f4}`, 'diff')}`)
-        && await fileTabsOf(f4) === 'list|diff*|file', await js('document.activeElement.outerHTML.slice(0, 80)'));
+        && await fileTabsOf(f4) === 'diff*|source', await js('document.activeElement.outerHTML.slice(0, 80)'));
     await arrow('ArrowRight');
-    await arrow('ArrowRight');
-    check('and wraps around to its list tab', await waitFor(`${sectionsShown} && document.activeElement === ${tab(`#f${f4}`, 'list')}`)
-        && await fileTabsOf(f4) === 'list*|diff|file', await hash());
-    await load(`#at=f${f4}&c${c2}=f${f4}~d,s${s22}~d`);
-    await waitFor(filePanel('diff'));
+    check('and wraps around to its source tab', await waitFor(`${filePanel('code-view')} && document.activeElement === ${tab(`#f${f4}`, 'source')}`), await hash());
     await click(`li[data-node="s${s23}"] > .node > .link`);
-    check('a tree target in the file switches it to its list and shows the target', await waitFor(`${param('c' + c2)} === 'f${f4},s${s22}~d,s${s23}~d' && !!${q(`#s${s23}.card .panel table.diff`)} && !!${q(`#s${s22}.card`)}`)
-        && await fileTabsOf(f4) === 'list*|diff|file', await hash());
-    // Fewer than two meaningful tabs show none; each kind its own.
+    check('a tree section in the file keeps its tab and goes to its first line there', await waitFor(`${param('c' + c2)} === 'f${f4}~v,s${s22}'
+        && (r => r.top > 0 && r.bottom < innerHeight)(${q(`#f${f4} .panel table.code-view tr[data-new="${s23start}"]`)}.getBoundingClientRect())`), await hash());
+    // Fewer than two tabs show none; each kind its own.
     const fBin = fileOf(C1, 'data.bin');
     const fLogo = fileOf(C1, 'share/logo.png');
     await load(`#at=f${fBin}&c${c1}=f${fBin}~d,f${fLogo}~v`);
-    check('a binary file has no tabs, and a diff given it in the URL shows nothing', await waitFor(`!!${q(`#f${fBin}.card`)} && !!${q(`#f${fLogo} > .panel img`)}`)
-        && await js(`!${q(`#f${fBin} .tabs`)} && !${q(`#f${fBin} > .panel`)}`), await hash());
-    check('an image, with no sections, has diff and file, its file tab its picture', await fileTabsOf(fLogo) === 'diff|file*', await fileTabsOf(fLogo));
+    check('a binary file has its source alone, so no tabs, saying it is binary, a diff given it in the URL shown as its source', await waitFor(`!!${q(`#f${fBin}.card > .panel`)} && !!${q(`#f${fLogo} > .panel img`)}`)
+        && await js(`!${q(`#f${fBin} .tabs`)} && ${q(`#f${fBin} > .panel`)}.textContent.includes('Binary file.')`), await hash());
+    check('an image has its source alone, its picture', await js(`!${q(`#f${fLogo} .tabs`)} && !!${q(`#f${fLogo} > .panel img`)}`), await hash());
+    check('both keep a note host for the file\'s own note', await js(`!!${q(`#f${fBin} > .panel > .note-host .note-mark[data-note="0"]`)} && !!${q(`#f${fLogo} > .panel > .note-host .note-mark[data-note="0"]`)}`));
     await load(`#at=f${fTodo}&c${c3}=f${fTodo}~v`);
-    check('a deleted file with no sections has only its diff, so no tabs, and a file tab given it shows its diff',
+    check('a deleted file has only its diff, so no tabs, and a source tab given it shows its diff',
         await waitFor(`!!${q(`#f${fTodo} > .panel table.diff`)}`) && await js(`!${q(`#f${fTodo} .tabs`)}`), await hash());
     // Steps switch a file's tab; leaving one restores the reader's.
     await load(`#g=3&c${c2}=f${f4}~v`);
+    await waitFor(`!!${q(`#f${f4} > .panel table.code-view`)}`);
+    await click('#guide_next');
+    check("a section step switches its file to its diff, the section's note open", await waitFor(`${param('g')} === '4' && !!${q(`#f${f4} > .panel table.diff tr.note-row#s${s23}`)} && !!${q(`#f${f4} > .panel table.diff tr.hl`)}`)
+        && await fileTabsOf(f4) === 'diff*|source', await hash());
+    await click('#guide_exit');
+    check("leaving it restores the reader's source tab, the note closed", await waitFor(`${param('g')} === null && ${param('c' + c2)} === 'f${f4}~v' && !!${q(`#f${f4} > .panel table.code-view`)} && !${q(`#s${s23}`)}`), await hash());
+    await load(`#g=10&c${c2}=f${f4}~v,s${s22}`);
     await waitFor(filePanel('code-view'));
     await click('#guide_next');
-    check("a section step switches its file to its list", await waitFor(`${param('g')} === '4' && !!${q(`#s${s23}.card .panel table.diff tr.hl`)}`)
-        && await fileTabsOf(f4) === 'list*|diff|file', await hash());
-    await click('#guide_exit');
-    check("leaving it restores the reader's file tab", await waitFor(`${param('g')} === null && ${param('c' + c2)} === 'f${f4}~v' && ${filePanel('code-view')}`), await hash());
-    await load(`#g=10&c${c2}=f${f4},s${s22}~d`);
-    await waitFor(sectionsShown);
-    await click('#guide_next');
     check("a file diff step switches the file to its diff tab", await waitFor(`${param('g')} === '11' && ${filePanel('diff')}`)
-        && await fileTabsOf(f4) === 'list|diff*|file', await hash());
+        && await fileTabsOf(f4) === 'diff*|source', await hash());
     await click('#guide_exit');
-    check('and leaving it restores the list, its sections as they were', await waitFor(`${param('g')} === null && ${param('c' + c2)} === 'f${f4},s${s22}~d' && ${sectionsShown}`), await hash());
+    check('and leaving it restores the source tab, its note as it was', await waitFor(`${param('g')} === null && ${param('c' + c2)} === 'f${f4}~v,s${s22}' && ${filePanel('code-view')}`), await hash());
 
     // A step undoes what it changed, and only that, when left.
-    await load(`#g=6&c${c2}=d`);
+    await load(`#g=6&c${c2}=n`);
     await click('#guide_next');
-    check('a guide step into the commit switches it to its list and shows the file', await waitFor(`${param('g')} === '7' && !${q(`#c${c2} > .card > .panel`)} && !!${q(`.panel table.code-view[data-fid="${f5}"] tr.hl`)}`)
-        && await tabsOf(`#c${c2} > .card`) === 'list*|diff', await hash());
-    check('a view step shows the file on its file tab', await tabsOf(`#f${f5}`) === 'list|diff|file*', await tabsOf(`#f${f5}`));
+    check("a guide step into the commit keeps its tab and shows the file", await waitFor(`${param('g')} === '7' && ${param('c' + c2)}.startsWith('n,') && ${notesTab} && !!${q(`.panel table.code-view[data-fid="${f5}"] tr.hl`)}`), await hash());
     await click('#guide_next');
-    check('next collapses the file the step expanded and restores the diff tab', await waitFor(`${param('g')} === '8' && ${param('c' + c2)} === 'd' && ${commitPanel}`)
-        && await tabsOf(`#c${c2} > .card`) === 'list|diff*', await hash());
+    check('next collapses the file the step expanded', await waitFor(`${param('g')} === '8' && ${param('c' + c2)} === 'n' && ${notesTab} && !${q(`#f${f5}.card`)}`), await hash());
     await load(`#g=6&c${c2}=f${f5}`);
     await click('#guide_next');
     await waitFor(`${param('g')} === '7' && !!${q(`#f${f5}.card .panel table.code-view`)}`);
     await click('#guide_next');
-    check('a file the reader opened stays open across a step into it', await waitFor(`${param('g')} === '8' && ${param('c' + c2)} === 'f${f5}' && !!${q(`#f${f5}.card`)} && !${q(`#f${f5} .panel`)}`), await hash());
-    check('a commit diff step switches it to its diff tab', await waitFor(`${param('c' + c3)}?.split(',')[0] === 'd' && !!${q(`#c${c3} > .card > .panel table.diff`)} && !${q(`#c${c3} .files`)}`)
-        && await tabsOf(`#c${c3} > .card`) === 'list|diff*', await hash());
-    await load(`#g=7&c${c3}=f${f7}`);
+    check('a file the reader opened stays open across a step into it', await waitFor(`${param('g')} === '8' && ${param('c' + c2)} === 'f${f5}' && !!${q(`#f${f5}.card`)}`), await hash());
+    check("a commit diff step opens all its files, each on its diff where it has one", await waitFor(`document.querySelectorAll('#c${c3} .files > .file.card').length === ${C3.files.length} && !!${q(`#f${f7} > .panel table.diff`)}`), await hash());
+    await load(`#g=7&c${c3}=f${f7}~v`);
     await click('#guide_next');
-    check('a commit diff step keeps the files the reader expanded', await waitFor(`${param('c' + c3)} === 'd,f${f7}' && !${q(`#f${f7}`)}`), await hash());
+    check('a commit diff step shows a file the reader had on its source on its diff', await waitFor(`${param('g')} === '8' && !!${q(`#f${f7} > .panel table.diff`)} && document.querySelectorAll('#c${c3} .files > .file.card').length === ${C3.files.length}`), await hash());
     await click('#guide_next');
-    check('and leaving it shows them again', await waitFor(`${param('g')} === '9' && ${param('c' + c3)} === 'f${f7}' && !!${q(`#f${f7}.card`)}`), await hash());
-    await load(`#g=6&c${c2}=d,f${f4}`);
+    check('and leaving it puts back what the reader had', await waitFor(`${param('g')} === '9' && ${param('c' + c3)} === 'f${f7}~v' && !!${q(`#f${f7} > .panel table.code-view`)}`), await hash());
+    await load(`#g=6&c${c2}=n,f${f4}`);
     await click('#guide_next');
     await waitFor(`${param('g')} === '7' && !!${q(`#f${f5}.card .panel table.code-view`)}`);
     const inStep = await hash();
     await load(inStep);
     await waitFor(`!!${q(`#f${f5}.card .panel table.code-view`)}`);
     await click('#guide_exit');
-    check("exit, after a reload, restores the reader's layout", await waitFor(`${param('g')} === null && ${param('u')} === null && ${param('c' + c2)} === 'd,f${f4}' && ${commitPanel}`), await hash());
-    await load(`#at=c${c2}&c${c2}=f${f4},f${f5}~d`);
-    await waitFor(`!!${q(`#f${f5} .panel table.diff`)}`);
+    check("exit, after a reload, restores the reader's layout", await waitFor(`${param('g')} === null && ${param('u')} === null && ${param('c' + c2)} === 'n,f${f4}' && ${notesTab}`), await hash());
+    await load(`#at=c${c2}&c${c2}=f${f4},f${f5}`);
+    await waitFor(`!!${q(`#f${f5} .panel table.code-view`)}`);
     await js(`window.kept = ${q(`#f${f5}`)}`);
-    await js(`${tab(`#f${f4}`, 'diff')}.click()`);
-    await waitFor(`!!${q(`#f${f4} .panel table.diff`)}`);
+    await js(`${tab(`#f${f4}`, 'source')}.click()`);
+    await waitFor(`!!${q(`#f${f4} .panel table.code-view`)}`);
     check("a file's panel redraws only that file", await js('window.kept.isConnected'));
     // Collapsing a long file from its head stuck over the top leaves its row
     // where the head was.
@@ -1590,151 +1591,131 @@ try {
     check('collapsing a stuck head shows the collapsed row where the head was', stuck && await waitFor(`!${q(`#f${f4}.card`)} && Math.abs(${q(`#f${f4}`)}.getBoundingClientRect().top - ${stuckAt}) < 1`),
         { stuck, stuckAt, top: await js(`${q(`#f${f4}`)}.getBoundingClientRect().top`) });
 
-    // ---- sections expand in place ----
+    // ---- inline notes ----
+    // The agent's notes on a file and its sections open in place above the
+    // line each starts on, from a mark in that line's gutter, closed until
+    // the reader opens one.
     const fBar = fileOf(commit('Add Bar, a counter'), 'lib/Bar.pm');
     const barSecs = await sections(fBar);
-    const [sStart, sStop, sTotal] = ['start', 'stop', 'total'].map(n => barSecs.find(s => s.name === `sub ${n}`).id);
-    const toggle = sid => q(`#s${sid} .toggle`);
+    const startOf = x => Math.min(...(x.ranges.length ? x.ranges : x.doc_ranges).map(r => r[0]));
+    const [sStart, sStop, sTotal] = ['start', 'stop', 'total'].map(n => barSecs.find(x => x.name === `sub ${n}`).id);
+    const barStart = startOf(barSecs.find(x => x.id === sStart));
+    const mark = sid => `#f${fBar} .panel table.code-view .note-mark[data-note="${sid}"]`;
     await load(`#at=f${fBar}&c${c9}=f${fBar}`);
-    check('a file lists every section as a collapsed row', await js(`document.querySelectorAll('#f${fBar} .sections > .section').length`) === barSecs.length
-        && await js(`!${q(`#f${fBar} .section.card`)}`));
-    check('a row shows name and counts', await js(`(r => r.textContent.includes('start') && !!r.querySelector('.counts') && !r.querySelector('.meta'))(${q(`#s${sStart} .row`)})`));
+    await waitFor(`!!${q(mark(0))}`);
     // A =head1 is a section of its own, its sub-headings left with their subs.
-    const head1 = barSecs.find(s => s.name === '=head1 NAME');
-    check('a POD =head1 is a section, less the docs of the subs it names', !!head1 && head1.ranges.length === 1 && head1.ranges[0][1] < barSecs.find(s => s.id === sStart).doc_ranges[0][0], barSecs);
+    const head1 = barSecs.find(x => x.name === '=head1 NAME');
+    check('a POD =head1 is a section, less the docs of the subs it names', !!head1 && head1.ranges.length === 1 && head1.ranges[0][1] < barSecs.find(x => x.id === sStart).doc_ranges[0][0], barSecs);
     // Code between subs is a section the agent named.
-    const sLimit = barSecs.find(s => s.name === 'use constant LIMIT')?.id;
-    check('code between subs shows under the name the agent gave it, in its row and the tree',
-        !!sLimit && await js(`${q(`#s${sLimit} .toggle`)}?.textContent.endsWith('use constant LIMIT') && ${q(`li[data-node="s${sLimit}"] > .node > .link`)}?.textContent.trim() === 'use constant LIMIT'`), barSecs);
+    const sLimit = barSecs.find(x => x.name === 'use constant LIMIT')?.id;
+    check('code between subs shows under the name the agent gave it in the tree', !!sLimit && await js(`${q(`li[data-node="s${sLimit}"] > .node > .link`)}?.textContent.trim() === 'use constant LIMIT'`), barSecs);
+    check("an added file shows its source, no list of sections, a closed note mark on each section's first line and the file's on line 1",
+        await js(`(t => t.querySelectorAll('.note-mark').length === ${barSecs.length + 1} && !t.querySelector('.note-row') && [...t.querySelectorAll('.note-mark')].every(m => m.getAttribute('aria-expanded') === 'false'))(${q(`#f${fBar} .panel table.code-view`)})`)
+        && await js(`${barSecs.map(x => `${q(mark(x.id))}?.closest('tr').dataset.new === '${startOf(x)}'`).join(' && ')} && ${q(mark(0))}.closest('tr').dataset.new === '1'`)
+        && await js(`!${q(`#f${fBar} .sections, #f${fBar} .section`)} && !${q(`#f${fBar} .head .tabs`)}`), await js(`${q(`#f${fBar} .panel`)}.innerHTML.slice(0, 400)`));
     check('a file card takes the file hue and keeps room on its right', await js(`(c => getComputedStyle(c).getPropertyValue('--lv-line').trim() === getComputedStyle(document.documentElement).getPropertyValue('--lv-file-line').trim()
         && parseFloat(getComputedStyle(c).paddingRight) > 0)(${q(`#f${fBar}.card`)})`));
-    let before = await js(`${toggle(sStart)}.getBoundingClientRect().top`);
-    await click(`#s${sStart} .toggle`);
-    check('a row expands in place with its diff', await waitFor(`!!${q(`#s${sStart}.card .panel table.diff[data-sid="${sStart}"]`)}`), await hash());
-    const afterStart = await js(`${toggle(sStart)}.getBoundingClientRect().top`);
-    check('the expanded row holds still', Math.abs(afterStart - before) < 1, { before, afterStart });
-    // A reader clicks a row they can see; how far below the first row's diff
-    // the next row lands depends on the header's height (it wraps on narrow
-    // windows), so bring it on screen first. A row off screen has nothing to
-    // hold and goes to the top.
-    await js(`window.scrollTo(0, ${toggle(sStop)}.getBoundingClientRect().top + scrollY - 300)`);
-    before =await js(`${toggle(sStop)}.getBoundingClientRect().top`);
-    await click(`#s${sStop} .toggle`);
-    check('a second section expands beside the first', await waitFor(`!!${q(`#s${sStop}.card .panel table.diff`)} && !!${q(`#s${sStart}.card`)}`), await hash());
-    const afterStop = await js(`${toggle(sStop)}.getBoundingClientRect().top`);
-    check('the second row holds still', Math.abs(afterStop - before) < 1, { before, afterStop });
-    await shot('10-sections-expanded');
-    await js(`${tool(`#s${sStart}`, 'file')}.click()`);
-    check("a section head's widgets do not collapse it", await waitFor(`!!${q(`#s${sStart}.card .panel table.code-view`)}`), await hash());
-    await js(`${tool(`#s${sStart}`, 'diff')}.click()`);
-    await waitFor(`!!${q(`#s${sStart}.card .panel table.diff`)}`);
-    await click(`#s${sStart} > .head`);
-    check('clicking its head collapses only that section', await waitFor(`!${q(`#s${sStart}.card`)} && !!${q(`#s${sStart} .toggle`)} && !!${q(`#s${sStop}.card`)}`), await hash());
+    await js(`window.scrollTo(0, ${q(mark(sStart))}.getBoundingClientRect().top + scrollY - 300)`);
+    let before = await js(`${q(mark(sStart))}.getBoundingClientRect().top`);
+    await click(mark(sStart));
+    check("a mark opens its section's note right above the section's first line",
+        await waitFor(`(n => !!n && n.nextElementSibling?.dataset.new === '${barStart}' && n.querySelector('.inline-note .title')?.textContent === 'sub start')(${q(`#f${fBar} .panel tr.note-row#s${sStart}`)})`), await hash());
+    const afterStart = await js(`${q(mark(sStart))}.getBoundingClientRect().top`);
+    check('the marked line holds still', Math.abs(afterStart - before) < 1, { before, afterStart });
+    check("the note holds the agent's what, read-aloud buttons, and the section's feedback and request buttons",
+        await js(`(n => [...n.querySelectorAll('.prose-head > h3')].map(h => h.textContent).join() === 'What changed' && !!n.querySelector('.prose-head .speak')
+            && [...n.querySelectorAll('.head .widgets button')].map(b => b.textContent).join() === 'feedback,request')(${q(`#s${sStart} .inline-note`)})`));
+    await js(`window.scrollTo(0, ${q(mark(sStop))}.getBoundingClientRect().top + scrollY - 300)`);
+    before = await js(`${q(mark(sStop))}.getBoundingClientRect().top`);
+    await click(mark(sStop));
+    const twoNotes = `f${fBar},` + [sStart, sStop].sort((a, b) => a - b).map(x => 's' + x).join();
+    check('a second note opens beside the first', await waitFor(`!!${q(`#s${sStop}.note-row`)} && !!${q(`#s${sStart}.note-row`)} && ${param('c' + c9)} === '${twoNotes}'`), await hash());
+    const afterStop = await js(`${q(mark(sStop))}.getBoundingClientRect().top`);
+    check('its line holds still too', Math.abs(afterStop - before) < 1, { before, afterStop });
+    await shot('10-notes-open');
+    await click(mark(sStart));
+    check('its mark closes only that note', await waitFor(`!${q(`#s${sStart}`)} && !!${q(`#s${sStop}.note-row`)}`), await hash());
     await js('history.back()');
-    check('back expands it again', await waitFor(`!!${q(`#s${sStart}.card`)} && !!${q(`#s${sStop}.card`)}`), await hash());
+    check('back opens it again', await waitFor(`!!${q(`#s${sStart}.note-row`)} && !!${q(`#s${sStop}.note-row`)}`), await hash());
     const twoOpen = await hash();
-    check('reload restores the expanded sections', await load(twoOpen) && await waitFor(`!!${q(`#s${sStart}.card .panel table.diff`)} && !!${q(`#s${sStop}.card .panel table.diff`)}`), twoOpen);
+    check('reload restores the open notes', await load(twoOpen) && await waitFor(`!!${q(`#s${sStart}.note-row`)} && !!${q(`#s${sStop}.note-row`)}`), twoOpen);
+    const totalStart = startOf(barSecs.find(x => x.id === sTotal));
     await click(`li[data-node="s${sTotal}"] > .node > .link`);
-    check('a tree section click expands it and scrolls to it', await waitFor(`!!${q(`#s${sTotal}.card .panel table.diff`)} && !!${q(`#s${sStart}.card`)} && (r => r.top >= 0 && r.top < innerHeight)(${q(`#s${sTotal}`)}.getBoundingClientRect())`), await hash());
+    check('a tree section click scrolls to its first line, its note left closed', await waitFor(`!${q(`#s${sTotal}`)} && !!${q(`#s${sStart}.note-row`)}
+        && (r => r.top >= 0 && r.top < innerHeight)(${q(`#f${fBar} .panel table.code-view tr[data-new="${totalStart}"]`)}.getBoundingClientRect())`), await hash());
+    check("an open section shows open in the tree", await js(`${q(`li[data-node="s${sStart}"]`)}.classList.contains('open') && !${q(`li[data-node="s${sTotal}"]`)}.classList.contains('open')`));
+
+    // ---- a section's first line in the diff ----
+    // A section's changes always read under its first line: one the hunks
+    // leave out is put in before them, set apart, the hunk header after it.
+    // The diff is cut to its changed lines, with no context, so the hunks
+    // leave the first lines out.
+    const { identifier: trimmed } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
+        const real = window.fetch;
+        window.fetch = async (url, opts) => {
+            const res = await real(url, opts);
+            if (String(url) !== 'api/diff/${f4}') return res;
+            const d = await res.json();
+            for (const h of d.hunks) {
+                while (h.lines[0]?.type === ' ') { h.lines.shift(); h.old_start++; h.new_start++; h.old_count--; h.new_count--; }
+            }
+            return new Response(JSON.stringify(d), { headers: { 'Content-Type': 'application/json' } });
+        };
+    }` });
     await load(`#at=f${f4}&c${c2}=f${f4}`);
-    await js(`[...document.querySelectorAll('#f${f4} .section .toggle')].find(b => b.textContent.endsWith('sub greet')).click()`);
-    check('a section row opens its diff', await waitFor(`!!${q(`#s${s23} .panel table.diff[data-sid="${s23}"]`)}`), await hash());
-    await click(`li[data-node="s${s22}"] > .node > .link`);
-    check('tree section click opens its diff', await waitFor(`!!${q(`#s${s22} .panel table.diff[data-sid="${s22}"]`)} && !!${q(`#s${s23}.card`)}`), await hash());
-
-    // ---- section diffs ----
-    // Top-level and unit sections each show only their own lines; a
-    // section the commit did not change shows no diff.
-    for (const [c, f] of [[c1, f1], [c2, f4]]) {
-        for (const s of await sections(f)) {
-            await load(`#at=s${s.id}&c${c}=f${f},s${s.id}~d`);
-            const sel = `#s${s.id} .panel table.diff`;
-            if (!s.added && !s.removed) {
-                check(`${s.name} diff: unchanged, no lines`, await waitFor(`${q(`#s${s.id} .panel`)}?.textContent === 'No line changes.'`));
-                continue;
-            }
-            if (!await waitFor(`!!${q(sel)}`)) {
-                check(`${s.name} diff shows`, false, await hash());
-                continue;
-            }
-            // New line numbers, one list per hunk, a blank line's negated:
-            // blank lines it does not own may join its lines, between them.
-            const hunks = await js(`[...document.querySelectorAll('${sel} tr')].reduce((h, r) => (r.classList.contains('hunk') ? h.push([]) : r.dataset.new && h.at(-1).push(Number(r.dataset.new) * (r.lastElementChild.textContent.trim() ? 1 : -1)), h), [])`);
-            const owns = n => [...s.ranges, ...s.doc_ranges].some(([a, b]) => Math.abs(n) >= a && Math.abs(n) <= b);
-            const own = h => h.every((n, i) => owns(n) || n < 0 && h.slice(0, i).some(owns) && h.slice(i + 1).some(owns));
-            check(`${s.name} diff shows only its lines`, hunks.flat().length > 0 && hunks.every(own), hunks);
-            check(`${s.name} diff hunks are unbroken`, hunks.every(h => h.every((n, i) => !i || Math.abs(n) === Math.abs(h[i - 1]) + 1)), hunks);
-        }
-    }
-
-    // ---- a unit's diff: its code, then its documentation under __END__ ----
-    const S22 = (await sections(f4)).find(s => s.id === s22);
-    const unitRows = sel => js(`[...document.querySelectorAll(${JSON.stringify(sel + ' tr')})].map(r => r.classList.contains('part') ? 'part ' + r.textContent
-        : r.classList.contains('hunk') ? 'hunk' : r.dataset.new ? Number(r.dataset.new) : 'old')`);
-    const unitShape = rows => {
-        const at = rows.findIndex(r => String(r).startsWith('part'));
-        const lines = (from, to) => rows.slice(from, to).filter(r => typeof r === 'number');
-        const span = ([a, b]) => Array.from({ length: b - a + 1 }, (_, k) => a + k);
-        const [[a, b]] = S22.doc_ranges;
-        return at > 0 && rows[at] === `part documentation — lines ${a}–${b}`
-            && JSON.stringify(lines(0, at)) === JSON.stringify(S22.ranges.flatMap(span))
-            && JSON.stringify(lines(at)) === JSON.stringify(S22.doc_ranges.flatMap(span));
-    };
-    await load(`#at=s${s22}&c${c2}=f${f4},s${s22}~d`);
-    const unitSel = `#s${s22} .panel table.diff`;
-    await waitFor(`!!${q(unitSel + ' tr.part')}`);
-    let rows = await unitRows(unitSel);
-    check('a unit diff shows its whole code, a separator, then its whole documentation, nothing between', unitShape(rows), { rows, S22 });
+    const f4Secs = await sections(f4);
+    await waitFor(`!!${q(`#f${f4} .panel table.diff`)}`);
+    const defRows = async () => js(`(t => ${JSON.stringify(f4Secs.filter(x => !x.deleted).map(startOf))}.map(n => (r => r && [n, r.classList.contains('def'),
+        !r.classList.contains('def') || (r.nextElementSibling?.classList.contains('hunk') && r.querySelector('td.code').textContent.includes('sub ')), !!r.querySelector('.note-mark')])(t.querySelector('tr[data-new="' + n + '"]'))))(${q(`#f${f4} .panel table.diff`)})`);
+    let defs = await defRows();
+    check("each changed section's first line shows in the diff, with its note mark; one the hunks left out put in before the next hunk",
+        defs.every(d => d && d[2] && d[3]) && defs.some(d => d[1]), { defs, f4Secs });
     await click('#diff_toggle button[data-value="split"]');
-    await waitFor(`!!${q(unitSel + '.split tr.part')}`);
-    rows = await unitRows(unitSel);
-    check('side by side too', unitShape(rows), rows);
+    await waitFor(`!!${q(`#f${f4} .panel table.diff.split`)}`);
+    defs = await defRows();
+    check('side by side too', defs.every(d => d && d[2] && d[3]) && defs.some(d => d[1]), defs);
     const layout = () => js(`[...${q('#diff_toggle[role=radiogroup]')}.children].map(b => b.getAttribute('role') + ':' + b.getAttribute('aria-checked') + ':' + b.tabIndex).join()`);
     check('the diff layout switch is a radio group, side by side checked', await layout() === 'radio:false:-1,radio:true:0', await layout());
     await js(`${q('#diff_toggle button[data-value="split"]')}.focus()`);
     await arrow('ArrowRight');
-    check('an arrow key picks unified, which takes the focus', await waitFor(`!!${q(unitSel + '.unified')} && document.activeElement === ${q('#diff_toggle button[data-value="unified"]')}`)
+    check('an arrow key picks unified, which takes the focus', await waitFor(`!!${q(`#f${f4} .panel table.diff.unified`)} && document.activeElement === ${q('#diff_toggle button[data-value="unified"]')}`)
         && await layout() === 'radio:true:0,radio:false:-1', await layout());
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: trimmed });
+    await load(`#at=f${f4}&c${c2}=f${f4}`);
+    await waitFor(`!!${q(`#f${f4} .panel table.diff`)}`);
     // doc_html is optional (standards/API.md, GET /api/file/ID): rendered
     // when the backend sends it, else the documentation's lines.
-    if ((await sections(f4)).find(s => s.id === s22).doc_html != null) {
-        check('the documentation beside the summary is rendered POD', await waitFor(`${q(`#s${s22} .docs .pod h2`)}?.textContent === 'name' && ${q(`#s${s22} .docs .pod code`)}?.textContent === 'anon' && !${q(`#s${s22} .docs table`)}`));
+    await click(`#f${f4} .panel .note-mark[data-note="${s22}"]`);
+    await waitFor(`!!${q(`#s${s22} .inline-note`)}`);
+    if (f4Secs.find(x => x.id === s22).doc_html != null) {
+        check("a section's note shows its documentation as rendered POD", await waitFor(`${q(`#s${s22} .docs .pod h2`)}?.textContent === 'name' && ${q(`#s${s22} .docs .pod code`)}?.textContent === 'anon' && !${q(`#s${s22} .docs table`)}`));
     }
     else {
-        check('the documentation beside the summary is its lines', await waitFor(`!${q(`#s${s22} .docs .pod`)} && !!${q(`#s${s22} .docs table`)} && ${q(`#s${s22} .docs table`)}.textContent.includes('Returns the name, or C<anon>.')`));
+        check("a section's note shows its documentation's lines", await waitFor(`!${q(`#s${s22} .docs .pod`)} && !!${q(`#s${s22} .docs table`)} && ${q(`#s${s22} .docs table`)}.textContent.includes('Returns the name, or C<anon>.')`));
     }
-    await shot('11-unit-diff');
-
-    // ---- documentation right above the code: one diff with it ----
-    const join = (await sections(f5)).find(s => s.name === 'export function join');
-    const sJoin = join.id;
-    const joinLines = [...join.doc_ranges, ...join.ranges].flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, k) => a + k));
-    await load(`#at=s${sJoin}&c${c2}=f${f5},s${sJoin}~d`);
-    const joinSel = `#s${sJoin} .panel table.diff`;
-    await waitFor(`!!${q(joinSel)}`);
-    rows = await unitRows(joinSel);
-    check('documentation right above the code is one diff with it, no separator', join.doc_ranges.length && JSON.stringify(rows) === JSON.stringify(['hunk', ...joinLines]), { rows, joinLines });
+    check("the documentation's lines take no line feedback, flags or reveal", await js(`!${q(`#s${s22} .docs tr[data-new], #s${s22} .docs td[data-side]`)}`));
+    await shot('11-section-note');
 
     // ---- each level's header sticks while its level is on screen ----
     // Each header's [top, bottom, whether it is what shows at its middle].
     const heads = sels => js(`${JSON.stringify(sels)}.map(s => (e => (b => [b.top, b.bottom, e.contains(document.elementFromPoint(b.left + 5, (b.top + b.bottom) / 2))])(e.getBoundingClientRect()))(document.querySelector(s)))`);
     const headerH = () => js(`${q('#header')}.getBoundingClientRect().bottom`);
-    const levels = [`#c${c2} > .card > .head`, `#f${f4} > .head`, `#s${s22} > .head`];
+    const levels = [`#c${c2} > .card > .head`, `#f${f4} > .head`];
     const stacked = (top, hs) => hs.every(([t, b, shown], i) => shown && Math.abs(t - (i ? hs[i - 1][1] : top)) < 1 && b > t && b < innerH);
     const innerH = await js('innerHeight');
-    await load(`#at=s${s22}&c${c2}=f${f4},s${s22}~d`);
-    await waitFor(`!!${q(`#s${s22} .panel table.diff`)}`);
+    await load(`#at=s${s22}&c${c2}=f${f4},s${s22}`);
+    await waitFor(`!!${q(`#s${s22} .inline-note`)}`);
     await sleep(200);
     let hs = await heads(levels);
-    check('a target scrolled to lands below the headers stuck over it', stacked(await headerH(), hs.slice(0, 2))
+    check('a note scrolled to lands below the headers stuck over it', stacked(await headerH(), hs)
         && await js(`${q(`#s${s22}`)}.getBoundingClientRect().top`) >= hs[1][1] - 0.5, { hs, header: await headerH(), top: await js(`${q(`#s${s22}`)}.getBoundingClientRect().top`) });
     for (const mode of ['unified', 'split']) {
         await click(`#diff_toggle button[data-value="${mode}"]`);
-        await waitFor(`!!${q(`#s${s22} .panel table.diff.${mode}`)}`);
-        // Deep into the section: its bottom 250px from the top of the window.
-        await js(`(r => window.scrollTo(0, r.bottom + scrollY - 250))(${q(`#s${s22}`)}.getBoundingClientRect())`);
+        await waitFor(`!!${q(`#f${f4} .panel table.diff.${mode}`)}`);
+        // Deep into the file: its bottom 250px from the top of the window.
+        await js(`(r => window.scrollTo(0, r.bottom + scrollY - 250))(${q(`#f${f4}`)}.getBoundingClientRect())`);
         hs = await heads(levels);
-        check(`${mode}: deep in a section, the commit, file and section headers stack under the page header`, stacked(await headerH(), hs), hs);
+        check(`${mode}: deep in a file, the commit and file headers stack under the page header`, stacked(await headerH(), hs), hs);
         await shot(`11-stuck-headers-${mode}`);
     }
     await click('#diff_toggle button[data-value="unified"]');
@@ -1747,7 +1728,7 @@ try {
 
     // ---- the page holds still while it scrolls ----
     // Wheel down the whole page and back up, over the main column, with every
-    // commit's diff open. Each step must move the page (no box in it takes
+    // commit's files open. Each step must move the page (no box in it takes
     // the wheel), and what is under the pointer must move by exactly the
     // scroll. It takes up to 200 timed steps, so it runs for authors only
     // (AUTHOR_TESTING), not on installs.
@@ -1769,8 +1750,8 @@ try {
     const wheelName = 'wheel scrolls the page without jumps, top to bottom and back';
     // AUTHOR_TESTING unset, empty or 0 is off.
     if (!['', '0'].includes(process.env.AUTHOR_TESTING ?? '')) {
-        await load(`#${[c1, c2, c3, c8, c9].map(c => `c${c}=d`).join('&')}`);
-        await waitFor(`!document.querySelector('.panel .missing') && document.querySelectorAll('.panel table.diff').length > 5`);
+        await load(`#${[c1, c2, c3, c8, c9].map(c => `c${c}=` + R.commits.find(x => x.id === c).files.map(f => 'f' + f.id).join()).join('&')}`);
+        await waitFor(`!document.querySelector('.panel .loading') && document.querySelectorAll('.panel table').length > 5`);
         const stalls = await wheelThrough();
         check(wheelName, stalls.length === 0, stalls);
     }
@@ -1810,12 +1791,12 @@ try {
     check('and is stored against that iteration', ex.feedback.some(f => f.body === 'Only in iteration 1.' && f.iteration === 1 && f.commit === cOld.revision), ex.feedback.at(-1));
 
     // ---- merges ----
-    // A panel a commit has no tab for (a hand-made URL) shows its list.
-    await load(`#c${c7}=d&c${c2}=r`);
-    check('a merge given a diff panel shows its commits, with no tabs', await waitFor(`${q(`#c${c7} .commit-list`)}?.children.length === 2 && !${q(`#c${c7} .panel`)}`)
-        && await js(`!${q(`#c${c7} .tabs`)}`), await hash());
-    check('a commit given a resolution panel shows its files, list shown', await js(`!${q(`#c${c2} > .card > .panel`)} && !!${q(`#c${c2} .files`)}`)
-        && await tabsOf(`#c${c2} > .card`) === 'list*|diff', await hash());
+    // A panel a commit has no tab for (a hand-made URL) shows its first tab.
+    await load(`#c${c7}=r&c${c2}=r`);
+    check('a merge with no resolution given one shows its details, its commits under them', await waitFor(`${q(`#c${c7} .commit-list`)}?.children.length === 2 && !${q(`#c${c7} > .card > .panel`)}`)
+        && await tabsOf(`#c${c7} > .card`) === 'details*|notes', await hash());
+    check('a commit given a resolution panel shows its details, its files under them', await js(`!${q(`#c${c2} > .card > .panel`)} && !!${q(`#c${c2} .files`)} && !!${q(`#c${c2} > .card > .tab-body > pre.message`)}`)
+        && await tabsOf(`#c${c2} > .card`) === 'details*|notes', await hash());
     await load();
     const visible = sel => `(n => !!n && n.offsetParent !== null)(${q(sel)})`;
     check('mainline sections only', await js(`[...document.querySelectorAll('section.commit')].map(s => s.id).join()`) === [c1, c2, c3, c7, c8, c9].map(c => 'c' + c).join());
@@ -1829,7 +1810,7 @@ try {
     const mergeBadges = () => js(`[...document.querySelectorAll('#c${c7} .commit-list > .level:not(.card)')].map(r => r.querySelector('.badge')?.textContent ?? '')`);
     check("its commit rows carry their open flags' badges", JSON.stringify(await mergeBadges()) === JSON.stringify(['1', '1']), await mergeBadges());
     check('merge card lists its commits as rows with their summaries', await js(`(c => c.querySelectorAll('.commit-list > .level:not(.card)').length === 2 && c.textContent.includes('Documents Foo for new readers.') && c.textContent.includes('Brings in the changelog.'))(${q(`#c${c7} .card`)})`));
-    check('a merge with no resolution has no tabs, and no diff widget', await js(`!${q(`#c${c7} > .card > .head .tabs`)}`)
+    check('a merge with no resolution has details and notes tabs, and no diff widget', await tabsOf(`#c${c7} > .card`) === 'details*|notes'
         && await js(`![...document.querySelectorAll('#c${c7} .card .head .widgets button')].some(b => b.textContent === 'diff')`), await hash());
     check('a merge with no resolutions has no badge', await js(`!${q(`#c${c7} .resolved`)} && !${q(`li[data-node="c${c7}"] .resolved`)}`));
     // Opening a commit in a merge expands its row in place: the merge keeps
@@ -1840,16 +1821,16 @@ try {
     await js(`${q(`#c${c4} .toggle`)}.click()`);
     check('a commit row expands in place in its merge', await waitFor(`${param('c' + c7)} === 'c${c4}' && !!${q(`#c${c7} > .card > .commit-list > #c${c4}.card`)}`), await hash());
     await settled();
-    const opened = await js(`({ head: ${q(`#c${c4} > .head`)}.getBoundingClientRect().top, y: scrollY, merge: !!${q(`#c${c7} > .card > .head h2`)} && ${q(`#c${c7} > .card`)}.textContent.includes('Merges the docs branch'),
+    const opened = await js(`({ head: ${q(`#c${c4} > .head`)}.getBoundingClientRect().top, y: scrollY, merge: !!${q(`#c${c7} > .card > .head h2`)} && !!${q(`#c${c7} > .card > .tab-body > pre.message`)},
         siblings: [...${q(`#c${c7} .commit-list`)}.children].map(e => e.id + (e.matches('.card') ? '+' : '')).join() })`);
     check("opening a merge's commit keeps the merge and its other commits shown", opened.merge && opened.siblings === `c${c4}+,c${c6}`, opened);
     check("opening a merge's commit leaves it where it was clicked", Math.abs(opened.head - rowAt) < 2 && Math.abs(opened.y - rowY) < 2, { rowAt, rowY, opened });
-    await js(`${tab(`#c${c4}`, 'diff')}.click()`);
-    check("a merged-in commit's diff tab shows its diff and leaves it open", await waitFor(`${param('c' + c7)} === 'c${c4}' && ${param('c' + c4)} === 'd'
-        && !!${q(`#c${c7} #c${c4}.card > .panel table.diff`)}`) && await tabsOf(`#c${c4}`) === 'list|diff*', await hash());
-    await js(`${tab(`#c${c4}`, 'list')}.click()`);
-    check('and its list tab shows its files again', await waitFor(`${param('c' + c7)} === 'c${c4}' && ${param('c' + c4)} === null && !${q(`#c${c4} > .panel`)} && !!${q(`#c${c4} #f${f8}`)}`)
-        && await tabsOf(`#c${c4}`) === 'list*|diff', await hash());
+    await js(`${tab(`#c${c4}`, 'notes')}.click()`);
+    check("a merged-in commit's notes tab shows its notes and leaves it open", await waitFor(`${param('c' + c7)} === 'c${c4}' && ${param('c' + c4)} === 'n'
+        && !!${q(`#c${c7} #c${c4}.card > .tab-body > .prose-head`)} && !!${q(`#c${c4} #f${f8}`)}`) && await tabsOf(`#c${c4}`) === 'details|notes*', await hash());
+    await js(`${tab(`#c${c4}`, 'details')}.click()`);
+    check('and its details tab its message, its files still under it', await waitFor(`${param('c' + c7)} === 'c${c4}' && ${param('c' + c4)} === null && !!${q(`#c${c4} > .tab-body > pre.message`)} && !!${q(`#c${c4} #f${f8}`)}`)
+        && await tabsOf(`#c${c4}`) === 'details*|notes', await hash());
     check("a commit head's tooltip is its label", await js(`${q(`#c${c4} > .head h2`)}.title === '4. Add a README'`));
     check('opened commit expands in the tree', await waitFor(`${visible(`li[data-node="f${f8}"]`)} && ${q(`li[data-node="c${c4}"]`)}.classList.contains('open')`));
     await click(`#f${f8} .toggle`);
@@ -1877,15 +1858,13 @@ try {
     check('a nested merge head slides under the outer one, and its commit head under it', zMerge > zNested && zNested > zDeep, [zMerge, zNested, zDeep]);
     await load(drilledFile);
     check("a file head's tooltip is its path and status", await js(`${q(`#f${f8} > .head .toggle`)}.title === 'README.md (added)'`));
-    const pill = sel => `(s => [s.borderTopStyle, s.borderLeftWidth, s.borderTopLeftRadius, s.borderBottomRightRadius])(getComputedStyle(${q(sel)}))`;
-    const [secPill, filePill] = [await js(pill(`#f${f8} .section:not(.card)`)), await js(pill('.file:not(.card)'))];
-    check('a collapsed section row is an outlined, rounded strip like a file row', secPill[0] === 'solid' && parseFloat(secPill[2]) > 0 && JSON.stringify(secPill) === JSON.stringify(filePill), { secPill, filePill });
-    await js(`${q(`#f${f8} .section .toggle`)}.click()`);
-    check('a section expands inside the file', await waitFor(`!!${q(`#c${c4} #f${f8} #s${s51}.card`)}`), await hash());
-    check("the section head's tooltip is its name", await js(`(t => t.title !== '' && t.textContent === '▾ ' + t.title)(${q(`#s${s51} > .head .toggle`)})`));
+    await waitFor(`!!${q(`#f${f8} .note-mark[data-note="${s51}"]`)}`);
+    await js(`${q(`#f${f8} .note-mark[data-note="${s51}"]`)}.click()`);
+    check("a section's note opens inside the file", await waitFor(`!!${q(`#c${c4} #f${f8} .panel tr.note-row#s${s51} .inline-note`)}`), await hash());
+    check("the note names its section, as its mark's tooltip does", await js(`(n => n.textContent !== '' && ${q(`#f${f8} .note-mark[data-note="${s51}"]`)}.title.endsWith(n.textContent))(${q(`#s${s51} .inline-note .title`)})`));
     await shot('09-merge-drill');
     await js('history.back()');
-    check('back collapses the section', await waitFor(`!${q(`#s${s51}.card`)} && !!${q(`#s${s51} .toggle`)} && !!${q(`#f${f8}.card`)}`));
+    check('back closes the note', await waitFor(`!${q(`#s${s51}`)} && !!${q(`#f${f8}.card`)}`));
     const drilled = await hash();
     check('reload restores merge → commit → file', await load(drilled) && await waitFor(`!!${q(`#c${c7} #c${c4} #f${f8}.card`)} && ${visible(`li[data-node="f${f8}"]`)}`), drilled);
     await click(`#f${f8} > .head`);
@@ -1896,7 +1875,7 @@ try {
     await js(`window.scrollTo(0, document.getElementById('c${c7}').offsetTop)`);
     check('scrolling to a merge marks and expands it', await waitFor(`!!${q(`#tree li.current[data-node="c${c7}"]`)} && ${visible(`li[data-node="c${c6}"]`)}`));
     await js(`[...document.querySelectorAll('#summary .flag-list button')].find(b => b.textContent.startsWith('The changelog starts')).click()`);
-    check('flag on a nested commit opens its merges then the file', await waitFor(`${param('c' + c5)} === 'f${f9}~v' && !!${q(`#c${c7} #c${c6} #c${c5} .panel table[data-fid="${f9}"] .flag-icon[data-flag="${flag7}"]`)}`), await hash());
+    check('flag on a nested commit opens its merges then the file', await waitFor(`${param('c' + c5)} === 'f${f9}' && !!${q(`#c${c7} #c${c6} #c${c5} .panel table[data-fid="${f9}"] .flag-icon[data-flag="${flag7}"]`)}`), await hash());
     await click(`li[data-node="c${c7}"] > .node .widgets button[title="Add feedback for the agent"]`);
     await waitFor(`!!${q(`#c${c7} > .card > .form-slot form textarea`)}`);
     await js(`${q(`#c${c7} > .card > .form-slot form textarea`)}.value = 'Why a merge?'; ${q(`#c${c7} > .card > .form-slot form`)}.requestSubmit()`);
@@ -1934,14 +1913,14 @@ try {
         line: s.borderLeftWidth + ' ' + s.borderLeftStyle, radius: e.matches('.card') ? s.borderTopLeftRadius : [s.borderTopLeftRadius, s.borderBottomRightRadius].join(),
         color: s.borderLeftColor, title: t.fontSize + ' ' + t.fontWeight }))(getComputedStyle(e.querySelector('.title'))))(getComputedStyle(e)))`;
     let looks = [];
-    for (const hash of [`#c${c7}=c${c6}&c${c8}=p${encodeURIComponent('lib/Foo.pm')}`, `#c${c7}=c${c4}&c${c4}=f${f8},s${s51}~d&c${c2}=f${f4}`]) {
+    for (const hash of [`#c${c7}=c${c6}&c${c8}=p${encodeURIComponent('lib/Foo.pm')}`, `#c${c7}=c${c4}&c${c4}=f${f8},s${s51}&c${c2}=f${f4}`]) {
         await load(hash);
         await settled();
         looks = looks.concat(await js(levelLook));
     }
     const kindsSeen = state => [...new Set(looks.filter(l => l.open === state).map(l => l.kind))].sort().join();
     const same = (state, key) => new Set(looks.filter(l => l.open === state).map(l => l[key])).size === 1;
-    check('every kind of level shows closed and open', kindsSeen(false) === 'commit,file,merge,section' && kindsSeen(true) === 'blob,commit,file,merge,section',
+    check('every kind of level shows closed and open', kindsSeen(false) === 'commit,file,merge' && kindsSeen(true) === 'blob,commit,file,merge',
         [kindsSeen(false), kindsSeen(true)]);
     check('closed, every level is the same outlined, rounded row', same(false, 'line') && same(false, 'radius') && looks.find(l => !l.open).line.startsWith('3px solid'),
         looks.filter(l => !l.open));
@@ -1978,37 +1957,37 @@ try {
         && await js(`${q('#title')}.textContent`) === 'Fixture review');
     check('a merge that resolved conflicts carries a badge, card and tree', await js(`!!${q(`#c${c7} .card .head .resolved`)} && !!${q(`li[data-node="c${c7}"] > .node .resolved`)}
         && !${q(`#c${c1} .head .resolved`)} && !${q(`li[data-node="c${c6}"] > .node .resolved`)}`));
-    check('it has list and resolution tabs, list shown', await tabsOf(`#c${c7} > .card`) === 'list*|resolution', await tabsOf(`#c${c7} > .card`));
+    check('it has details, notes and resolution tabs, details shown', await tabsOf(`#c${c7} > .card`) === 'details*|notes|resolution', await tabsOf(`#c${c7} > .card`));
     await js(`${tab(`#c${c7}`, 'resolution')}.click()`);
-    check('its resolution tab shows the remerge diff in place of its commits', await waitFor(`${param('c' + c7)} === 'r' && !${q(`#c${c7} .commit-list`)} && (p => p && p.querySelector('h4').textContent === 'README.md'
+    check('its resolution tab shows the remerge diff, its commits under it', await waitFor(`${param('c' + c7)} === 'r' && ${q(`#c${c7} .commit-list`)}?.children.length === 2 && (p => p && p.querySelector('h4').textContent === 'README.md'
         && [...p.querySelectorAll('table.diff tr.del td.code')].map(t => t.textContent).join('|') === '<<<<<<< HEAD|=======|>>>>>>> docs'
         && p.querySelector('table.diff tr.add td.code').textContent === '# Foo')(${q(`#c${c7} .panel`)})`)
-        && await tabsOf(`#c${c7} > .card`) === 'list|resolution*', await hash());
+        && await tabsOf(`#c${c7} > .card`) === 'details|notes|resolution*', await hash());
     await shot('12-merge-resolution');
-    await js(`${tab(`#c${c7}`, 'list')}.click()`);
-    check('its list tab shows its commits again', await waitFor(`${param('c' + c7)} === null && !${q(`#c${c7} .panel`)} && ${q(`#c${c7} .commit-list`)}?.children.length === 2`)
-        && await tabsOf(`#c${c7} > .card`) === 'list*|resolution', await hash());
+    await js(`${tab(`#c${c7}`, 'details')}.click()`);
+    check('its details tab shows again', await waitFor(`${param('c' + c7)} === null && !${q(`#c${c7} > .card > .panel`)} && ${q(`#c${c7} .commit-list`)}?.children.length === 2`)
+        && await tabsOf(`#c${c7} > .card`) === 'details*|notes|resolution', await hash());
     await js(`${tab(`#c${c7}`, 'resolution')}.click()`);
     await waitFor(`!!${q(`#c${c7} .panel table.diff`)}`);
     await click('#diff_toggle button[data-value="split"]');
     check('side by side too', await waitFor(`!!${q(`#c${c7} .panel table.diff.split`)}`));
     await click('#diff_toggle button[data-value="unified"]');
-    // A step that drills the merge closes its resolution; leaving the step
-    // shows it again.
+    // A step that drills the merge keeps its resolution shown; leaving the
+    // step closes the drill.
     await load(`#g=8&c${c7}=r`);
     await waitFor(`!!${q(`#c${c7} > .card > .panel table.diff`)}`);
     await click('#guide_next');
-    check('a step drilling a merge replaces its resolution', await waitFor(`${param('g')} === '9' && ${param('c' + c7)} === 'c${c6}' && !!${q(`#c${c7} #c${c6} #c${c5}.card`)}`), await hash());
+    check('a step drilling a merge keeps its resolution', await waitFor(`${param('g')} === '9' && ${param('c' + c7)} === 'r,c${c6}' && !!${q(`#c${c7} #c${c6} #c${c5}.card`)} && !!${q(`#c${c7} > .card > .panel table.diff`)}`), await hash());
     await click('#guide_next');
-    check('leaving it closes the drill and shows the resolution again', await waitFor(`${param('g')} === '10' && ${param('c' + c7)} === 'r' && ${param('c' + c6)} === null
-        && !${q(`#c${c6}`)} && !!${q(`#c${c7} > .card > .panel table.diff`)}`) && await tabsOf(`#c${c7} > .card`) === 'list|resolution*', await hash());
+    check('leaving it closes the drill, the resolution still shown', await waitFor(`${param('g')} === '10' && ${param('c' + c7)} === 'r' && ${param('c' + c6)} === null
+        && !${q(`#c${c6}.card`)} && !!${q(`#c${c7} > .card > .panel table.diff`)}`) && await tabsOf(`#c${c7} > .card`) === 'details|notes|resolution*', await hash());
     await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: stub });
 
     // ---- a feedback or request form opens under its header ----
     // Clicking feedback or request on a tall card's header opens the form
     // right under that header, which stays where it is, stuck or not, and
     // stays put when the form is sent or cancelled.
-    for (const [id, hash] of [[`c${c2}`, `#c${c2}=f${f4},s${s22}~d,f${f5}~d&c${c3}=d`], [`f${f4}`, `#c${c2}=f${f4},s${s22}~d,s${s23}~d&c${c3}=d`]]) {
+    for (const [id, hash] of [[`c${c2}`, `#c${c2}=f${f4},s${s22},f${f5}~d&c${c3}=n`], [`f${f4}`, `#c${c2}=f${f4},s${s22},s${s23}&c${c3}=n`]]) {
         for (const stuck of [false, true]) {
             await load(hash);
             await settled();
@@ -2038,7 +2017,7 @@ try {
     // comes into view with the form under its head, below every stuck head.
     for (const [name, place] of [['stuck', `(h => window.scrollBy(0, h.parentElement.getBoundingClientRect().top - parseFloat(getComputedStyle(h).top) + 250))(${headOf(`f${f4}`)})`],
         ['above', `window.scrollBy(0, ${q(`#f${f4}`)}.getBoundingClientRect().bottom + 50)`]]) {
-        await load(`#c${c2}=f${f4},s${s22}~d,s${s23}~d&c${c3}=d`);
+        await load(`#c${c2}=f${f4},s${s22},s${s23}&c${c3}=n`);
         await settled();
         await js(`document.body.classList.contains('tree-hidden') && ${q('#tree_open')}.click()`);
         await waitFor(`!!${q(`li[data-node="f${f4}"]`)}`);
@@ -2160,16 +2139,21 @@ try {
         [await said(), await speakState(whatSel)]);
     await click('#summary > .speak-row .speak-play');
     check('the text read drops Markdown markers', await lastSaid() === 'Drops shout after feedback.', await said());
-    await load(`#at=f${f7}&c${c3}=f${f7}`);
-    await click(`#f${f7} > .prose-head .speak-play`);
+    await load(`#at=f${f7}&c${c3}=f${f7},s0`);
+    const f7What = `#f${f7} .inline-note .prose-head .speak`;
+    await waitFor(`!!${q(f7What)}`);
+    await click(f7What + ' .speak-play');
     check('and reads :: as a pause', await lastSaid() === 'Drops the unused shout helper from Util, Shout, Helpers, For, Very, Loud, Greetings, And, More.', await said());
     n = await js('cancels');
     await click(`#f${f7} > .head`);
     check('collapsing the card being read pauses it at once', await waitFor(`!${q(`#f${f7}.card`)} && cancels > ${n}`), await js('cancels'));
     await click(`#f${f7} .toggle`);
-    check('expanded again, it shows its place kept', await waitFor(`!!${q(`#f${f7} > .prose-head .speak`)}`)
-        && JSON.stringify(await speakState(`#f${f7} > .prose-head .speak`)) === JSON.stringify(['▶', 'Resume reading', true]), await speakState(`#f${f7} > .prose-head .speak`));
-    check('a commit card reads its what, why and how', await js(`document.querySelectorAll('#c${c3} > .card > .prose-head > .speak').length`) === 3);
+    await waitFor(`!!${q(`#f${f7} .note-mark[data-note="0"]`)}`);
+    await click(`#f${f7} .note-mark[data-note="0"]`);
+    check('expanded and its note opened again, it shows its place kept', await waitFor(`!!${q(f7What)}`)
+        && JSON.stringify(await speakState(f7What)) === JSON.stringify(['▶', 'Resume reading', true]), await speakState(f7What));
+    await js(`${tab(`#c${c3} > .card`, 'notes')}.click()`);
+    check("a commit's notes tab reads its what, why and how", await waitFor(`document.querySelectorAll('#c${c3} > .card > .tab-body > .prose-head > .speak').length === 3`));
     check('no buttons on short fields', await js(`!document.querySelector('.facts .speak, .meta .speak, .head .speak')`));
     const greetFlag = R.flags.find(f => f.id === flag1);
     await load(step5);
@@ -2353,18 +2337,18 @@ try {
         const r = b.getBoundingClientRect(), w = b.parentElement.getBoundingClientRect();
         return (r.width > 0 && r.left >= w.left - 0.5 && r.right <= w.right + 0.5 && b.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2))) || [r.left, r.right, w.left, w.right];
     })(${q(`#${id} > .card > .head > .row > .cmt-badge, #${id}.card > .head > .row > .cmt-badge`)})`;
-    for (const [id, hash] of [[`f${f4}`, `#at=f${f4}&c${c2}=f${f4}~v`], [`s${s22}`, `#at=s${s22}&c${c2}=f${f4},s${s22}~v`], [`c${c2}`, `#at=c${c2}&c${c2}=d`]]) {
-        await load(hash);
-        check(`phone: the comment badge on the head of ${id[0] === 'f' ? 'a file' : id[0] === 's' ? 'a section' : 'a commit'} shows`, await waitFor(`${badgeShown(id)} === true`), await js(badgeShown(id)));
-    }
+    await load(`#at=f${f4}&c${c2}=f${f4}~v`);
+    check('phone: the comment badge on the head of a file shows', await waitFor(`${badgeShown(`f${f4}`)} === true`), await js(badgeShown(`f${f4}`)));
     // Open heads keep their names readable beside their tabs and links.
-    await load(`#c${c2}=f${f4},s${s22}~d`);
-    await waitFor(`!!${q(`#s${s22}.card > .head`)}`);
-    const headNames = await js(`[${q(`#c${c2} > .card > .head`)}, ${q(`#f${f4} > .head`)}, ${q(`#s${s22} > .head`)}]
+    await load(`#at=s${s22}&c${c2}=f${f4},s${s22}`);
+    await waitFor(`!!${q(`#s${s22} .inline-note`)}`);
+    const headNames = await js(`[${q(`#c${c2} > .card > .head`)}, ${q(`#f${f4} > .head`)}]
         .map(h => Math.round(h.querySelector('.title').getBoundingClientRect().width))`);
-    check('phone: open commit, file and section heads show their names', headNames.every(w => w >= 60), headNames);
-    check('phone: their tabs and links stay inside the head', await js(`[${q(`#c${c2} > .card > .head`)}, ${q(`#f${f4} > .head`)}, ${q(`#s${s22} > .head`)}]
+    check('phone: open commit and file heads show their names', headNames.every(w => w >= 60), headNames);
+    check('phone: their tabs and links stay inside the head', await js(`[${q(`#c${c2} > .card > .head`)}, ${q(`#f${f4} > .head`)}]
         .every(h => [...h.querySelectorAll(':scope > .tabs, :scope > .widgets')].every(w => w.getBoundingClientRect().right <= h.getBoundingClientRect().right + 1))`));
+    check("phone: an open note fits the screen, its widgets inside it", await js(`(n => (r => r.left >= 0 && r.right <= 390 && [...n.querySelectorAll('.widgets')].every(w => w.getBoundingClientRect().right <= r.right + 1))(n.getBoundingClientRect()))(${q(`#s${s22} .inline-note`)})`),
+        await js(`(r => [r.left, r.right])(${q(`#s${s22} .inline-note`)}.getBoundingClientRect())`));
     await js(`${q(`#s${s22}`)}.scrollIntoView()`);
     await shot('07-phone-heads');
     // Long URLs and identifiers wrap: a commit message trailer, agent prose.
@@ -2374,7 +2358,8 @@ try {
     await js(`document.querySelectorAll('#c${c3} details').forEach(d => { d.open = true })`);
     check('phone: a long commit message token wraps', await js(`${q(`#c${c3} pre.message`)}.textContent.includes('session_') && document.documentElement.scrollWidth <= 390`),
         await js('document.documentElement.scrollWidth'));
-    await load(`#at=f${f7}&c${c3}=f${f7}`);
+    await load(`#at=f${f7}&c${c3}=f${f7},s0`);
+    await waitFor(`!!${q(`#f${f7} .inline-note`)}`);
     check('phone: a long code span in prose wraps', await js(`${q(`#f${f7}`)}.textContent.includes('Very::Loud') && document.documentElement.scrollWidth <= 390`),
         await js('document.documentElement.scrollWidth'));
 

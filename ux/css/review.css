@@ -27,7 +27,6 @@
     --del-bg: #FFE0E0;
     --hunk-bg: #F0F0FF;
     --hunk: #006A6A;
-    --mark-bg: #FFFFC0;
     --muted: #707070;
     --yellow: #C89600;
     /* Flag colors: a reviewer may object; probably a problem. */
@@ -53,7 +52,7 @@
     --lv-section-line: #CDAE72;
     --lv-note-tint: #F7F7FC;
     --lv-note-line: #B8B8CC;
-    /* Every level's title, merge to section, rows and heads alike. */
+    /* Every level's title, merge to file, rows and heads alike. */
     --title-size: 1.1em;
 }
 
@@ -535,7 +534,8 @@ body.tree-hidden #main {
     --lv-line: var(--lv-file-line);
 }
 
-[data-kind="section"] {
+/* A section's inline note. */
+.inline-note {
     --lv-tint: var(--lv-section-tint);
     --lv-line: var(--lv-section-line);
 }
@@ -574,12 +574,10 @@ body.tree-hidden #main {
 /* ---- stuck headers ---- */
 
 /* Each open level's header sticks under the page header and the levels
-   above it while its level is on screen: merges, the commit, the file, then
-   the section. --cards counts the card heads above; it inherits, so a
-   header's top is the stack over it. Commit and file heads are one line of
-   fixed height so the stack is exact; the section head, the last level,
-   keeps its own height. A merge in a merge in a merge, down to a section,
-   is six levels. */
+   above it while its level is on screen: merges, the commit, then the
+   file. --cards counts the card heads above; it inherits, so a header's top
+   is the stack over it. Heads are one line of fixed height so the stack is
+   exact. A merge in a merge in a merge, down to a file, is five levels. */
 #commits .card > :not(.head) { --cards: 1; }
 #commits .card .card > :not(.head) { --cards: 2; }
 #commits .card .card .card > :not(.head) { --cards: 3; }
@@ -615,9 +613,7 @@ body.tree-hidden #main {
     overflow: hidden;
 }
 
-/* A section's head is the last level, so its height stacks nothing and its
-   row stays where the collapsed row was. */
-#commits .card:not([data-kind="section"]) > .head {
+#commits .card > .head {
     height: var(--head-h);
     align-items: center;
     padding-top: 0;
@@ -714,10 +710,10 @@ pre.message {
     margin: 4px 0;
 }
 
-/* A merge's commits, a commit's files and a file's sections: one row each,
-   expanding in place into a card. An expanded item's head, or a collapsed
-   row, toggles on a click anywhere but its widgets. */
-.commit-list, .files, .sections {
+/* A merge's commits and a commit's files: one row each, expanding in place
+   into a card. An expanded item's head, or a collapsed row, toggles on a
+   click anywhere but its widgets. */
+.commit-list, .files {
     margin: 4px 0;
 }
 
@@ -771,13 +767,8 @@ pre.message {
     margin: 3px 0;
 }
 
-:is(.commit-list, .files, .sections) > .level.card {
+:is(.commit-list, .files) > .level.card {
     margin: 3px 0 10px;
-}
-
-/* Its row stays where the collapsed row was. */
-[data-kind="section"].card > .head {
-    padding-top: 1px;
 }
 
 
@@ -819,21 +810,22 @@ section.commit {
     border-top: 3px double #b0b0b0;
 }
 
-.section-body.with-docs {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 12px;
+/* A commit's details or notes tab. */
+.tab-body {
+    margin: 4px 0;
 }
 
-/* ---- diff and file panels ---- */
+/* ---- diff and source panels ---- */
 
-/* Diffs and docs grow with the page and scroll only sideways, so the wheel
-   always scrolls the page. Only a whole-file view is a window with its own
-   scroll, opened at the lines it marks. */
+/* Diffs and sources grow with the page and scroll only sideways, so the
+   wheel always scrolls the page. Only a whole file at a commit that did not
+   change it is a window with its own scroll. */
 .panel {
     position: relative;
     margin: 8px 0 4px;
     overflow-x: auto;
+    /* A note in a wide table fits the panel's width, not the table's. */
+    container-type: inline-size;
     border: 1px solid #d4d4d4;
     border-radius: 4px;
 }
@@ -914,16 +906,85 @@ tr.hunk td {
     padding: 2px 6px;
 }
 
-/* A unit's diff: its code and its documentation, wherever each lives. */
-tr.part td {
-    font-family: system-ui, sans-serif;
-    font-weight: bold;
-    padding: 6px 6px 2px;
-    border-top: 2px solid #b0b0b0;
+/* A section's first line, put in before its changes (logic.js
+   withDefinitions): context, set apart from the hunk under it. */
+table.diff tr.def td {
+    color: var(--muted);
 }
 
-table.code-view tr.mark td {
-    background: var(--mark-bg);
+/* ---- inline notes ---- */
+
+/* The mark in a line's gutter that opens the agent's notes on the section
+   starting there, or on the file. */
+.note-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-right: 3px;
+    padding: 0 4px;
+    font: bold 0.75em system-ui, sans-serif;
+    line-height: 1.4;
+    color: var(--lv-section-line);
+    background: var(--lv-section-tint);
+    border: 1px solid var(--lv-section-line);
+    border-radius: 8px;
+    cursor: pointer;
+    vertical-align: middle;
+}
+
+.note-mark > [aria-hidden] {
+    font-style: italic;
+    font-family: Georgia, serif;
+}
+
+.note-mark[aria-expanded="true"] {
+    color: white;
+    background: var(--lv-section-line);
+}
+
+.note-mark .label {
+    font-weight: normal;
+}
+
+.note-host {
+    padding: 4px 6px;
+}
+
+tr.note-row > td {
+    padding: 4px 6px;
+    white-space: normal;
+}
+
+.inline-note {
+    box-sizing: border-box;
+    font-family: system-ui, sans-serif;
+    font-size: 1rem;
+    margin: 2px 0;
+    padding: 2px 10px 6px;
+    border-left: 3px solid var(--lv-line);
+    border-radius: 4px;
+    background: var(--lv-tint);
+    max-width: min(60em, calc(100cqw - 12px));
+    position: sticky;
+    left: 6px;
+}
+
+.inline-note > .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+}
+
+.inline-note > .head .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+}
+
+.inline-note .title {
+    font-weight: bold;
 }
 
 table.code-view tr.gap td {
@@ -1754,10 +1815,6 @@ ul.journal-list summary {
     .card > .head {
         margin-left: -6px;
         padding-left: 6px;
-    }
-
-    .section-body.with-docs {
-        grid-template-columns: minmax(0, 1fr);
     }
 
     .switch button,

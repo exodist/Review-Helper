@@ -193,11 +193,13 @@ export function inRanges(line, ranges) {
 //
 // State: { it: number|null, at: string|null, g: number|null, w: 'f'|'a'|null, u: [[slot, value]], commits: { <commit id>:
 //   { panel, commits: { <commit id>: true }, view: path|undefined,
-//     files: { <file id>: { panel, sections: { <section id>: panel } } } } } }
-// panel is '' (summary only), 'd' (diff), 'v' (view file) or, for a merge,
-// 'r' (its conflict resolution). A file's
-// sections are the ones expanded in place. A merge's commits are the ones it
-// brought in that are open; each keeps its own entry.
+//     files: { <file id>: { panel, sections: { <section id>: '' } } } } } }
+// A commit's panel is its tab: 'm' (details: its message), 'n' (the agent's
+// notes) or 'r' (a merge's conflict resolution); a file's is 'd' (diff) or
+// 'v' (source); '' is the item's first tab (see panelSlot). A file's
+// sections are those whose inline notes are open, section 0 being the
+// file's own. A merge's commits are the ones it brought in that are open;
+// each keeps its own entry.
 // view is a file shown whole as it is at the commit, which need not have
 // changed it. g is the guide step shown, null outside guide mode. w says the
 // guide bar walks the flags instead of the guide: 'f' (walk new) those the
@@ -208,7 +210,7 @@ export function inRanges(line, ranges) {
 // Fragment: i=<iteration>&at=<element id>&g=<step>&w=<walk>&u=<changes>&c<commit id>=<tokens>, where tokens
 // are comma separated: an optional bare panel for the commit, then
 // c<commit id> for each open commit, p<encoded path> for the view, then
-// f<file id>[~panel] each followed by its s<section id>[~panel]. Changes
+// f<file id>[~panel] each followed by its s<section id>. Changes
 // are comma separated slot[~encoded value], a slot with no value absent.
 export function emptyState() {
     return { it: null, at: null, g: null, w: null, u: [], commits: {} };
@@ -221,16 +223,13 @@ export function encodeCommit(cs) {
     const tok = [];
     // Only the panels the fragment can carry: anything else would end up
     // in the URL as tokens or parameters of its own.
-    if (/^[dvr]$/.test(cs.panel)) tok.push(cs.panel);
+    if (/^[mnr]$/.test(cs.panel)) tok.push(cs.panel);
     for (const cid of Object.keys(cs.commits || {}).map(Number).sort(byNum)) tok.push('c' + cid);
     if (cs.view) tok.push('p' + encodeURIComponent(cs.view));
     for (const fid of Object.keys(cs.files || {}).map(Number).sort(byNum)) {
         const fs = cs.files[fid];
         tok.push('f' + fid + (/^[dv]$/.test(fs.panel) ? '~' + fs.panel : ''));
-        for (const sid of Object.keys(fs.sections || {}).map(Number).sort(byNum)) {
-            const p = fs.sections[sid];
-            tok.push('s' + sid + (/^[dv]$/.test(p) ? '~' + p : ''));
-        }
+        for (const sid of Object.keys(fs.sections || {}).map(Number).sort(byNum)) tok.push('s' + sid);
     }
     return tok.join(',');
 }
@@ -268,7 +267,7 @@ export function decodeState(hash) {
             const cs = { panel: '', commits: {}, files: {} };
             let file = null;
             for (const tok of val.split(',')) {
-                if (/^[dvr]$/.test(tok)) {
+                if (/^[mnr]$/.test(tok)) {
                     cs.panel = tok;
                     continue;
                 }
@@ -277,11 +276,11 @@ export function decodeState(hash) {
                     catch { /* malformed; dropped */ }
                     continue;
                 }
-                const m = /^([cfs])(\d+)(?:~([dv]))?$/.exec(tok);
+                const m = /^(?:([cs])(\d+)|f(\d+)(?:~([dv]))?)$/.exec(tok);
                 if (!m) continue;
                 if (m[1] === 'c') cs.commits[m[2]] = true;
-                else if (m[1] === 'f') file = cs.files[m[2]] = { panel: m[3] || '', sections: {} };
-                else if (file) file.sections[m[2]] = m[3] || '';
+                else if (m[3]) file = cs.files[m[3]] = { panel: m[4] || '', sections: {} };
+                else if (file) file.sections[m[2]] = '';
             }
             if (encodeCommit(cs)) state.commits[key.slice(1)] = cs;
         }
@@ -304,18 +303,18 @@ function decodeChanges(val) {
 }
 
 // Whether a value is one the slot can hold (see slots): a view's path, an
-// open commit's '', a file's or section's panel, a commit's panel.
+// open commit's or note's '', a file's panel, a commit's panel.
 function fitsSlot(slot, v) {
     if (v == null) return true;
-    const [, , view, kid, fid] = SLOT.exec(slot);
+    const [, , view, kid, fid, sid] = SLOT.exec(slot);
     if (view) return v !== '';
-    if (kid) return v === '';
-    return (fid ? /^[dv]?$/ : /^[dvr]?$/).test(v);
+    if (kid || sid) return v === '';
+    return (fid ? /^[dv]?$/ : /^[mnr]?$/).test(v);
 }
 
 // A view state's slots: c<cid> a commit's panel, c<cid>p its view,
 // c<cid>c<kid> a commit it has open, c<cid>f<fid> an expanded file's panel,
-// c<cid>f<fid>s<sid> an expanded section's panel.
+// c<cid>f<fid>s<sid> an open inline note.
 const SLOT = /^c(\d+)(?:(p)|c(\d+)|f(\d+)(?:s(\d+))?)?$/;
 
 function slots(s) {
@@ -335,7 +334,7 @@ function slots(s) {
 
 // What a guide step changed from view state before to after: [slot, value
 // before] pairs, a value null when the slot was absent (a commit's panel
-// closed, a file or section collapsed).
+// closed, a file collapsed, a note closed).
 export function stepChanges(before, after) {
     const [a, b] = [slots(before), slots(after)];
     const changes = [];
@@ -351,7 +350,7 @@ export function stepChanges(before, after) {
 // it), as a commit hidden under its merge must carry no state; what the step
 // added is still taken away, and closing one drops everything under it, as
 // a click does. A merge's open commits go back first, an outer merge's
-// before an inner one's, then files, then sections, so what is put back is
+// before an inner one's, then files, then notes, so what is put back is
 // there for what follows.
 export function undoChanges(s, changes, tree = null) {
     const commit = cid => tree?.byId.get(Number(cid));
@@ -393,7 +392,7 @@ function undoSlot(s, [slot, val], drop) {
     else if (sid) {
         const fs = cs.files[fid];
         if (fs && val == null) delete fs.sections[sid];
-        else if (fs) fs.sections[sid] = val;
+        else if (fs) fs.sections[sid] = '';
     }
     else if (fid) {
         if (val == null) delete cs.files[fid];
@@ -407,25 +406,13 @@ function hunkHeader(h) {
     return `@@ -${h.old_start},${h.old_count} +${h.new_start},${h.new_count} @@`;
 }
 
-// A named unit's diff comes in parts, its code and its documentation apart
-// from it, with nothing from between them; documentation next to the code is
-// in a code hunk. A row names each part that follows another, and the
-// documentation even when it comes first.
-function partRow(hunks, i) {
-    const part = hunks[i].part;
-    if (!part || part === (i ? hunks[i - 1].part : 'code')) return [];
-    let j = i;
-    while (hunks[j + 1]?.part === part) j++;
-    const [a, b] = [hunks[i].new_start, hunks[j].new_start + hunks[j].new_count - 1];
-    const label = (part === 'docs' ? 'documentation' : part) + (a === b ? ` — line ${a}` : ` — lines ${a}–${b}`);
-    return [{ kind: 'part', label }];
-}
-
+// A definition line withDefinitions put in has no header of its own: the
+// header of the hunk after it marks the lines left out between them.
 export function unifiedRows(hunks) {
     const rows = [];
-    for (const [i, h] of hunks.entries()) {
-        rows.push(...partRow(hunks, i), { kind: 'hunk', header: hunkHeader(h) });
-        for (const l of h.lines) rows.push({ kind: 'line', type: l.type, old: l.old ?? null, new: l.new ?? null, text: l.text });
+    for (const h of hunks) {
+        if (!h.def) rows.push({ kind: 'hunk', header: hunkHeader(h) });
+        for (const l of h.lines) rows.push({ kind: 'line', type: l.type, old: l.old ?? null, new: l.new ?? null, text: l.text, def: !!h.def });
     }
     return rows;
 }
@@ -434,8 +421,8 @@ export function unifiedRows(hunks) {
 // a run of additions is paired row by row, the longer run against blanks.
 export function splitRows(hunks) {
     const rows = [];
-    for (const [n, h] of hunks.entries()) {
-        rows.push(...partRow(hunks, n), { kind: 'hunk', header: hunkHeader(h) });
+    for (const h of hunks) {
+        if (!h.def) rows.push({ kind: 'hunk', header: hunkHeader(h) });
         const lines = h.lines;
         let i = 0;
         while (i < lines.length) {
@@ -445,6 +432,7 @@ export function splitRows(hunks) {
                     kind: 'pair',
                     left:  { type: ' ', line: l.old, text: l.text },
                     right: { type: ' ', line: l.new, text: l.text },
+                    def: !!h.def,
                 });
                 i++;
                 continue;
@@ -543,10 +531,10 @@ export function flagsOf(flags, commit, file, section) {
     });
 }
 
-// The flags a commit's or file's card shows itself, as no row under it
+// The flags a commit's or file's card shows itself, as nothing under it
 // carries them: a file's whole-file flags and its line flags in none of the
-// sections it lists; a commit's whole-commit flags and its flags on files it
-// did not change.
+// sections it shows notes for (those notes' marks carry them); a commit's
+// whole-commit flags and its flags on files it did not change.
 export function cardFlags(flags, commit, file, sections = []) {
     if (!file) return flagsOf(flags, commit).filter(fl => fl.path == null || !commit.files.some(f => f.path === fl.path));
     return flagsOf(flags, commit, file).filter(fl => !sections.some(s => flagsOf([fl], commit, file, s).length));
@@ -675,6 +663,47 @@ export function lineInHunks(hunks, line, side) {
     return hunks.some(h => h.lines.some(l => l[side] != null && Number(l[side]) === Number(line)));
 }
 
+// The line a section's inline note opens above ({ side, line }): where the
+// section starts, its code before its documentation, so a sub's note sits
+// on its `sub foo {` rather than on the POD above it; a deleted section's on
+// the old side. Null for a section with no lines on that side.
+export function noteLine(section) {
+    const side = section.deleted ? 'old' : 'new';
+    const ranges = section.deleted ? section.old_ranges : section.ranges.length ? section.ranges : section.doc_ranges;
+    return ranges.length ? { side, line: Math.min(...ranges.map(r => r[0])) } : null;
+}
+
+// A file's diff hunks with the start line (noteLine) of each section put in
+// as context before the section's changes when no hunk shows it, so a sub's
+// changes always read under its `sub foo {`: a one-line hunk marked def,
+// right before the hunk that follows the line, when that hunk holds lines
+// of the section. Its line has no text: the page shows the file's own.
+export function withDefinitions(hunks, sections) {
+    // A hunk's first line on each side; an empty side's start is the line
+    // before the hunk.
+    const first = h => [h.old_count ? h.old_start : h.old_start + 1, h.new_count ? h.new_start : h.new_start + 1];
+    const defs = new Map();
+    for (const s of sections) {
+        const at = noteLine(s);
+        if (!at || lineInHunks(hunks, at.line, at.side)) continue;
+        const k = at.side === 'old' ? 0 : 1;
+        const i = hunks.findIndex(h => first(h)[k] > at.line);
+        const own = s.deleted ? s.old_ranges : [...s.ranges, ...s.doc_ranges];
+        if (i < 0 || !hunks[i].lines.some(l => l[at.side] != null && inRanges(Number(l[at.side]), own))) continue;
+        // Lines between hunks keep the offset the next hunk starts with.
+        const [o, n] = first(hunks[i]);
+        const line = at.side === 'old' ? { old: at.line, new: at.line - o + n } : { old: at.line + o - n, new: at.line };
+        if (!defs.has(i)) defs.set(i, new Map());
+        defs.get(i).set(line.new, line);
+    }
+    return hunks.flatMap((h, i) => [
+        ...[...(defs.get(i)?.values() ?? [])].sort((a, b) => a.new - b.new).map(l => ({
+            def: true, old_start: l.old, old_count: 1, new_start: l.new, new_count: 1, lines: [{ type: ' ', text: '', ...l }],
+        })),
+        h,
+    ]);
+}
+
 // Whether feedback or a request has no card to show under in this
 // iteration (commits), so the summary lists it: by the rule belongsTo
 // places it, for a commit target; for a file, section or line, when no
@@ -701,9 +730,9 @@ export function entryLabel(c, commits) {
 
 // ---- guide ----
 
-// Where a flag is shown: its commit, file, and line (on the file's file tab,
-// or its diff tab for a deleted file; a file with no such tab, a binary one,
-// shows its default tab and the flag on its card). A flag on a file its
+// Where a flag is shown: its commit, file, and line (on the file's source
+// tab, or its diff tab for a deleted file; a file with no such tab, a binary
+// one, shows its default tab and the flag on its card). A flag on a file its
 // commit did not change shows that file whole as it is at the commit. Null
 // when the flag's commit is not in the review.
 export function flagPlan(flag, review) {
@@ -725,12 +754,16 @@ export function journalPlan(entry, review) {
     return commit ? { type: 'file', commit, file: commit.files.find(f => f.path === entry.path), panel: '' } : null;
 }
 
-// A file plan whose panel the file has no tab for shows the file's default
-// tab, with no line to reveal.
+// A file or section plan whose panel the file has no tab for shows the
+// file's default tab, keeping its line to reveal where that tab shows it:
+// an added file's source has every new line, a deleted file's diff every
+// old one.
 function onTab(plan) {
-    if (plan.type !== 'file' || filePanels(plan.file).includes(plan.panel)) return plan;
+    const panels = plan.file ? filePanels(plan.file) : [];
+    if (!plan.file || panels.includes(plan.panel)) return plan;
     plan.panel = '';
-    delete plan.reveal;
+    const shows = !['binary', 'image'].includes(plan.file.kind) && plan.reveal?.side === (panels[0] === 'v' ? 'new' : 'old');
+    if (!shows) delete plan.reveal;
     return plan;
 }
 
@@ -741,22 +774,22 @@ function blobPlan(commit, path, line) {
     return plan;
 }
 
-// A commit's tabs, as the panels they show: '' (list: its files, or a
-// merge's commits), 'd' (diff; a merge changes no files of its own, so none)
-// and 'r' (a merge's conflict resolution, when it has one). A commit with no
-// files has neither a list nor a diff.
-export function commitPanels(commit, merge) {
-    const files = (commit.files ?? []).length > 0;
-    return [merge || files ? '' : null, !merge && files ? 'd' : null, commit.resolution ? 'r' : null].filter(p => p != null);
+// A commit's tabs, as the panels they show: 'm' (details: its message), 'n'
+// (the agent's notes: what, why and how) and 'r' (a merge's conflict
+// resolution, when it has one). A topic has no message, so its notes are
+// its one tab. Its files, or a merge's commits, show under whichever tab.
+export function commitPanels(commit) {
+    return [commit.topic == null && commit.message ? 'm' : null, 'n', commit.resolution ? 'r' : null].filter(p => p != null);
 }
 
-// A file's tabs, as the panels they show: '' (list: the sections its commit
-// changed), 'd' (its diff) and 'v' (the whole file after the commit). A file
-// with no such sections has no list, a deleted file no whole file after the
-// commit, and a binary file neither a diff nor lines to show, so no tabs.
+// A file's tabs, as the panels they show: 'd' (its diff) and 'v' (its
+// source: the whole file after the commit). An added file has no diff to
+// show beside its source, a deleted file no source, and a binary file or an
+// image only its source (its picture, or that it is binary).
 export function filePanels(file) {
-    if (file.kind === 'binary') return [];
-    return [(file.section_names ?? []).length ? '' : null, 'd', file.status === 'D' ? null : 'v'].filter(p => p != null);
+    if (file.status === 'D') return ['d'];
+    if (file.status === 'A' || file.kind === 'binary' || file.kind === 'image') return ['v'];
+    return ['d', 'v'];
 }
 
 // The panel an item shows for its URL slot: the slot's own when the item has
@@ -772,11 +805,13 @@ export function panelSlot(panels, panel) {
 }
 
 // The view a guide step shows: { type: 'summary' } or { type, commit, file,
-// section, panel, reveal }, where section is a { name, package } selector and
-// reveal the line to scroll to. A section step shows the section's diff, as
-// a section expanded by hand does, so its highlight is on screen. A view step
-// on a file its commit did not change gives { type: 'blob', commit, path,
-// panel, reveal }. Null when the target is not in the review.
+// section, panel, reveal, files }, where section is a { name, package }
+// selector and reveal the line to scroll to. A section step shows the
+// file's diff with the section's note open, so its highlight is on screen.
+// A diff step on a whole commit opens every file of it (files true) on its
+// default tab, the diff where it has one; on a merge, its resolution. A view
+// step on a file its commit did not change gives { type: 'blob', commit,
+// path, panel, reveal }. Null when the target is not in the review.
 export function stepPlan(step, review) {
     const t = step.target || {};
     if (t.type === 'summary') return { type: 'summary' };
@@ -794,9 +829,13 @@ export function stepPlan(step, review) {
         plan.panel = 'd';
         const h = (step.highlight || []).find(x => !file || x.path === file.path);
         if (h) plan.reveal = { path: h.path, side: h.side, line: h.lines[0] };
-        // A merge's diff is its resolution, or its list when it has none.
-        const merge = !file && review.commits.some(c => c.merge_id === commit.id);
-        if (merge) plan.panel = commitPanels(commit, true).includes('r') ? 'r' : '';
+        if (!file) {
+            // A merge's diff is its resolution, or just the merge when it
+            // has none.
+            const merge = review.commits.some(c => c.merge_id === commit.id);
+            plan.panel = merge && commit.resolution ? 'r' : '';
+            plan.files = !merge;
+        }
     }
     else if (t.type === 'view') {
         if (!file) return null;

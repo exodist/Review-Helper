@@ -530,7 +530,7 @@ async function apply() {
         for (const c of tree.mainline) {
             if (rendered[c.id]?.spec !== sectionSpec(c) && !redrawFiles(c)) renderCommit(c);
         }
-        for (const host of $('main').querySelectorAll(NOTE_HOSTS)) syncNotes(host);
+        for (const host of $('main').querySelectorAll(NOTE_HOSTS)) placeNotes(host);
         renderTree();
         syncCommentBadges();
         if (focusId && !focused.isConnected) $(focusId)?.querySelector(focusSel)?.focus({ preventScroll: true });
@@ -968,24 +968,33 @@ function renameTag(f) {
 // noteLine), or its block on the docs tab; a mark in that line's gutter
 // opens and closes them. They start closed. The open ones are the file's
 // sections in the view state; they are kept in step with it in place
-// (syncNotes), never by drawing the file again.
+// (placeNotes), never by drawing the file again.
 const NOTE_HOSTS = 'table[data-fid], .docs-view[data-fid]';
 
 // Put the note marks in a host and its notes in step with the view state.
+// A mark already in place stays, so it keeps the keyboard focus; so does
+// one no longer wanted while it has the focus (an empty note just closed
+// from the keyboard), until the next redraw.
 function placeNotes(host) {
-    for (const m of host.querySelectorAll('.note-mark')) m.remove();
     const fid = Number(host.dataset.fid);
     const { file, commit } = fileIndex.get(fid);
     const sections = fileData.get(fid)?.sections ?? [];
     // A section with nothing in its note (no what, flag, feedback or
-    // request) gets no mark.
-    const said = s => s.what || flagsOf(review.flags, commit, file, s).length || hasFeedback({ type: 'section', commit, file, section: s });
-    const spots = sections.filter(said).map(s => ({ section: s, ...noteLine(s) })).filter(x => x.line);
+    // request) gets no mark, unless its note is open: the tree's feedback
+    // and request buttons, a guide step or a link opened it.
+    const opened = state.commits[commit.id]?.files[fid]?.sections ?? {};
+    const said = s => s.what || s.id in opened || flagsOf(review.flags, commit, file, s).length || hasFeedback({ type: 'section', commit, file, section: s });
+    const spots = sections.map(s => ({ section: s, said: said(s), ...noteLine(s) })).filter(x => x.line);
+    const keep = new Set(spots.filter(x => x.said).map(x => String(x.section.id)));
+    for (const m of host.querySelectorAll('.note-mark')) if (!keep.has(m.dataset.note) && m !== document.activeElement) m.remove();
     for (const spot of spots) {
         // In the documentation, a touched section's note goes on its block.
         const row = host.matches('table') ? host.querySelector(`tr[data-${spot.side}="${spot.line}"]`) : host.querySelector(`.doc-block[data-section="${spot.section.id}"]`);
         if (!row) continue;
+        // Every section's line keeps its id, for a jump to it; only one with
+        // something in its note gets a mark.
         row.id = `n${fid}.${spot.section.id}`;
+        if (!spot.said || host.querySelector(`.note-mark[data-note="${spot.section.id}"]`)) continue;
         const cell = row.matches('tr') ? row.querySelector(`td.ln[data-side="${spot.side}"]`) ?? row.querySelector('td.ln') : row.querySelector(':scope > .doc-gutter');
         cell.prepend(noteMark(fileIndex.get(fid).commit, file, spot.section));
     }

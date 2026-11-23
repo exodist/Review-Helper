@@ -1689,6 +1689,14 @@ try {
         && await js(`${barSaid.map(x => `${q(mark(x.id))}?.closest('tr').dataset.new === '${startOf(x)}'`).join(' && ')}`)
         && barSaid.length < barSecs.length && await js(`${JSON.stringify(barSecs.filter(x => !barSaid.includes(x)).map(x => x.id))}.every(id => !${q(`#f${fBar} .panel`)}.querySelector('.note-mark[data-note="' + id + '"]'))`)
         && await js(`!${q(`#f${fBar} .sections, #f${fBar} .section`)}`) && (await docsTab(fBar) ? await tabsOf(`#f${fBar}`) === 'source*|docs' : await js(`!${q(`#f${fBar} .head .tabs`)}`)), await js(`${q(`#f${fBar} .panel`)}.innerHTML.slice(0, 400)`));
+    // An empty section's feedback button in the tree opens its note, mark
+    // and form, so feedback can still be given on it.
+    const empty = barSecs.find(x => !barSaid.includes(x) && !x.deleted);
+    await js(`${q(`li[data-node="s${empty.id}"] > .node .widgets button[title="Add feedback for the agent"]`)}.click()`);
+    check("an empty section's feedback button in the tree opens its note with the form", await waitFor(`!!${q(`#f${fBar} .panel tr.note-row#s${empty.id} .form-slot form textarea`)}`)
+        && await js(`!!${q(mark(empty.id))}`), await hash());
+    await load(`#at=f${fBar}&c${c9}=f${fBar}`);
+    await waitFor(`!!${q(mark(sStart))}`);
     check('a file card takes the file hue and keeps room on its right', await js(`(c => getComputedStyle(c).getPropertyValue('--lv-line').trim() === getComputedStyle(document.documentElement).getPropertyValue('--lv-file-line').trim()
         && parseFloat(getComputedStyle(c).paddingRight) > 0)(${q(`#f${fBar}.card`)})`));
     await js(`window.scrollTo(0, ${q(mark(sStart))}.getBoundingClientRect().top + scrollY - 300)`);

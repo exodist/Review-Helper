@@ -438,24 +438,26 @@ inline (below).
 - **Inline notes.** The agent's notes on a file's sections are read where
   the code is, on demand. In the file's `diff` and `source` tabs, a small
   mark sits in the gutter of the line each section the commit changed (and
-  whose note says something: a `what`, a flag, feedback or a request) starts
-  on (in `docs`, in the gutter of its rendered block): its code's first
-  line, so a sub's mark is on its `sub foo {` rather than on the POD above
-  it (a deleted section's on its old first line, in the diff only). The
-  file's own notes (its `what`) show always on its card, under its head and
-  above its facts and flags: the owner found a mark for them in the code not
-  ideal. Clicking a mark opens a note right above that line: the section's
-  name and package, counts and flag badge, its feedback and request buttons
-  and form, the agent's `what` with read-aloud buttons, and its feedback and
-  requests (not its documentation, which the `docs` tab and the code show:
-  the owner found it noise there). Notes start closed; any number can be
-  open, and clicking the mark again closes one. The marked line stays where
-  it is on screen, the note growing above it, and nothing is drawn again.
-  The open notes are the file's sections in the URL (`cN=f138,s40`), the
-  same on either tab. A tree section node goes to the section's first line
-  on the file's tab (`diff` for a deleted section) and leaves its note
-  closed; a `section` or section `diff` guide step shows the file's `diff`
-  with the note open; feedback on a section opens its note.
+  whose note says something: a `what`, a flag, feedback or a request, or is
+  open: the tree's feedback or request button, a guide step or a link opens
+  it, and closing an empty one's note takes its mark away again) starts on
+  (in `docs`, in the gutter of its rendered block): its code's first line,
+  so a sub's mark is on its `sub foo {` rather than on the POD above it (a
+  deleted section's on its old first line, in the diff only). The file's own
+  notes (its `what`) show always on its card, under its head and above its
+  facts and flags: the owner found a mark for them in the code not ideal.
+  Clicking a mark opens a note right above that line: the section's name and
+  package, counts and flag badge, its feedback and request buttons and form,
+  the agent's `what` with read-aloud buttons, and its feedback and requests
+  (not its documentation, which the `docs` tab and the code show: the owner
+  found it noise there). Notes start closed; any number can be open, and
+  clicking the mark again closes one. The marked line stays where it is on
+  screen, the note growing above it, and nothing is drawn again. The open
+  notes are the file's sections in the URL (`cN=f138,s40`), the same on
+  either tab. A tree section node goes to the section's first line on the
+  file's tab (`diff` for a deleted section) and leaves its note closed; a
+  `section` or section `diff` guide step shows the file's `diff` with the
+  note open; feedback on a section opens its note.
 - **A section's first line in the diff.** A section's changes always read
   under its first line: when no hunk shows it, the diff puts it in as one
   context row, set apart, right before the hunk that follows it, whose

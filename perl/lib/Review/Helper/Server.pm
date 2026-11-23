@@ -187,37 +187,26 @@ sub api_review($self, $req, $match) {
 # from; the page shows only the sections the commit changed.
 sub api_file($self, $req, $match) {
     my ($file, $commit) = $self->_file_and_commit($match->{id});
-    my $sections = [map { $self->_section_json($_) } $self->_touched_sections($file)];
-    $self->_add_doc_html($file, $commit, $sections) if $file->{kind} eq 'perl';
+    my $docs = $file->{kind} eq 'perl' ? $self->_docs($file, $commit) : [];
 
     return $self->_json({
         file     => $self->_file_json($file),
         commit   => $commit->{revision},
         parent   => $commit->{parent},
-        sections => $sections,
+        sections => [map { $self->_section_json($_) } $self->_touched_sections($file)],
+        (@$docs ? (docs => $docs) : ()),
     });
 }
 
 sub api_diff($self, $req, $match) {
     my ($file, $commit) = $self->_file_and_commit($match->{id});
-    my $section = $req->query_parameters->get('section');
-    $self->_fail(400, "Invalid section id") if defined($section) && $section !~ m/\A[0-9]+\z/;
 
     require Review::Helper::Diff;
     my $repo  = $self->{+REPO};
     my $bytes = $repo->range_diff($commit->{parent} // $repo->empty_revision, $commit->{revision}, $file->{path}, $file->{old_path});
     my $diff  = Review::Helper::Diff::parse_diff(decode('UTF-8', $bytes, FB_DEFAULT));
-    my $hunks = $diff->{hunks};
 
-    if (defined $section) {
-        my $sections = [map { $self->_section_json($_) } @{$self->{+DB}->sections($file->{id})}];
-        my ($index) = grep { $sections->[$_]{id} == $section } 0 .. $#$sections;
-        $self->_fail(404, "File $file->{id} has no section $section") unless defined $index;
-
-        $hunks = Review::Helper::Diff::section_hunks($hunks, $self->_new_lines($file, $commit) // [], $sections, $index);
-    }
-
-    return $self->_json({binary => $diff->{binary} ? \1 : \0, hunks => $hunks});
+    return $self->_json({binary => $diff->{binary} ? \1 : \0, hunks => $diff->{hunks}});
 }
 
 sub api_resolution($self, $req, $match) {
@@ -586,17 +575,43 @@ sub _new_lines($self, $file, $commit) {
     return [split /\n/, decode('UTF-8', $bytes, FB_DEFAULT), -1];
 }
 
-# A Perl unit's documentation as HTML, for reading beside its summary. Only
-# when every range starts as POD: a parser would drop comments after a =cut.
-sub _add_doc_html($self, $file, $commit, $sections) {
-    my @documented = grep { @{$_->{doc_ranges}} } @$sections or return;
-    my $lines      = $self->_new_lines($file, $commit) // return;
-    for my $section (@documented) {
-        my @docs = map { join "\n" => @{$lines}[$_->[0] - 1 .. $_->[1] - 1] } @{$section->{doc_ranges}};
-        next if grep { !m/\A=[a-zA-Z]/ } @docs;
-        $section->{doc_html} = $self->_pod_html(join "\n\n" => @docs);
+# A Perl file's documentation as HTML, in file order: one entry per section
+# still in the file, naming the section when the commit changed it, or one
+# for a file not split into sections. Only documentation whose every range
+# starts as POD: a parser would drop comments after a =cut.
+sub _docs($self, $file, $commit) {
+    my $lines = $self->_new_lines($file, $commit) // return [];
+    my $db    = $self->{+DB};
+
+    my @parts = map { +{section => $db->section_touched($_) ? $_->{id} : undef, lines => $COLUMN_JSON->decode($_->{doc_ranges})} }
+        grep { !$_->{deleted} } @{$db->sections($file->{id})};
+    @parts = ({section => undef, lines => _pod_runs($lines)}) unless @parts;
+
+    my @docs;
+    for my $part (sort { $a->{lines}[0][0] <=> $b->{lines}[0][0] } grep { @{$_->{lines}} } @parts) {
+        my @text = map { join "\n" => @{$lines}[$_->[0] - 1 .. $_->[1] - 1] } @{$part->{lines}};
+        next if grep { !m/\A=[a-zA-Z]/ } @text;
+        push @docs => {%$part, html => $self->_pod_html(join "\n\n" => @text)};
     }
-    return;
+    return \@docs;
+}
+
+# The line ranges of a file's POD: from a command paragraph where code would
+# be to its =cut, or the end of the file.
+sub _pod_runs($lines) {
+    my (@runs, $start);
+    for my $n (1 .. @$lines) {
+        my $line = $lines->[$n - 1];
+        if (!defined $start) {
+            $start = $n if $line =~ m/\A=[a-zA-Z]/;
+            next;
+        }
+        next unless $line =~ m/\A=cut\b/;
+        push @runs => [$start, $n];
+        undef $start;
+    }
+    push @runs => [$start, scalar @$lines] if defined $start;
+    return \@runs;
 }
 
 # Reviewed POD is untrusted: no raw HTML targets, no links that leave the
@@ -782,8 +797,8 @@ posting to the API.
     GET  /                    the page (ux/html/index.html in the share directory)
     GET  /static/PATH         a file under ux/css, ux/js or ux/html in the share directory
     GET  /api/review          the review, an iteration and everything in it
-    GET  /api/file/ID         a file change and the sections its commit changed
-    GET  /api/diff/ID         the file's hunks; ?section=ID gives that section's diff
+    GET  /api/file/ID         a file change, the sections its commit changed and its rendered docs
+    GET  /api/diff/ID         the file's hunks
     GET  /api/resolution/ID   a merge's conflict resolutions, per file
     GET  /api/content/REV/PATH  a file's raw content at a revision
     GET  /api/feedback        the feedback export, as review-helper feedback prints it
@@ -855,15 +870,12 @@ Feedback and request entries use the shape of the feedback export; requests
 also carry C<iteration>, C<case_for> and C<case_against>. C<GET /api/review>
 lists them from every iteration, whichever iteration is selected.
 
-A section's diff is L<Review::Helper::Diff>'s C<section_hunks>: its whole
-code and whole documentation, each hunk with a C<part> of C<code> or
-C<docs>, one hunk where they sit next to each other.
-
-In a Perl file, C<GET /api/file/ID> gives each unit whose C<doc_ranges> are
-POD (each range's first line starts with C<=> and a letter) a C<doc_html>: its
-documentation lines rendered by L<Pod::Simple::XHTML>, with
-C<html> targets refused, every link reduced to its text and no element ids,
-since reviewed POD is untrusted.
+In a Perl file, C<GET /api/file/ID> gives C<docs>: the file's POD rendered
+by L<Pod::Simple::XHTML>, one entry per section still in the file whose
+C<doc_ranges> are POD (each range's first line starts with C<=> and a
+letter), in file order, or one for the whole POD of a file not split into
+sections. C<html> targets are refused, every link is reduced to its text and
+there are no element ids, since reviewed POD is untrusted.
 
 File content is served with an image content type by extension, else as
 C<text/plain; charset=utf-8> unless they contain a NUL byte. They carry

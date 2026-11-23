@@ -1,4 +1,4 @@
-# The Review Helper command line, standard version 1
+# The Review Helper command line, standard version 2
 
 The commands the agent skills (`skills/`) rely on, and how one command name
 reaches any implementation. An implementation that provides the required
@@ -11,8 +11,8 @@ format ([FORMAT.md](FORMAT.md)), the HTTP API the page uses
 
 ## The standard's version
 
-The standard is versioned as a whole; this is version 1. Until the first
-release it stays 1 and may change freely. After it:
+The standard is versioned as a whole; this is version 2. Until the first
+release it stayed 1 and changed freely. After it:
 
 - An optional addition (a route, a response field, a command, an option)
   does not change the version.

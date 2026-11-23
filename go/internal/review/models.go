@@ -106,11 +106,6 @@ func (s *Section) Touched() bool {
 	return s.Deleted || s.Added != 0 || s.Removed != 0 || s.Changed != 0
 }
 
-// Span is the section as attribution sees it.
-func (s *Section) Span() *Span {
-	return &Span{Ranges: s.Ranges, DocRanges: s.DocRanges, OldRanges: s.OldRanges, Deleted: s.Deleted}
-}
-
 // Flag is a flag on an entry. Revision and Topic are its entry's, when the
 // query joins them.
 type Flag struct {

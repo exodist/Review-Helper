@@ -7,7 +7,7 @@ import { TIMEOUT, rh, rhOk, makeRepo, journal, tempDir, git } from './lib.mjs';
 
 test('version prints the standard, then the implementation', { timeout: TIMEOUT }, () => {
     const out = rhOk(tempDir(), ['version']);
-    assert.match(out, /^standard 1\nimplementation [^ \n]+ [^ \n]+\n$/);
+    assert.match(out, /^standard 2\nimplementation [^ \n]+ [^ \n]+\n$/);
 });
 
 test('--which lists the implementations, marks the one it runs, then prints its versions', { timeout: TIMEOUT }, () => {

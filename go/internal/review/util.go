@@ -19,7 +19,7 @@ import (
 const (
 	Name            = "Review-Helper-Go"
 	Version         = "0.001"
-	StandardVersion = 1
+	StandardVersion = 2
 	Generator       = Name + " " + Version
 )
 

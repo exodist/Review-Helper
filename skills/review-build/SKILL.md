@@ -234,9 +234,11 @@ aloud by speech synthesis. Fill `steps` with
   removed lines. Highlight whenever the commentary points at code.
 - A step about one sub, method, function, or heading targets that `section`
   when the commit changed that section and the `highlight` is on lines the
-  section owns, in its code or its documentation. The page opens the section
-  with its diff, which shows the whole unit and its documentation. Otherwise
-  use `view` with the section's lines, as for a whole
+  section owns, in its code or its documentation. The page opens the file on
+  its diff (on its source when the commit added the file) with the section's
+  notes open above its first line; a diff shows only the changed lines and a
+  few around them, so highlight lines it shows. Otherwise use `view` with
+  the section's lines, as for unchanged lines of a changed file, a whole
   file, a span across sections, or a file the commit did not change.
 - `commentary`: up to three short sentences, at most 400 characters.
 - Start at the summary. Go into diffs and source only at points of interest:

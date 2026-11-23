@@ -14,10 +14,11 @@
 // stays on the same flag. The list is made when the walk starts or the page
 // loads, so marking a flag keeps it in place until then; one made on load
 // keeps the flag g names even when it is seen.
-// Each flag step marks its flag where it lands (flags.js's jumpToFlag).
+// Each flag step opens its flag's panel and marks it where it lands
+// (flags.js's jumpToFlag); moving off it closes the panel the step opened.
 import { $, el, review, tree, state, go, navigate, LINE_TABLES, lineSource, pref, showError } from './app.js';
 import { stepPlan, inRanges, undoChanges, walkSteps, seenMark, topicJumps } from './logic.js';
-import { markSeen, jumpToFlag, flagText } from './flags.js';
+import { markSeen, jumpToFlag, closeWalked, openWalked, flagText } from './flags.js';
 import { playFromStart, stop, speakControls, hasVoices, speechHint } from './speech.js';
 
 let shownStep = null;
@@ -86,7 +87,7 @@ async function gotoStep(n, w = state.w) {
     };
     try {
         // A step whose target is missing still shows its commentary.
-        if (plan && w) await jumpToFlag(step.flag, () => navigate(plan, g, first));
+        if (plan && w) await jumpToFlag(step.flag, () => navigate(plan, g, first), true);
         else if (!plan || await navigate(plan, g, first) === false) go(s => {
             first(s);
             s.g = g;
@@ -184,7 +185,13 @@ export function showGuide() {
     }, state.at, null, null, true);
     // Whichever way the walk moved off a flag, that flag is seen.
     const now = state.w && n ? steps()[n - 1].flag : null;
-    if (walkShown != null && walkShown !== now) passed(walkShown);
+    if (walkShown != null && walkShown !== now) {
+        passed(walkShown);
+        closeWalked(walkShown);
+    }
+    // Reached by the browser's Back or Forward, or a reload, the step opens
+    // its flag's panel as the bar's buttons do.
+    if (now != null && now !== walkShown) openWalked(now);
     walkShown = now;
     if (!state.w) chosen.clear();
     $('guide_bar').hidden = !n;

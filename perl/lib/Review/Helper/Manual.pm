@@ -147,56 +147,57 @@ along. Click a node to jump to it. Drag the tree's edge to resize it.
 
 =head2 Opening files and sections
 
-A commit opens downward. Below its summary, every file is listed as a
-compact, outlined row with just its path, line counts and flags, like a
-file's section rows; hover the path for its status, or expand the file for
-its summary. Click a row to expand that file in place; the other files
-stay listed, and any number can be open at once. A line down the left ties
-each open level to the head above it, like an L. A merge lists its commits
-instead, as rows the same way: open one and it expands in place, the
-merge's other commits staying listed. Each level has its own color, so a
-merge and the commits in it are told apart at a glance. A merge
-that resolved conflicts carries a B<resolved conflicts> badge and a
-B<resolution> tab, which shows how the conflicts were resolved (what
-C<git show --remerge-diff> shows). A commit that renamed files counts them
-under its revision, for example B<Renamed> C<3 files (2 changed)>.
+A commit opens downward. Below its tabs, every file is listed as a compact,
+outlined row with just its path, line counts and flags; hover the path for
+its status, or expand the file for its facts and tabs. Click a row to expand
+that file in place; the other files stay listed, and any number can be open
+at once. A line down the left ties each open level to the head above it, like
+an L. A merge lists its commits instead, as rows the same way: open one and
+it expands in place, the merge's other commits staying listed. Each level has
+its own color, so a merge and the commits in it are told apart at a glance. A
+merge that resolved conflicts carries a B<resolved conflicts> badge and a
+B<resolution> tab, which shows how the conflicts were resolved (what C<git
+show --remerge-diff> shows). A commit that renamed files counts them under
+its revision, for example B<Renamed> C<3 files (2 changed)>.
 
 Each commit's head has tabs, like the B<Unified> and B<Side by side> switch:
-B<list> and B<diff>, and B<resolution> on a merge that resolved conflicts. A
-merge has no B<diff> tab, as its commits carry its changes, so a merge that
-resolved no conflicts has no tabs, nor does a commit with no files. B<list>,
-the default, shows the files (or a merge's commits) as rows; B<diff> shows
-the whole commit's diff in their place, right under the commit's summary.
-The tab shown is checked; the arrow keys move between tabs. Back on
-B<list>, the files and sections you had expanded are as you left them.
-Going to a file, section or line in that commit, from the tree, the guide, a
-flag link or the flag walker, switches the commit to B<list> so you see it.
+B<details> (its message, author and date) and B<notes> (the agent's what,
+why and how), and B<resolution> on a merge that resolved conflicts. A topic
+has its notes alone, so no tabs. The tab shown is checked; the arrow keys
+move between tabs. Its files, or a merge's commits, are listed under
+whichever tab is shown.
 
 =over 4
 
 =item *
 
-A file shows what changed in it, its object system and style (such as
-Object::HashBase, OOP, exporter), its line counts, and its sections. Its head
-has tabs like a commit's: B<list>, B<diff> and B<file>. B<list>, the
-default, shows its sections; B<diff> shows the file's diff and B<file> the
-whole file after the commit in their place, and back on B<list> the sections
-are as you left them. A file with no sections to list has no B<list> tab and
-opens on B<diff>. A deleted file has no B<file> tab, and a binary file no
-tabs at all. A renamed file shows its old and new paths, C<old/path →
-new/path>, with a B<renamed> badge, or B<renamed + changed> when its content
-changed too; a file only renamed has no sections. Going to a section, from
-the tree or the guide, switches the file to B<list>. Click its head (anywhere but its buttons) to collapse it to
-its row again.
+A file shows its status, kind, line counts, size, object system and style
+(such as Object::HashBase, OOP, exporter). Its head has tabs: B<diff>, the
+default, shows what the commit changed; B<source> shows the whole file after
+the commit, highlighted; B<docs> shows its documentation rendered (Perl's
+POD), the parts of the sections the commit added or changed tinted, when the
+file has any. An added file has no B<diff> and opens on B<source>; a deleted
+file has B<diff> alone; a binary file or an image has B<source> alone (its
+picture, or that it is binary). A renamed file shows its old and new paths,
+C<old/path → new/path>, with a B<renamed> badge, or B<renamed + changed>
+when its content changed too. Click its head (anywhere but its buttons) to
+collapse it to its row again.
 
 =item *
 
-Each section is listed as a collapsed row with its name, kind, line counts,
-and flags. Click a row to expand it in place: its summary next to its
-documentation, with its diff below. Click its head again to collapse it. Any
-number of sections can be open at once, so you can read several side by
-side. The agent that built the review chose the sections while reading the
-code: subs, methods, functions and other named blocks (such as
+The agent's notes open between the lines. A small B<i> mark sits on the
+first line of each section the commit changed, in B<diff>, B<source> and
+B<docs> alike; click one to open the agent's notes there, in a block above
+that line, and again to close them. They start closed. A section's notes
+give its name, line counts and flags and what changed in it, and take its
+feedback and requests. What changed in the file itself shows on its card,
+under its head, with a note when the agent has not split it yet. In B<diff>,
+a section's first line the hunks leave out is put in above its changes, set
+apart, so each change shows under the C<sub> it is in. A deleted section's
+mark is on its old first line, in B<diff> only.
+
+The agent that built the review chose the sections while reading the code:
+subs, methods, functions and other named blocks (such as
 C<< subtest name => sub {...}; >>), CSS rules, and Markdown or POD headings,
 each with the comments and documentation that belong to it, and sometimes a
 part of a long sub that needs its own explanation. The file's main package
@@ -204,13 +205,10 @@ or class and control flow (an C<if>, a loop, C<map>) are not sections; a
 short second package or class in the same file may be one section, named
 C<package Foo::Bar>. The agent names every part of the file, the header and
 code between subs too; blank lines go with the section before them. Only
-sections the commit changed are listed. A file the agent has not split yet says so and lists none; a file it
-left whole lists none either: read its diff. A section's diff shows the
-whole sub and its whole documentation, changes marked: one diff when the
-documentation sits right above or below the code (only blank lines between),
-two parts when it is apart, such as after C<__END__>; POD beside the
-summary is shown formatted. Feedback and requests given on a section that a
-later split took away show on its file, noting the section they were on.
+sections the commit changed have notes, and they are the ones the tree
+lists under the file: click one there to go to its first line on the tab
+shown. Feedback and requests given on a section that a later split took
+away show on its file, noting the section they were on.
 
 =item *
 
@@ -224,17 +222,14 @@ lives in the URL, so back, forward, and reload all work.
 File names are colored by change: green for new, red for deleted, blue for
 an existing file whose content changed, whatever its size did.
 
-=head2 Diff and view file
+=head2 Diff and source
 
-Each section has a B<diff> button, showing the diff for that section only,
-and a B<file> button, showing the whole file after the commit with syntax
-highlighting and the section marked. A commit shows its whole diff on its
-B<diff> tab, and a file its diff and the whole file on its B<diff> and
-B<file> tabs.
+A file shows its diff on its B<diff> tab and the whole file after the
+commit, with syntax highlighting, on its B<source> tab.
 
-An SVG file is diffed as text; its B<file> tab also shows the picture before
-and after the commit, side by side, above the source. An image's B<diff> tab
-shows it before and after, its B<file> tab as it is after the commit.
+An SVG file is diffed as text; its B<source> tab also shows the picture
+before and after the commit, side by side, above the source. An image has a
+B<source> tab alone, showing it as it is after the commit.
 
 Diffs are B<Unified> or B<Side by side>. The toggle in the header applies
 everywhere and is remembered by your browser.
@@ -266,41 +261,53 @@ Something still unsolved. Nothing the agent solved is red.
 
 Each flag also has a kind (deviation, assumption, self-review, test-revealed,
 note or other), a one-line sentence, and sometimes a detail. Only the agent
-sets a color; when it changes one, it says why, and the popup shows that
-reason. There is no unflagging: a red flag needs action, and a yellow one you
-accept is settled once you have seen it; comment on it otherwise.
+sets a color; when it changes one, it says why, and the flag shows that reason
+when you open it. There is no unflagging: a red flag needs action, and a
+yellow one you accept is settled once you have seen it; comment on it
+otherwise.
 
 A flag icon sits in the gutter of diffs and file views, with a bar of its
 color on the rest of its lines. Hover over it for what its color means and
-its sentence; click it for the popup: color, kind, sentence, detail, the
-reason for its last color change, and its comments. A small eye on the icon
-means you have seen the flag, and a speech mark that it has comments.
-Opening a flag's popup, following a link to it, or commenting on it counts as
-seeing it; the popup's B<Mark unseen> undoes that, to come back to it later.
+its sentence; click it (or press Enter or Space on it) to open the flag
+right above its line, as a section's notes open: color, kind, sentence,
+detail, the reason for its last color change, and its comments. Click the
+icon again, its B<×>, or press Escape in it to close it. A flag is open in
+one place at a time: opening it elsewhere (its card's line, the summary's
+list) moves it there. A small eye on the icon means you have seen the flag,
+and a speech mark that it has comments. Opening a flag, following a link to
+it, or commenting on it counts as seeing it; the flag's B<Mark unseen>
+undoes that, to come back to it later.
 
-Tree nodes and file and section rows show a count of the flags inside them,
+Tree nodes, file rows and section notes show a count of the flags inside them,
 red when any of them is, with a small dot when you have not seen some of
 them. Seen flags stay shown and counted.
 
-The popup lists the flag's comments and has a box to add one. Comments are
+An open flag lists its comments and has a box to add one. Comments are
 feedback like any other: the agent responds to them, and they stay with the
-flag in later iterations. What you type in the popup stays until you send it
-or clear it, even when the popup redraws or you close it and open it again.
-When the agent retires a flag, its comments move to
-its file (its commit, for a flag on the whole commit), marked "was on flag".
+flag in later iterations. What you type in it stays until you send it or clear
+it, even when it redraws or you close it and open it again. When the agent
+retires a flag, its comments move to its file (its commit, for a flag on the
+whole commit), marked "was on flag".
 
-A card lists the flags none of its rows carry, under its summary, whatever
-tab is open: a file's flags on the whole file and on lines in none of its
-listed sections, and a commit's flags on the whole commit and on files it
-did not change. Each line shows the flag's icon, kind and sentence; click it
-for the same popup as the gutter icon, or click its lines to go to them.
+A card lists the flags nothing under it carries, above its tabs, whatever tab
+is open: a file's flags on the whole file and on lines in none of the sections
+the commit changed (those show on the section's notes, and the section's B<i>
+mark takes the color of the worst of them), and a commit's flags on the whole
+commit and on files it did not change. Each line shows the flag's icon, kind
+and sentence; click it to open the flag under the line, as the gutter icon
+does above its line, or click its lines to go to them. In the summary's list,
+a flag's sentence opens it the same way, and where it is takes you to it.
 
-A flag link in the summary, or a step of the flag walker, takes you to the
-flag and marks it there: its lines stand out in the flag's color, with the
-flag's sentence in a box right above them. A flag on the whole file or
-commit, or one whose lines cannot be shown (on a binary file or an image),
-marks its line on the card instead. The box or line pulses briefly as you
-arrive. The mark goes away when you go anywhere else.
+A link to a flag, or a step of the flag walker, takes you to the flag, opens
+it and marks it there: its lines stand out in the flag's color, the flag open
+right above them. A flag on the whole file or commit, or one whose lines
+cannot be shown (on a binary file or an image), opens and marks its line on
+the card instead; one on a whole file shown at a commit that did not change
+it marks that file's head. The flag, line or head pulses briefly as you
+arrive. The mark goes away when you go anywhere else; a flag a link opened
+stays open until you close it. One a walk step opened, however you reached
+the step (the bar's buttons or the browser's Back and Forward), closes as
+the walk moves on, unless you opened or closed it yourself.
 
 =head2 The flag walker
 
@@ -324,7 +331,7 @@ not change your walk. The summary's flag list shows who has seen each flag.
 A new iteration keeps a flag, with its comments and everyone's seen marks,
 while the code under it is unchanged, even if it moved. When that code
 changed, the flag comes back unseen, and the agent decides whether to keep it,
-recolor it or retire it; until then its popup says so. A flag on a file the
+recolor it or retire it; until then it says so when you open it. A flag on a file the
 change no longer touches (a change to it was reverted) comes back unseen the
 same way, even if its lines read the same; once kept, it carries on as before.
 A yellow flag the agent turns red comes back unseen for everyone.
@@ -365,14 +372,14 @@ reload. The guide is hidden when an iteration has none.
 
 Your browser's built-in speech can read the agent's writing aloud. Every block
 of it has two small buttons: the summary's and each commit's what, why and
-how, the iteration note, a file's or section's what changed, a flag in its
-popup and on its card line (its sentence, then its detail), and the guide
-bar's step. B<▶> reads the block, two bars pause it where it is, and B<▶>
-again carries on from the sentence it paused in. The black square stops it and
-goes back to the start. Playing another block pauses the one playing, which
-keeps its place, and so does closing or collapsing the block being read. Code
-marks in the text are not read out, and C<::> and C<< -> >> read as a short
-pause: C<Foo::Bar> reads as "Foo, Bar".
+how, the iteration note, a file's or section's what changed, a flag when open
+and on its card line (its sentence, then its detail), and the guide bar's
+step. B<▶> reads the block, two bars pause it where it is, and B<▶> again
+carries on from the sentence it paused in. The black square stops it and goes
+back to the start. Playing another block pauses the one playing, which keeps
+its place, and so does closing or collapsing the block being read. Code marks
+in the text are not read out, and C<::> and C<< -> >> read as a short pause:
+C<Foo::Bar> reads as "Foo, Bar".
 
 Nothing is read by itself except in the guide bar, and only when you turn
 on its B<speech> toggle: then the guide reads each step as it shows. The

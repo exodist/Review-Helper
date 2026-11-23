@@ -488,55 +488,11 @@ func (s *Server) getDiff(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	q := r.URL.Query()
-	var sectionID int64
-	if q.Has("section") {
-		v := q.Get("section")
-		id, ok := parseDigits(v)
-		if !ok {
-			return badRequest("Invalid section id")
-		}
-		sectionID = id
-	}
 	d, err := s.diffOf(f, c)
 	if err != nil {
 		return err
 	}
-	if !q.Has("section") {
-		return writeJSON(w, http.StatusOK, d)
-	}
-	sections, err := s.db.Sections(f.ID)
-	if err != nil {
-		return err
-	}
-	index := -1
-	spans := make([]*Span, len(sections))
-	for i, x := range sections {
-		spans[i] = x.Span()
-		if x.ID == sectionID {
-			index = i
-		}
-	}
-	if index < 0 {
-		return notFound("File %d has no section %d", f.ID, sectionID)
-	}
-	lines, err := s.newLines(f, c)
-	if err != nil {
-		return err
-	}
-	return writeJSON(w, http.StatusOK, &Diff{Binary: d.Binary, Hunks: SectionHunks(d.Hunks, lines, spans, index)})
-}
-
-// newLines are the file's lines after the commit; none when it is deleted.
-func (s *Server) newLines(f *FileChange, c *CommitEntry) ([]string, error) {
-	if f.Status == "D" {
-		return []string{}, nil
-	}
-	b, err := s.repo.File(c.Revision, f.Path)
-	if err != nil {
-		return nil, err
-	}
-	return SplitLines(string(b)), nil
+	return writeJSON(w, http.StatusOK, d)
 }
 
 // ResolutionFile is one file of a merge's conflict resolutions and other

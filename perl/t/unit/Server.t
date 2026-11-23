@@ -232,7 +232,7 @@ subtest review => sub {
     is(
         $data,
         {
-            standard_version => 1,
+            standard_version => 2,
             review           => {id   => $db->review->{id},    title => 'Test review',             source => 'https://example.com/pr/1', state    => 'open'},
             identity         => {user => scalar(getpwuid($<)), host  => Sys::Hostname::hostname(), repo   => $dir,                       reviewer => $ANN},
             iteration        => 2,
@@ -340,33 +340,11 @@ subtest diff => sub {
         'hunk shape',
     );
 
-    my @lines = map { @{$_->{lines}} } @{get_json("/api/diff/$foo2?section=$s_greet")->{hunks}};
-    is([map { [$_->{type}, $_->{new}] } @lines], [['+', 10], ['+', 11], ['+', 12]], 'section diff keeps only its lines');
-
-    @lines = map { @{$_->{lines}} } @{get_json("/api/diff/$foo2?section=$s_name")->{hunks}};
-    is([grep { $_->{type} eq '-' } @lines], [hash { field old => 8; etc() }], 'a removed line goes with the section after it');
-
-    is(get_json("/api/diff/$foo2?section=$s_new")->{hunks}, [], 'context alone leaves no hunk');
-
-    my $ranges = sub ($sid) { [map { [@{$_}{qw/old_start old_count new_start new_count/}] } @{get_json("/api/diff/$foo2?section=$sid")->{hunks}}] };
-    is($ranges->($s_greet), [[8, 0, 10, 3]], 'a section hunk spans only its own lines');
-    is($ranges->($s_name),  [[8, 1, 8,  1]], 'a changed line keeps both sides');
-
-    # A section with several ranges shows each.
-    my $top = get_json("/api/diff/$foo2?section=$s_top")->{hunks};
-    is(
-        [map { [map { $_->{type} . $_->{new} } @{$_->{lines}}] } @$top],
-        [[' 1', ' 2', ' 3'], [' 7'], ['+9'], [' 13', ' 14']],
-        'every line of a section with several ranges, one hunk per range',
-    );
-
     is(get_json("/api/diff/$logo")->{binary}, T(), 'binary diff');
 
     my ($line) = map { @{$_->{lines}} } @{get_json("/api/diff/$notes")->{hunks}};
     is($line->{text}, "caf\x{FFFD}", 'invalid UTF-8 is replaced, not fatal');
 
-    is(request(GET "$HOST/api/diff/$foo1?section=$s_greet")->code, 404, 'section of another file');
-    is(request(GET "$HOST/api/diff/$foo2?section=x")->code,        400, 'bad section id');
 };
 
 subtest feedback => sub {
@@ -749,34 +727,32 @@ PERL
     my $name = $by_name{'sub name ($self)'};
     is([$name->{ranges}, $name->{doc_ranges}], [[[4, 7]], [[20, 25]]], 'the unit (with the blank line after it) and its documentation are far apart');
 
-    my $hunks = $uget->("/api/diff/$fid?section=$name->{id}")->{hunks};
-    my $shape = [map { [$_->{part}, @{$_}{qw/old_start old_count new_start new_count/}, [map { $_->{type} . ($_->{new} // $_->{old}) } @{$_->{lines}}]] } @$hunks];
-    is(
-        $shape,
-        [
-            ['code', 4,  4, 4,  4, [' 4',  '-5',  '+5',  ' 6',  ' 7']],
-            ['docs', 24, 4, 20, 6, [' 20', ' 21', '-26', '+22', '+23', '+24', ' 25']],
-        ],
-        'the whole unit, then its whole documentation, changes marked, nothing between',
-    );
-    is([map { $_->{text} } grep { $_->{type} eq ' ' } map { @{$_->{lines}} } @$hunks], ['sub name ($self) {', '}', '', '=head2 name', '', ''], 'unchanged lines come from the file');
-
-    my $gone = $uget->("/api/diff/$fid?section=$by_name{'sub gone'}{id}")->{hunks};
-    is([map { $_->{part} } @$gone],                        ['code'],                       'a deleted unit is one code part');
-    is([map { $_->{type} } map { @{$_->{lines}} } @$gone], array { all_items '-'; etc() }, 'shown as removed');
-    ok((grep { $_->{text} eq 'sub gone {' } map { @{$_->{lines}} } @$gone), 'with its old lines');
-
-    my $html = $name->{doc_html};
+    my $docs = $uget->("/api/file/$fid")->{docs};
+    is([map { $_->{lines} } @$docs], [[[16, 19]], [[20, 25]], [[26, 29]]], 'one docs entry per section with POD, in file order: a POD heading section too');
+    is([map { $_->{section} } @$docs], [undef, $name->{id}, undef], 'naming the sections the commit changed');
+    like($docs->[0]{html}, qr{<h1>NAME</h1>}, "a heading section's POD is in its code lines");
+    ok(!(grep { $_->{lines}[0][0] == 30 } @$docs), 'a section holding only a =cut has no entry');
+    my $html = $docs->[1]{html};
     like($html, qr{<h2>name</h2>},                'the POD renders as HTML');
     like($html, qr{<code>anon</code>},            'with its formatting codes');
     like($html, qr{<a>http://evil\.example/</a>}, 'a link shows as its text');
-    unlike($html, qr{href|<script|\bid=}, 'no links out, no raw HTML, no ids to clash with the page');
-    is($by_name{'sub gone'}{doc_html}, undef, 'no documentation, no HTML');
+    unlike(join('' => map { $_->{html} } @$docs), qr{href|<script|\bid=}, 'no links out, no raw HTML, no ids to clash with the page');
 
-    my $server = Review::Helper::Server->new(db_path => $ufile);
-    my @docs   = ({doc_ranges => [[18, 18]]}, {doc_ranges => [[16, 18]]}, {doc_ranges => [[16, 18], [18, 18]]});
-    $server->_add_doc_html($server->_file_and_commit($fid), \@docs);
-    is([map { defined($_->{doc_html}) ? 1 : 0 } @docs], [0, 1, 0], 'only documentation whose every range starts as POD is rendered');
+    is(
+        Review::Helper::Server::_pod_runs(['=head1 A', '', 'a', '=cut', 'more', '', '=pod', 'b']),
+        [[1, 4], [7, 8]],
+        'the POD of a file not split: each run to its =cut or the end',
+    );
+    is(Review::Helper::Server::_pod_runs(['1;', '__END__', '=head1 NAME', '', 'Foo', '', '=cut']), [[3, 7]], 'a command right after __END__ or code opens POD too');
+    is(Review::Helper::Server::_pod_runs(['=cut', 'sub foo { 1 }', '=head1 A', '=cut']), [[3, 4]], 'a stray =cut opens no POD');
+    my $bdir  = make_repo();
+    my $bbase = commit_file($bdir, 'Start', 'README' => "x\n");
+    commit_file($bdir, 'Add Bar', 'lib/Bar.pm' => "package Bar;\n1;\n\n=head1 NAME\n\nBar\n\n=cut\n");
+    my $bfile  = Review::Helper::Builder->new(repo => Review::Helper::VCS->detect($bdir))->build(base => $bbase, title => 'Bar');
+    my $btest  = Plack::Test->create(Review::Helper::Server->new(db_path => $bfile)->to_app);
+    my $bget   = sub ($path) { json_decode($btest->request(GET "$HOST$path")->content) };
+    my ($bfid) = map { $_->{files}[0]{id} } @{$bget->('/api/review')->{commits}};
+    is($bget->("/api/file/$bfid")->{docs}, [{section => undef, lines => [[4, 8]], html => match qr{<h1>NAME</h1>}}], 'a file not split is one docs entry, naming no section');
 
     my $item = Review::Helper::Server->can('_pod_html')->(undef, "=item \$x = foo()\n\nDoes foo.");
     like($item, qr{<dt>\$x = foo\(\)</dt>}, 'an item excerpt renders inside a list');

@@ -21,6 +21,88 @@ see `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-11-22 — The agent's notes open inline; tabs replace the list view
+
+**Ruling (owner, after using the page): the main pane shows each commit or
+topic with its files nested under it; the per-section list view is gone,
+and the agent's notes on a file and its sections open inline, between the
+lines of the code, when the reader asks for them.** The owner: "I think we
+still need the left bar, with navigation for commit (or topic), files under
+it, and sections (methods, etc) under that ... But I think the main pane
+can use some work. I think each commit/topic, then nested under it each
+file." On the notes: "Guide items at the file level are accessed by
+clicking a new widget next to the method/sub/block the line where the sub
+starts, or line 1 for things that apply to the entire file. These ...
+expand as a new div/block above the line the sub/block is defined on ...
+They are collapsed by default. ... I am just getting rid of the 'list' view
+and moving the extra agent details from there to expandable/collapsable
+sections between lines in the diff, file, and/or docs that can be opened
+when a human wants them, closed by default. Similar to how flags are
+flagged next to lines of code." Why: "The new view (list view) is
+distracting and combersome, so we will ditch it."
+
+- A commit's tabs are `details` (its message) and `notes` (the agent's
+  what, why and how), plus `resolution` on a merge that resolved
+  conflicts; a topic's notes are its one tab. Its files, or a merge's
+  commits, show under whichever tab. A commit has no whole-commit diff.
+- A file's tabs are `diff` (the default) and `source` (the whole file,
+  highlighted), and `docs` once a backend renders a file's documentation.
+  An added file has no `diff`; a deleted file has `diff` alone; a binary
+  file or an image `source` alone (its picture, or that it is binary).
+- Each section the commit changed has a mark on the line it starts on (its
+  code's first line, so `sub foo {`, not the POD above it; a deleted
+  section's on its old first line, in the diff only). The mark opens the
+  agent's notes in a block above that line, closed by default. The file's
+  own notes show always on its card instead, under its head and above its
+  flags: "The 'i notes' widget at the top of the file is not ideal now that
+  I see it, that content can be always shown, and not in the file/diff,
+  under the header, but above the flags in the file tile." Section feedback and requests live there.
+  The section's documentation does not: "Docs do not need to be included in
+  the new notes expansion like it did in the previous list tab, thats extra
+  and unnecessary noise in the new layout."
+- In the diff, a section's first line the hunks leave out is put in before
+  its changes, set apart: "can we inject the lines where the sub/block/
+  method definition starts, so we always have a `sub foo {` ... `lines of
+  diff`?"
+- The tree keeps commit, file and section; a section node goes to the
+  section's first line on its file's tab and leaves the note closed.
+- The play guide and the commentary stay as they were.
+- A flag opens the same way, inline, not in a popup: "The flags should
+  also move to an expanding section like the 'i' widget does, instead of
+  the popover/modal it uses now. That is a better interface, and good for
+  consistency in line widget behavior." Its gutter icon opens its panel
+  in a row above its first shown line, under any notes open there; a
+  card's or the summary's flag line opens it under the line. Panels start
+  closed; which are open the page holds, not the URL. A flag is open in one
+  place at a time, the last opened, so what is typed in it has one home; a
+  link opens it where it lands, and it stays open as one opened by hand
+  does.
+- The flag walk keeps its bar, counts and order, and each step opens its
+  flag's panel where it lands: "Yes, open during walking." Moving off the
+  flag closes the panel the step opened, not one the reader had open or
+  opened or closed by hand. A step reached by the browser's Back or Forward
+  opens its panel too. The panel replaces the walk's callout, which
+  only repeated the flag's sentence.
+- `docs` shows only when the backend renders the file's documentation
+  (Go renders none, so has no `docs` tab): all of it, "the docs tab should
+  show all docs, and highlight sections that were added or modified,
+  deleted sections do not need to show up". It is one rendered block per
+  section in file order, a block per file with no sections; flags, change
+  tints and note marks mark whole blocks ("blocks are fine"). The API
+  sends it as `docs` on `GET /api/file`, which replaced each section's
+  `doc_html`.
+- The section diff (`GET /api/diff/ID?section=`) is removed from the
+  standard and both backends, as nothing uses it any more; that raised the
+  standard to version 2.
+
+This replaces "A file's list, diff and file are tabs" and "A commit's list
+and diff are tabs", and takes sections out of "The page renders one
+recursive node". Built on a branch, merged only if the owner likes the
+result.
+
+Revisit if: readers miss reading a file's sections one after another
+without the code around them.
+
 ## 2026-11-18 — A repository's own git settings reach its diffs
 
 **Ruling (owner): git calls ignore global and system config, but a
@@ -188,7 +270,7 @@ one mean nothing to them. Revisit at the first release.
 ## 2026-11-11 — The page renders one recursive node
 
 **Ruling (owner): every level of the page (topic or commit, merge, file,
-section, whole-file view) renders through one node: closed, an outlined
+whole-file view) renders through one node: closed, an outlined
 row; open, a card with a title head and a left line; one path to open,
 close, hold the clicked head and stick heads; each level plugs in only its
 color and content.** A merge lists its commits as rows that expand in place,
@@ -245,7 +327,7 @@ Also ruled for flags (owner and review rounds):
 - **Seen** is set when the walker moves past a flag (the last one when the
   walk is left), moving back included; on clicking a flag or a link to it
   (the walker's own jumps do not count); and on commenting, by the server
-  as part of adding the feedback. The popup's toggle clears it. A mark the
+  as part of adding the feedback. The flag panel's toggle clears it. A mark the
   reader sets by hand while the walk shows a flag holds for the rest of
   the walk.
 - **Comments:** a flag is a feedback target, by its note id. Flag feedback
@@ -260,7 +342,7 @@ Also ruled for flags (owner and review rounds):
   agent answering a comment can recolor or retire one whose code did not
   change.
 - **Icons:** no number on or beside a flag icon (it would read as a count);
-  what the color means is in the hover title and the popup. No dark tokens
+  what the color means is in the hover title and the flag's panel. No dark tokens
   yet: the page has no dark theme.
 
 Implementer's calls, pending the owner:
@@ -356,15 +438,17 @@ of its own).
 Evidence: guides that dwell on one topic or jump around had no quick way
 past it. Revisit if guides gain explicit chapters.
 
-## 2026-11-11 — The flag popup keeps what is typed
+## 2026-11-11 — A flag's panel keeps what is typed
 
-**Ruling (owner, dogfood6 item 11, a bug): no popup action or redraw (the
-seen toggle, Escape and reopening) discards an unsent comment; drafts stay
-until sent or cleared by hand.** This rules out clearing the box on a
-redraw. Drafts (and comment edits left open) live in the page, so a reload
-still loses them.
+**Ruling (owner, dogfood6 item 11, a bug, made of the popup the panel
+replaced): no panel action or redraw (the seen toggle, closing and
+reopening) discards an unsent comment; drafts stay until sent or cleared by
+hand.** This rules out clearing the box on a redraw. A flag is open in one
+place at a time, so a draft has one box. Drafts (and comment edits left
+open) live in the page, so a reload still loses them.
 
-Evidence: a popup redraw erased a typed comment.
+Evidence: a redraw of the flag's popup, as it then was, erased a typed
+comment.
 
 ## 2026-11-11 — `feedback --publish` builds each comment
 
@@ -583,19 +667,21 @@ Revisit if: format version 1 is released (from then on an older file needs
 a defined path: an upgrade or a clear refusal by format version), or stale
 files cause confusing errors in practice.
 
-## 2026-11-11 — Every flag a badge counts shows on its card; no empty list tab
+## 2026-11-11 — Every flag a badge counts shows on its card
 
 **Ruling (owner, dogfooding a squashed review): every flag a card's badge
 counts must be visible on that card without the flag walker.** A file card
-lists its whole-file flags and its line flags in none of the sections it
-lists (with their lines); a commit or topic card its whole-commit flags (and
-flags on files it did not change), in the card's info block whatever tab is
-open, one line each, opening the gutter popup. Before, a whole-file flag
-showed only as the head's badge and the walker's temporary callout; 165 of
-326 file flags in the dogfood review were whole-file. Same report: **a file
-(or commit) with nothing to list has no `list` tab and opens on its first
-other tab** ("If list is empty it should probably automatically go to
-diff").
+lists its whole-file flags and its line flags in none of the sections its
+commit changed (with their lines); a commit or topic card its whole-commit
+flags (and flags on files it did not change), in the card's info block
+whatever tab is open, one line each, opening the flag's panel under it. A
+section's line flags show at their lines (all of them on the `source` tab),
+on its inline note's badge, and on its note mark, which takes the worst
+one's color (owner, 2026-11-22, chosen over listing them on the card again:
+a flag on a line the tab does not show, outside a diff's hunks, still shows
+where its section is while the note is closed). Before, a whole-file flag
+showed only as the head's badge and the walker's temporary mark; 165 of 326
+file flags in the dogfood review were whole-file.
 
 Revisit if: a card's flag lines crowd out its summary in large reviews.
 
@@ -756,7 +842,7 @@ files enough to matter.
 - **R0a.** File cards have no "Split: agent" fact: every split is the
   agent's. Only "No sections yet" shows, for a file not split yet.
 - **D1 (a, refined).** A split is either empty (`[]`: the file is one unit;
-  the page shows the file and its diff, no section rows) or covers every
+  the page shows the file and its diff, no section notes) or covers every
   line of the file with sections the agent named; deleted sections cover
   old-side lines. `fill` rejects a split that covers only part of the file.
   No section is made automatically (no `[body]` runs): the agent has the
@@ -957,25 +1043,6 @@ a click in a section header never moves it. A trial: revisit if the form
 under the head proves awkward in use (for example, pushing a long card's
 content down while it is open).
 
-## 2026-11-10 — A file's list, diff and file are tabs
-
-**Ruling (owner): an expanded file's head carries three tabs, `list | diff
-| file`, acting like a commit's tabs and kept consistent with them.** The
-owner: "the file sections should have 3 tabs, 'list', 'diff', 'file', with
-list being the default, it should act like the commit view with tabs, make
-it consistent." `list` shows the file's sections; `diff` or `file` shows
-that panel in their place, the sections' state kept. The default is the
-first tab the file has (`list` unless it has nothing to list). The file head
-has no `diff` or `file` widget buttons, on the card or in the tree; a
-section keeps its own. Confirmed by the owner (2026-11-10): the facts and
-summary stay above every tab, as a commit's summary does; a deleted file has
-no `file` tab and a binary file no tabs (one choice); an image's `diff` is
-its before and after pictures and its `file` the picture after; an SVG's
-picture is on its `file` tab, above its source.
-
-Revisit if: readers need a file's diff and its expanded sections on screen
-together.
-
 ## 2026-11-10 — Changed files are blue, whatever their size did
 
 **Ruling (owner): an existing file whose content changed is blue, whether it
@@ -986,35 +1053,6 @@ uncolored. The `~` changed line counts are purple, so they stay apart from
 the changed-file blue they sit beside.
 
 Revisit if: readers miss seeing at a glance which files grew.
-
-## 2026-11-10 — A commit's list and diff are tabs
-
-**Ruling (owner): each commit's head carries tabs like the Unified | Side by
-side switch: `list | diff`, defaulting to `list`, plus `resolution` on a
-merge that resolved conflicts; a merge has no `diff` tab. `list` shows the
-files (or a merge's commits) as rows; `diff` (or `resolution`) shows only
-the commit's whole diff (or the merge's resolution) in their place, right
-under the commit's summary. Switching is a mode, not open and close; the
-list's expansion state is kept in the URL while on another tab. There are
-no commit-level `diff` or `resolution` widget buttons.** A target inside the
-commit (tree, guide step, flag link, walker) switches it to `list`, a `diff`
-guide step switches it to `diff`, and leaving the step restores the
-reader's tab.
-
-The owner wanted the two views to read as alternatives: a toggle button
-read as open and close, and a panel opened below every file row was out of
-sight in a squashed review of a hundred files.
-
-Tabs show only when there is more than one choice, so a merge without a
-resolution shows no tab group at all, not a lone `list`. A tree commit node
-has no diff button: the tabs on the commit's card are the one place to
-switch. A panel a commit has no tab for (a hand-made URL, or an agent's
-`diff` step on a merge) shows the list, or the resolution for a merge `diff`
-step when the merge has one. The tabs and the header Unified | Side by side
-switch are radio groups (one checked, arrow keys move it).
-
-Revisit if: readers need a commit's diff and its expanded files on screen
-together.
 
 ## 2026-11-10 — Leaving a guide step undoes what the step changed
 

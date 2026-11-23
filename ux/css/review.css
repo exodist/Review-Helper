@@ -27,7 +27,6 @@
     --del-bg: #FFE0E0;
     --hunk-bg: #F0F0FF;
     --hunk: #006A6A;
-    --mark-bg: #FFFFC0;
     --muted: #707070;
     --yellow: #C89600;
     /* Flag colors: a reviewer may object; probably a problem. */
@@ -53,7 +52,7 @@
     --lv-section-line: #CDAE72;
     --lv-note-tint: #F7F7FC;
     --lv-note-line: #B8B8CC;
-    /* Every level's title, merge to section, rows and heads alike. */
+    /* Every level's title, merge to file, rows and heads alike. */
     --title-size: 1.1em;
 }
 
@@ -535,7 +534,8 @@ body.tree-hidden #main {
     --lv-line: var(--lv-file-line);
 }
 
-[data-kind="section"] {
+/* A section's inline note. */
+.inline-note {
     --lv-tint: var(--lv-section-tint);
     --lv-line: var(--lv-section-line);
 }
@@ -574,12 +574,10 @@ body.tree-hidden #main {
 /* ---- stuck headers ---- */
 
 /* Each open level's header sticks under the page header and the levels
-   above it while its level is on screen: merges, the commit, the file, then
-   the section. --cards counts the card heads above; it inherits, so a
-   header's top is the stack over it. Commit and file heads are one line of
-   fixed height so the stack is exact; the section head, the last level,
-   keeps its own height. A merge in a merge in a merge, down to a section,
-   is six levels. */
+   above it while its level is on screen: merges, the commit, then the
+   file. --cards counts the card heads above; it inherits, so a header's top
+   is the stack over it. Heads are one line of fixed height so the stack is
+   exact. A merge in a merge in a merge, down to a file, is five levels. */
 #commits .card > :not(.head) { --cards: 1; }
 #commits .card .card > :not(.head) { --cards: 2; }
 #commits .card .card .card > :not(.head) { --cards: 3; }
@@ -615,9 +613,7 @@ body.tree-hidden #main {
     overflow: hidden;
 }
 
-/* A section's head is the last level, so its height stacks nothing and its
-   row stays where the collapsed row was. */
-#commits .card:not([data-kind="section"]) > .head {
+#commits .card > .head {
     height: var(--head-h);
     align-items: center;
     padding-top: 0;
@@ -714,10 +710,10 @@ pre.message {
     margin: 4px 0;
 }
 
-/* A merge's commits, a commit's files and a file's sections: one row each,
-   expanding in place into a card. An expanded item's head, or a collapsed
-   row, toggles on a click anywhere but its widgets. */
-.commit-list, .files, .sections {
+/* A merge's commits and a commit's files: one row each, expanding in place
+   into a card. An expanded item's head, or a collapsed row, toggles on a
+   click anywhere but its widgets. */
+.commit-list, .files {
     margin: 4px 0;
 }
 
@@ -771,13 +767,8 @@ pre.message {
     margin: 3px 0;
 }
 
-:is(.commit-list, .files, .sections) > .level.card {
+:is(.commit-list, .files) > .level.card {
     margin: 3px 0 10px;
-}
-
-/* Its row stays where the collapsed row was. */
-[data-kind="section"].card > .head {
-    padding-top: 1px;
 }
 
 
@@ -819,21 +810,22 @@ section.commit {
     border-top: 3px double #b0b0b0;
 }
 
-.section-body.with-docs {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 12px;
+/* A commit's details or notes tab. */
+.tab-body {
+    margin: 4px 0;
 }
 
-/* ---- diff and file panels ---- */
+/* ---- diff and source panels ---- */
 
-/* Diffs and docs grow with the page and scroll only sideways, so the wheel
-   always scrolls the page. Only a whole-file view is a window with its own
-   scroll, opened at the lines it marks. */
+/* Diffs and sources grow with the page and scroll only sideways, so the
+   wheel always scrolls the page. Only a whole file at a commit that did not
+   change it is a window with its own scroll. */
 .panel {
     position: relative;
     margin: 8px 0 4px;
     overflow-x: auto;
+    /* A note in a wide table fits the panel's width, not the table's. */
+    container-type: inline-size;
     border: 1px solid #d4d4d4;
     border-radius: 4px;
 }
@@ -843,22 +835,17 @@ section.commit {
     overflow: auto;
 }
 
-.docs {
-    overflow-x: auto;
-    min-width: 0;
-}
-
-.docs .pod h1, .docs .pod h2, .docs .pod h3, .docs .pod h4 {
+.pod h1, .pod h2, .pod h3, .pod h4 {
     font-size: 1em;
     margin: 0.5em 0 0.25em;
 }
 
-.docs .pod dt {
+.pod dt {
     font-family: monospace;
     font-weight: bold;
 }
 
-.docs .pod pre {
+.pod pre {
     background: #F8F8F8;
     padding: 4px 6px;
 }
@@ -914,21 +901,126 @@ tr.hunk td {
     padding: 2px 6px;
 }
 
-/* A unit's diff: its code and its documentation, wherever each lives. */
-tr.part td {
+/* A section's first line, put in before its changes (logic.js
+   withDefinitions): context, set apart from the hunk under it. */
+table.diff tr.def td {
+    color: var(--muted);
+}
+
+/* ---- inline notes ---- */
+
+/* The mark in a line's gutter that opens the agent's notes on the section
+   starting there, or on the file. */
+.note-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-right: 3px;
+    padding: 0 4px;
+    font: bold 0.75em system-ui, sans-serif;
+    line-height: 1.4;
+    color: var(--lv-section-line);
+    background: var(--lv-section-tint);
+    border: 1px solid var(--lv-section-line);
+    border-radius: 8px;
+    cursor: pointer;
+    vertical-align: middle;
+}
+
+.note-mark > [aria-hidden] {
+    font-style: italic;
+    font-family: Georgia, serif;
+}
+
+.note-mark[aria-expanded="true"] {
+    color: white;
+    background: var(--lv-section-line);
+}
+
+/* A section holding flags: its mark ringed in the worst one's color, and
+   filled with it while its note is open. */
+.note-mark[data-flagged] {
+    border-color: var(--flag);
+    box-shadow: 0 0 0 1px var(--flag);
+}
+
+.note-mark[data-flagged][aria-expanded="true"] {
+    color: var(--flag-text);
+    background: var(--flag);
+}
+
+/* ---- the docs tab ---- */
+
+/* A file's rendered documentation, a block per section: a gutter for its
+   note mark and flags, the documentation beside it; a section the commit
+   touched is tinted as added lines are, a flagged one edged in its color. */
+.docs-view {
     font-family: system-ui, sans-serif;
+}
+
+.doc-block {
+    display: grid;
+    grid-template-columns: 4.5em minmax(0, 1fr);
+    border-left: 3px solid transparent;
+}
+
+.doc-block.changed {
+    background: var(--add-bg);
+}
+
+.doc-block[data-flagged] {
+    border-left-color: var(--flag);
+}
+
+.doc-gutter {
+    padding: 4px;
+    text-align: right;
+}
+
+.doc-block > .pod {
+    padding: 0 8px;
+    overflow-x: auto;
+}
+
+.docs-view > .note-row, .docs-view > .flag-row {
+    padding: 4px 6px;
+}
+
+tr.note-row > td {
+    padding: 4px 6px;
+    white-space: normal;
+}
+
+.inline-note {
+    box-sizing: border-box;
+    font-family: system-ui, sans-serif;
+    font-size: 1rem;
+    margin: 2px 0;
+    padding: 2px 10px 6px;
+    border-left: 3px solid var(--lv-line);
+    border-radius: 4px;
+    background: var(--lv-tint);
+    max-width: min(60em, calc(100cqw - 12px));
+    position: sticky;
+    left: 6px;
+}
+
+.inline-note > .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+}
+
+.inline-note > .head .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+}
+
+.inline-note .title {
     font-weight: bold;
-    padding: 6px 6px 2px;
-    border-top: 2px solid #b0b0b0;
-}
-
-table.code-view tr.mark td {
-    background: var(--mark-bg);
-}
-
-table.code-view tr.gap td {
-    height: 6px;
-    border-top: 1px dashed #c0c0c0;
 }
 
 .images {
@@ -943,7 +1035,7 @@ table.code-view tr.gap td {
     height: auto;
 }
 
-/* An SVG's picture above its source on its file tab: kept small. */
+/* An SVG's picture above its source on its source tab: kept small. */
 .images.preview img {
     max-height: 300px;
 }
@@ -1068,33 +1160,45 @@ td.ln[data-flagged] { box-shadow: inset 3px 0 0 var(--flag); }
     fill: currentColor;
 }
 
-.flag-popup {
-    position: absolute;
+/* A flag opened in place: above its line, as a note opens, or under its
+   line on a card's or the summary's list. Like a note, it keeps to the
+   screen's width in a wide line table, and stays in view as the table
+   scrolls sideways. */
+.flag-panel {
     overflow-wrap: anywhere;
-    z-index: 20;
-    max-width: min(460px, 90vw);
     box-sizing: border-box;
+    font-family: system-ui, sans-serif;
+    font-size: 1rem;
+    max-width: min(60em, calc(100cqw - 12px));
+    position: sticky;
+    left: 6px;
+    white-space: normal;
     background: white;
-    border: 1px solid black;
+    border: 1px solid #d0d0d0;
     border-left: 6px solid var(--flag);
-    border-radius: 10px;
+    border-radius: 6px;
     padding: 4px 10px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    margin: 4px 0;
+}
+
+tr.flag-row > td {
+    padding: 4px 6px;
+    white-space: normal;
 }
 
 /* The head: the title wraps in the room left by its buttons, which stay on
    one row at the right. */
-.flag-popup > .fb-head {
+.flag-panel > .fb-head {
     flex-wrap: nowrap;
     align-items: flex-start;
 }
 
-.flag-popup .flag-title {
+.flag-panel .flag-title {
     flex: 1 1 auto;
     min-width: 0;
 }
 
-.flag-popup .flag-tools {
+.flag-panel .flag-tools {
     flex: none;
     display: inline-flex;
     align-items: center;
@@ -1103,23 +1207,23 @@ td.ln[data-flagged] { box-shadow: inset 3px 0 0 var(--flag); }
     white-space: nowrap;
 }
 
-.flag-popup .flag-tools .speak {
+.flag-panel .flag-tools .speak {
     margin-left: 0;
 }
 
-.flag-popup p {
+.flag-panel p {
     margin: 4px 0;
 }
 
-.flag-popup .flag-sentence {
+.flag-panel .flag-sentence {
     font-weight: bold;
 }
 
-.flag-popup .flag-pending {
+.flag-panel .flag-pending {
     color: var(--muted);
 }
 
-.flag-popup .flag-state {
+.flag-panel .flag-state {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -1127,12 +1231,12 @@ td.ln[data-flagged] { box-shadow: inset 3px 0 0 var(--flag); }
     margin: 6px 0;
 }
 
-.flag-popup .flag-comments {
+.flag-panel .flag-comments {
     border-top: 1px solid #d0d0d0;
     padding-top: 4px;
 }
 
-.flag-popup .flag-comment textarea {
+.flag-panel .flag-comment textarea {
     width: 100%;
     box-sizing: border-box;
 }
@@ -1233,7 +1337,7 @@ details.flag-group > ul.flag-list {
 
 /* The flag a flag link or the walker jumped to: its lines, its line on its
    card, or its card's head, in its color with a thick bar, clearly stronger
-   than a guide highlight, and a callout with its sentence. */
+   than a guide highlight, its panel open. */
 [data-flag-focus="flag-yellow"] { --focus: var(--flag-yellow); }
 [data-flag-focus="flag-red"]    { --focus: var(--flag-red); }
 [data-flag-focus] { --focus-tint: color-mix(in srgb, var(--focus) 30%, transparent); }
@@ -1267,30 +1371,13 @@ ul.card-flags li[data-flag-focus] {
     box-shadow: inset 10px 0 0 var(--focus), 0 0 0 0 var(--focus);
 }
 
-.flag-callout {
-    --focus: var(--flag);
-    margin: 4px 0;
-    padding: 4px 8px;
-    border: 2px solid var(--focus);
-    border-left-width: 10px;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--focus) 14%, white);
-    font-family: system-ui, sans-serif;
-    font-size: 1rem;
-    white-space: normal;
-    overflow-wrap: anywhere;
-}
-
-table tr.flag-callout-row > td {
-    padding: 2px 4px;
-}
-
 @media (prefers-reduced-motion: no-preference) {
-    .flag-callout.flag-arrive {
+    .flag-panel.flag-arrive {
+        --focus: var(--flag);
         animation: flag-arrive 0.5s ease-in-out 4 alternate;
     }
 
-    ul.card-flags li.flag-arrive {
+    ul.card-flags li.flag-arrive, #main .card > .head.flag-arrive {
         animation: flag-arrive-line 0.5s ease-in-out 4 alternate;
     }
 }
@@ -1754,10 +1841,6 @@ ul.journal-list summary {
     .card > .head {
         margin-left: -6px;
         padding-left: 6px;
-    }
-
-    .section-body.with-docs {
-        grid-template-columns: minmax(0, 1fr);
     }
 
     .switch button,

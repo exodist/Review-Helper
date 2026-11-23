@@ -107,3 +107,41 @@ test('reviewed content is served sandboxed, its type not sniffed', { timeout: TI
     }
     finally { await server.stop() }
 });
+
+test("a file's rendered documentation, when the backend gives it, is all of it, in file order", { timeout: TIMEOUT }, async () => {
+    const dir = makeRepo();
+    const base = git(dir, 'rev-parse', 'HEAD');
+    commit(dir, 'Add a module', { 'lib/Bar.pm': 'package Bar;\n\n=head1 NAME\n\nBar\n\n=cut\n\nsub bar { 1 }\n\n1;\n\n=head1 MORE\n\nMore.\n\n=cut\n' });
+    const file = rhOk(dir, ['build', '--base', base]).trim();
+    const docsOf = async () => {
+        const server = await serve(dir, ['serve', file]);
+        try {
+            const review = await (await fetch(new URL('api/review', server.url))).json();
+            return await (await fetch(new URL(`api/file/${review.commits.at(-1).files[0].id}`, server.url))).json();
+        }
+        finally { await server.stop() }
+    };
+    const check = (data, what) => {
+        if (data.docs === undefined) return;
+        assert.ok(Array.isArray(data.docs));
+        const ids = new Set(data.sections.map(s => s.id));
+        for (const d of data.docs) {
+            assert.ok(d.section === null || ids.has(d.section), 'a section named is one the file shows');
+            assert.ok(d.lines.length && d.lines.every(([a, b]) => Number.isInteger(a) && Number.isInteger(b) && a <= b));
+            assert.equal(typeof d.html, 'string');
+        }
+        const starts = data.docs.map(d => d.lines[0][0]);
+        assert.deepEqual(starts, [...starts].sort((a, b) => a - b));
+        const shown = data.docs.flatMap(d => d.lines.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, k) => a + k)));
+        assert.ok(shown.includes(3) && shown.includes(13), `every POD heading is shown (${what})`);
+    };
+    check(await docsOf(), 'not split');
+
+    // Split it, each heading a section of its own: its POD is in its code
+    // lines, and still shows.
+    const sections = [['header', 'package Bar;', 1, 2], ['=head1 NAME', '=head1 NAME', 3, 8], ['sub bar', 'sub bar { 1 }', 9, 12], ['=head1 MORE', '=head1 MORE', 13, 17]]
+        .map(([name, first, a, b]) => ({ name, package: 'Bar', lines: [[a, b]], first_line: first }));
+    const split = fill(dir, file, filled(json(dir, ['sheet', file]), item => (item.type === 'split' ? { sections } : null)));
+    assert.equal(split.status, 0, split.stderr);
+    check(await docsOf(), 'split');
+});

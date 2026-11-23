@@ -7,7 +7,7 @@ use Carp qw/croak/;
 use List::Util qw/min/;
 
 use Exporter 'import';
-our @EXPORT_OK = qw/parse_diff count_lines attribute line_owners map_lines move_ranges section_hunks/;
+our @EXPORT_OK = qw/parse_diff count_lines attribute line_owners map_lines move_ranges/;
 
 sub parse_diff($text) {
     croak "parse_diff() needs diff text" unless defined $text;
@@ -115,86 +115,6 @@ sub line_owners($hunks, $sections) {
     }
 
     return \@owners;
-}
-
-sub section_hunks($hunks, $new_lines, $sections, $index) {
-    my $section = $sections->[$index];
-    my $owners  = line_owners($hunks, $sections);
-
-    my %part;
-    unless ($section->{deleted}) {
-        $part{$_} = 'code' for _range_lines($section->{ranges});
-        $part{$_} = 'docs' for _range_lines($section->{doc_ranges});
-    }
-
-    # The whole file in order, one entry per line: [line, part, old, new]
-    # where old and new are the positions on each side before the line, and
-    # part is undef for a line the unit does not take and '-' for a removed
-    # line it owns. Unchanged lines outside the hunks come from $new_lines.
-    my @seq;
-    my ($old, $new) = (1, 1);
-    my $fill = sub ($to) {
-        while ($new < $to) {
-            my $part = $part{$new};
-            push @seq => [$part ? {type => ' ', text => $new_lines->[$new - 1], old => $old, new => $new} : undef, $part, $old, $new];
-            $old++;
-            $new++;
-        }
-    };
-
-    for my $h (0 .. $#$hunks) {
-        my $hunk = $hunks->[$h];
-        $fill->($hunk->{new_count} ? $hunk->{new_start} : $hunk->{new_start} + 1);
-        ($old, $new) = map { $hunk->{"${_}_count"} ? $hunk->{"${_}_start"} : $hunk->{"${_}_start"} + 1 } qw/old new/;
-
-        my $lines = $hunk->{lines};
-        for my $i (0 .. $#$lines) {
-            my $line = $lines->[$i];
-            my $part = $line->{type} eq '-' ? (($owners->[$h]->[$i] // -1) == $index ? '-' : undef) : $part{$line->{new}};
-            push @seq => [$line, $part, $old, $new];
-            $old++ unless $line->{type} eq '+';
-            $new++ unless $line->{type} eq '-';
-        }
-    }
-    $fill->(@{$new_lines // []} + 1);
-
-    _removed_parts(\@seq);
-
-    # Runs of one part, each with the lines the unit does not take between
-    # it and the run before.
-    my (@runs, @gaps, @gap, $prev);
-    for my $entry (@seq) {
-        my $part = $entry->[1];
-        unless (defined $part) {
-            push @gap => $entry if @runs;
-            $prev = undef;
-            next;
-        }
-        unless ($prev && $prev eq $part) {
-            push @runs => [];
-            push @gaps => [@gap];
-            @gap = ();
-        }
-        push @{$runs[-1]} => $entry;
-        $prev = $part;
-    }
-    return [] unless grep { $_->[0]->{type} ne ' ' } map { @$_ } @runs;
-
-    # Runs next to each other, apart only by blank lines, read as one diff:
-    # they join, the blank lines as they are.
-    my @hunks = ([$runs[0]->[0]->[1], @{$runs[0]}]);
-    for my $r (1 .. $#runs) {
-        my ($run, $gap) = ($runs[$r], $gaps[$r]);
-        my @blank = map { $_->[0] // {type => ' ', text => $new_lines->[$_->[3] - 1], old => $_->[2], new => $_->[3]} } @$gap;
-        unless (grep { ($_->{text} // '') =~ m/\S/ } @blank) {
-            my $merged = $hunks[-1];
-            $merged->[0] = 'code' if $run->[0]->[1] eq 'code';
-            push @$merged => (map { [$blank[$_], undef, @{$gap->[$_]}[2, 3]] } 0 .. $#blank), @$run;
-            next;
-        }
-        push @hunks => [$run->[0]->[1], @$run];
-    }
-    return [map { _run_hunk(@$_) } @hunks];
 }
 
 sub map_lines($hunks, $start, $end = undef) {
@@ -324,45 +244,6 @@ sub _nearest_new($lines) {
     return \@near;
 }
 
-# A removed line the unit owns joins the part of the unit's line after it,
-# else the one before it, else the code.
-sub _removed_parts($seq) {
-    for my $i (0 .. $#$seq) {
-        next unless ($seq->[$i]->[1] // '') eq '-';
-        my $part;
-        for my $j ($i + 1 .. $#$seq) {
-            my $p = $seq->[$j]->[1];
-            last unless defined $p;
-            next if $p eq '-';
-            $part = $p;
-            last;
-        }
-        for my $j (reverse 0 .. $i - 1) {
-            last if defined($part);
-            my $p = $seq->[$j]->[1];
-            last       unless defined $p;
-            $part = $p unless $p eq '-';
-        }
-        $seq->[$i]->[1] = $part // 'code';
-    }
-    return;
-}
-
-# One hunk of a part over consecutive entries. A side with no lines names
-# the line before the hunk, as git does.
-sub _run_hunk($part, @run) {
-    my $run   = \@run;
-    my @lines = map { $_->[0] } @run;
-    my %hunk  = (part => $part, lines => \@lines);
-    for my $side (0, 1) {
-        my $name  = $side ? 'new' : 'old';
-        my $count = grep { $_->{type} ne ($side ? '-' : '+') } @lines;
-        $hunk{"${name}_count"} = $count;
-        $hunk{"${name}_start"} = $run->[0]->[$side + 2] - ($count ? 0 : 1);
-    }
-    return \%hunk;
-}
-
 sub _range_lines($ranges) {
     return map { $_->[0] .. $_->[1] } @{$ranges // []};
 }
@@ -438,22 +319,6 @@ C<doc_ranges> hold its new line. A C<-> line belongs to the section whose
 C<old_ranges> hold its old line; otherwise to the section holding the next
 new-side line in the hunk, or, when the removal ends the file, the previous
 one. Sections with C<deleted> set own only through C<old_ranges>.
-
-=item $hunks = section_hunks(\@hunks, \@new_lines, \@sections, $index)
-
-The diff of the section at C<$index> in C<\@sections>: every line of its
-C<ranges> and C<doc_ranges>, unchanged ones as context (their text from
-C<\@new_lines>, the file after the change, one string per line), with the
-C<+> lines of C<\@hunks> and the C<-> lines C<line_owners> gives the
-section, in file order. Each unbroken run of one part is
-a hunk with a C<part> of C<code> or C<docs> and its own line numbers; lines
-between runs do not appear, except that runs with nothing or only blank
-lines between them, code or documentation alike, are one hunk that holds
-those blank lines as they are (context, or their C<+> or C<-> lines). A hunk's C<part> is C<code> when it holds any
-code, C<docs> when it holds documentation alone. A removed line takes the
-part of the section's next line in its run, else the previous one, else
-C<code>. A deleted section shows its removed lines. Returns no hunks when the
-section has no added or removed line.
 
 =item ($ranges, $changed) = move_ranges(\@hunks, \@ranges)
 

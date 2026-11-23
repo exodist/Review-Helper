@@ -1,4 +1,4 @@
-# The Review Helper HTTP API, standard version 1
+# The Review Helper HTTP API, standard version 2
 
 The HTTP API the review page (`ux/`) relies on. A backend that serves one
 review file over these routes, with the access rules below, runs the page
@@ -98,7 +98,7 @@ The review and one iteration. `?iteration=N` picks the iteration (default:
 the latest; 400 for a bad number, 404 for an unknown one).
 
     {
-      "standard_version": 1,
+      "standard_version": 2,
       "review": { "id": "...", "title": "...", "source": "<URL or null>", "state": "open" },
       "identity": { "user": "<login>", "host": "<host name>", "repo": "<repository root>",
                     "reviewer": "Ann <ann@example.com>" },
@@ -151,18 +151,29 @@ the latest; 400 for a bad number, 404 for an unknown one).
 
 ### `GET /api/file/ID`
 
-A file change and the sections its commit changed.
+A file change, the sections its commit changed, and its rendered
+documentation.
 
     { "file": { ...file, without section_names }, "commit": "<REV>", "parent": "<REV or null>",
       "sections": [ { "id": 4, "position": 1, "name": "sub bar", "package": "Foo", "deleted": 0,
                       "added": 2, "removed": 1, "changed": 1, "what": "...",
-                      "ranges": [[10, 20]], "doc_ranges": [], "old_ranges": [[10, 19]],
-                      "doc_html": "<p>...</p>" } ] }
+                      "ranges": [[10, 20]], "doc_ranges": [[30, 34]], "old_ranges": [[10, 19]] } ],
+      "docs": [ { "section": 4, "lines": [[30, 34]], "html": "<h2>bar</h2>..." },
+                { "section": null, "lines": [[40, 52]], "html": "..." } ] }
 
-`doc_html` is optional: a backend may render a section's documentation for
-reading beside its summary (Perl's POD, for one). It must be safe to insert
+`docs` is optional: a backend that renders documentation (Perl's POD, for
+one) gives the file's whole documentation, after the commit, in file order:
+one entry per section of its split that the file still has and that has
+documentation, touched or not, or one entry for all of it when the file has
+no sections. `lines` are the entry's documentation lines (a section's
+documentation may be in its `ranges`, as a documentation heading that is a
+section of its own is, or its `doc_ranges`); `section` is the section's id
+when the commit touched it, as in `sections`, and null otherwise, so the page
+can mark the documentation of the sections the commit touched. A backend may
+leave out documentation it cannot render. The HTML must be safe to insert
 into the page: no raw HTML from the reviewed file, no links that leave the
-page, no element ids. 404 for an unknown file.
+page, no element ids. With no `docs`, or none in it, the page offers no
+documentation view. 404 for an unknown file.
 
 ### `GET /api/diff/ID`
 
@@ -172,18 +183,6 @@ The file change's diff, `{"binary": false, "hunks": [hunk]}`. A hunk is
 and `new` its line numbers, null on the side it does not exist. The diff
 follows [FORMAT.md](FORMAT.md), "Diff convention". An empty diff (a rename
 or mode change alone) has no hunks.
-
-`?section=ID` gives that section's diff instead: every line of its `ranges`
-and `doc_ranges`, unchanged ones as context, with its added and removed
-lines, in file order. Each unbroken run of code or of documentation is a
-hunk with a `part` of `code` or `docs`; lines between runs do not appear.
-Runs with nothing or only blank (whitespace-only) lines between them, code
-or documentation alike, are one hunk instead, holding those blank lines as
-they are; documentation apart from the code, such as POD
-after `__END__`, stays a hunk of its own. A hunk's `part` is `code` when it
-holds any code, `docs` when it holds documentation alone. A section with no
-added or removed line has no hunks. 400 for a bad section
-id, 404 for a section not in the file.
 
 ### `GET /api/resolution/ID`
 

@@ -24,15 +24,13 @@ type DiffLine struct {
 	New  *int   `json:"new"`
 }
 
-// Hunk is one hunk of a diff. Part (code or docs) is set only on a
-// section's hunks.
+// Hunk is one hunk of a diff.
 type Hunk struct {
 	OldStart int         `json:"old_start"`
 	OldCount int         `json:"old_count"`
 	NewStart int         `json:"new_start"`
 	NewCount int         `json:"new_count"`
 	Lines    []*DiffLine `json:"lines"`
-	Part     string      `json:"part,omitempty"`
 }
 
 // Diff is a parsed diff.
@@ -228,150 +226,6 @@ func LineOwners(hunks []*Hunk, sections []*Span) [][]int {
 	return owners
 }
 
-// seqEntry is one line of a section's whole-file sequence: the line (nil
-// for one the unit does not take), its part ("", code, docs, or "-" for a
-// removed line it owns), and the positions on each side before it.
-type seqEntry struct {
-	line     *DiffLine
-	part     string
-	old, new int
-}
-
-// SectionHunks is the diff of the section at index: every line of its
-// ranges and doc ranges, unchanged ones as context (their text from
-// newLines, the file after the change), with the + lines of the diff and
-// the - lines it owns, in file order. Each unbroken run of one part is a
-// hunk with a Part; runs apart only by blank lines join, holding those
-// lines. A section with no added or removed line has no hunks.
-func SectionHunks(hunks []*Hunk, newLines []string, sections []*Span, index int) []*Hunk {
-	sec := sections[index]
-	owners := LineOwners(hunks, sections)
-	part := map[int]string{}
-	if !sec.Deleted {
-		for _, l := range rangeLines(sec.Ranges) {
-			part[l] = "code"
-		}
-		for _, l := range rangeLines(sec.DocRanges) {
-			part[l] = "docs"
-		}
-	}
-	var seq []*seqEntry
-	old, nw := 1, 1
-	fill := func(to int) {
-		for nw < to {
-			p := part[nw]
-			var line *DiffLine
-			if p != "" {
-				line = &DiffLine{Type: " ", Text: lineAt(newLines, nw), Old: ip(old), New: ip(nw)}
-			}
-			seq = append(seq, &seqEntry{line, p, old, nw})
-			old++
-			nw++
-		}
-	}
-	startOf := func(start, count int) int {
-		if count > 0 {
-			return start
-		}
-		return start + 1
-	}
-	for h, hunk := range hunks {
-		fill(startOf(hunk.NewStart, hunk.NewCount))
-		old, nw = startOf(hunk.OldStart, hunk.OldCount), startOf(hunk.NewStart, hunk.NewCount)
-		for i, l := range hunk.Lines {
-			p := ""
-			if l.Type == "-" {
-				if owners[h][i] == index {
-					p = "-"
-				}
-			} else {
-				p = part[*l.New]
-			}
-			seq = append(seq, &seqEntry{l, p, old, nw})
-			if l.Type != "+" {
-				old++
-			}
-			if l.Type != "-" {
-				nw++
-			}
-		}
-	}
-	fill(len(newLines) + 1)
-	removedParts(seq)
-
-	// Runs of one part, each with the lines the unit does not take between
-	// it and the run before.
-	var runs, gaps [][]*seqEntry
-	var gap []*seqEntry
-	prev := ""
-	for _, e := range seq {
-		if e.part == "" {
-			if len(runs) > 0 {
-				gap = append(gap, e)
-			}
-			prev = ""
-			continue
-		}
-		if prev != e.part {
-			runs = append(runs, nil)
-			gaps = append(gaps, gap)
-			gap = nil
-		}
-		runs[len(runs)-1] = append(runs[len(runs)-1], e)
-		prev = e.part
-	}
-	changed := false
-	for _, run := range runs {
-		for _, e := range run {
-			if e.line.Type != " " {
-				changed = true
-			}
-		}
-	}
-	if !changed {
-		return []*Hunk{}
-	}
-
-	// Runs next to each other, apart only by blank lines, read as one diff.
-	type merged struct {
-		part    string
-		entries []*seqEntry
-	}
-	out := []*merged{{runs[0][0].part, append([]*seqEntry{}, runs[0]...)}}
-	for r := 1; r < len(runs); r++ {
-		run, g := runs[r], gaps[r]
-		blank := make([]*DiffLine, len(g))
-		allBlank := true
-		for i, e := range g {
-			l := e.line
-			if l == nil {
-				l = &DiffLine{Type: " ", Text: lineAt(newLines, e.new), Old: ip(e.old), New: ip(e.new)}
-			}
-			blank[i] = l
-			if strings.TrimSpace(l.Text) != "" {
-				allBlank = false
-			}
-		}
-		if allBlank {
-			m := out[len(out)-1]
-			if run[0].part == "code" {
-				m.part = "code"
-			}
-			for i, l := range blank {
-				m.entries = append(m.entries, &seqEntry{l, "", g[i].old, g[i].new})
-			}
-			m.entries = append(m.entries, run...)
-			continue
-		}
-		out = append(out, &merged{run[0].part, append([]*seqEntry{}, run...)})
-	}
-	result := make([]*Hunk, len(out))
-	for i, m := range out {
-		result[i] = runHunk(m.part, m.entries)
-	}
-	return result
-}
-
 func lineAt(lines []string, n int) string {
 	if n >= 1 && n <= len(lines) {
 		return lines[n-1]
@@ -499,66 +353,6 @@ func nearestNew(lines []*DiffLine) []*int {
 		}
 	}
 	return near
-}
-
-// removedParts gives a removed line the unit owns the part of the unit's
-// line after it, else the one before it, else code.
-func removedParts(seq []*seqEntry) {
-	for i, e := range seq {
-		if e.part != "-" {
-			continue
-		}
-		p := ""
-		for j := i + 1; j < len(seq); j++ {
-			q := seq[j].part
-			if q == "" {
-				break
-			}
-			if q == "-" {
-				continue
-			}
-			p = q
-			break
-		}
-		for j := i - 1; j >= 0 && p == ""; j-- {
-			q := seq[j].part
-			if q == "" {
-				break
-			}
-			if q != "-" {
-				p = q
-			}
-		}
-		if p == "" {
-			p = "code"
-		}
-		e.part = p
-	}
-}
-
-// runHunk makes a hunk of consecutive entries. A side with no lines names
-// the line before the hunk, as git does.
-func runHunk(part string, run []*seqEntry) *Hunk {
-	h := &Hunk{Part: part}
-	for _, e := range run {
-		h.Lines = append(h.Lines, e.line)
-	}
-	for _, l := range h.Lines {
-		if l.Type != "+" {
-			h.OldCount++
-		}
-		if l.Type != "-" {
-			h.NewCount++
-		}
-	}
-	h.OldStart, h.NewStart = run[0].old, run[0].new
-	if h.OldCount == 0 {
-		h.OldStart--
-	}
-	if h.NewCount == 0 {
-		h.NewStart--
-	}
-	return h
 }
 
 func rangeLines(ranges [][2]int) []int {

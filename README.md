@@ -85,9 +85,7 @@ agent when you need it. Nothing leaves your machine unless you ask.
 - **Iterations.** When the work changes, the agent adds an iteration to the
   same review. Your feedback and what you have seen carry forward.
 
-Opening a merge, one of its commits, a file, and one of its methods, with the
-method's documentation beside its explanation, and diffs of its code and its
-docs:
+Opening a merge, one of its commits and a file:
 
 ![A merge opened down to one method](docs/screenshots/cascade.png)
 

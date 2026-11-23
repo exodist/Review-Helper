@@ -147,9 +147,9 @@ along. Click a node to jump to it. Drag the tree's edge to resize it.
 
 =head2 Opening files and sections
 
-A commit opens downward. Below its summary, every file is listed as a
-compact, outlined row with just its path, line counts and flags; hover the path for its status, or expand the file for
-its summary. Click a row to expand that file in place; the other files
+A commit opens downward. Below its tabs, every file is listed as a
+compact, outlined row with just its path, line counts and flags; hover the
+path for its status, or expand the file for its facts and tabs. Click a row to expand that file in place; the other files
 stay listed, and any number can be open at once. A line down the left ties
 each open level to the head above it, like an L. A merge lists its commits
 instead, as rows the same way: open one and it expands in place, the
@@ -285,10 +285,10 @@ or clear it, even when the popup redraws or you close it and open it again.
 When the agent retires a flag, its comments move to
 its file (its commit, for a flag on the whole commit), marked "was on flag".
 
-A card lists the flags none of its rows carry, under its summary, whatever
-tab is open: a file's flags on the whole file and on lines in none of its
-listed sections, and a commit's flags on the whole commit and on files it
-did not change. Each line shows the flag's icon, kind and sentence; click it
+A card lists the flags nothing under it carries, above its tabs, whatever
+tab is open: a file's flags on the whole file and on lines in none of the
+sections the commit changed (those show on the section's notes), and a
+commit's flags on the whole commit and on files it did not change. Each line shows the flag's icon, kind and sentence; click it
 for the same popup as the gutter icon, or click its lines to go to them.
 
 A flag link in the summary, or a step of the flag walker, takes you to the

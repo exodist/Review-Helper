@@ -664,7 +664,7 @@ function clickable(attrs, onclick, ...kids) {
     return el('div', {
         ...attrs,
         onclick: e => {
-            // A mouse drag selecting text in it (a section row's counts;
+            // A mouse drag selecting text in it (a file row's counts;
             // the path is a button label, which browsers do not
             // drag-select) is not a toggle. A keyboard click (detail 0)
             // always toggles, whatever selection is left over.
@@ -1019,6 +1019,7 @@ function syncNotes(host) {
         const shown = sid in open;
         m.setAttribute('aria-expanded', String(shown));
         m.title = m.title.replace(/^(Show|Hide)/, shown ? 'Hide' : 'Show');
+        m.setAttribute('aria-label', m.title);
         if (!shown || host.querySelector(`.note-row[data-note="${sid}"]`)) continue;
         const anchor = m.closest('tr, .doc-block') ?? host;
         const note = noteView(fid, Number(sid));
@@ -1026,7 +1027,12 @@ function syncNotes(host) {
             ? el('tr', { class: 'note-row', 'data-note': sid }, el('td', { colspan: anchor.cells.length }, note))
             : el('div', { class: 'note-row', 'data-note': sid }, note);
         box.id = Number(sid) ? 's' + sid : null;
-        anchor.before(box);
+        // Notes on one line keep one order: the file's own first, then by
+        // section position, whichever opened first.
+        const order = n => (Number(n.dataset.note) ? fileData.get(fid).sections.find(x => x.id === Number(n.dataset.note))?.position ?? 0 : -1);
+        let at = anchor;
+        while (at.previousElementSibling?.matches('.note-row') && order(at.previousElementSibling) > order(box)) at = at.previousElementSibling;
+        at.before(box);
     }
 }
 
@@ -1081,7 +1087,7 @@ async function fillDocs(box, f, s) {
     if (html != null) return box.append(el('h3', {}, 'Documentation'), el('div', { class: 'pod', html }));
     const lines = await newLines(f);
     if (!lines) return;
-    box.append(el('h3', {}, 'Documentation'), codeTable({ class: 'code-view doc-lines' }, lines, l => inRanges(l, s.doc_ranges)));
+    box.append(el('h3', {}, 'Documentation'), codeTable({}, lines, l => inRanges(l, s.doc_ranges)));
 }
 
 // ---- diff and source panels ----
@@ -1106,6 +1112,8 @@ async function fillDiff(box, item) {
 }
 
 async function fileDiff(f) {
+    // A deleted image's diff is the picture it was.
+    if (f.kind === 'image') return pictured(beforeAfter(fileIndex.get(f.id).commit, f));
     const diff = await loadDiff(f.id);
     if (diff.binary || f.kind === 'binary') return el('p', { class: 'missing' }, 'Binary file; no diff.');
     if (!diff.hunks.length) return el('p', { class: 'missing' }, 'No line changes.');
@@ -1286,13 +1294,16 @@ function renderTree() {
 }
 
 // A section of the tree goes to the line it starts on, in the tab its file
-// shows: the diff for a deleted section, which only the diff has, and the
-// source for any on the docs tab, which has no lines.
+// shows: the diff for a deleted section, which only the diff has, and, on
+// the docs tab, its block there, or the source when it has none.
 function goToSection(item) {
     const at = noteLine(item.section);
     if (!at) return;
     const fs = state.commits[item.commit.id]?.files[item.file.id];
     const shown = shownPanel(tabsOf(item), fs?.panel ?? '');
+    if (shown === 'o' && fileData.get(item.file.id).docs.some(d => d.section === item.section.id)) {
+        return go(s => openPath(s, item.commit), `n${item.file.id}.${item.section.id}`);
+    }
     const panel = at.side === 'old' ? 'd' : shown === 'o' ? 'v' : shown;
     navigate({ type: 'file', commit: item.commit, file: item.file, panel, reveal: { path: item.file.path, ...at } }).catch(showError);
 }

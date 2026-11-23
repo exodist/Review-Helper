@@ -65,8 +65,8 @@ and the page drive over both fixtures (`conformance/README.md`,
 the page drive.
 
 The conformance checks are the behavioral contract. Unit tests cover what
-they cannot reach or pin precisely: diff parsing, attribution and section
-hunks (`diff_test.go`), file kinds and a split's layout (`split_test.go`),
+they cannot reach or pin precisely: diff parsing and attribution
+(`diff_test.go`), file kinds and a split's layout (`split_test.go`),
 the `rev` hash (`sheet_test.go`) and line ranges (`sheet_json_test.go`), a
 split's refusals (`fill_split_test.go`), topics and guide checks
 (`fill_topics_test.go`, `fill_guide_test.go`), merge nesting

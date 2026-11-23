@@ -495,18 +495,6 @@ func (s *Server) getDiff(w http.ResponseWriter, r *http.Request) error {
 	return writeJSON(w, http.StatusOK, d)
 }
 
-// newLines are the file's lines after the commit; none when it is deleted.
-func (s *Server) newLines(f *FileChange, c *CommitEntry) ([]string, error) {
-	if f.Status == "D" {
-		return []string{}, nil
-	}
-	b, err := s.repo.File(c.Revision, f.Path)
-	if err != nil {
-		return nil, err
-	}
-	return SplitLines(string(b)), nil
-}
-
 // ResolutionFile is one file of a merge's conflict resolutions and other
 // changes made in the merge.
 type ResolutionFile struct {

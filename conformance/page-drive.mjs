@@ -1726,6 +1726,9 @@ try {
         const flagBlocks = f4Docs.filter(d => flagged.some(f => d.lines.some(([a, b]) => f.line_start <= b && (f.line_end ?? f.line_start) >= a)));
         check('a flag on documentation lines shows on its block', await js(`[...document.querySelectorAll('#f${f4} .doc-block[data-flagged]')].length === ${flagBlocks.length}`), { flagged, flagBlocks });
         await shot('11b-docs-tab');
+        await click(`li[data-node="s${touched.section}"] > .node > .link`);
+        check('a tree section on the docs tab goes to its block there', await waitFor(`${param('at')} === 'n${f4}.${touched.section}' && !!${q(`#f${f4} .panel .docs-view`)}
+            && (r => r.top >= 0 && r.top < innerHeight)(${q(`#n${f4}\\.${touched.section}`)}.getBoundingClientRect())`), await hash());
     }
 
     // ---- each level's header sticks while its level is on screen ----

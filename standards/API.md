@@ -165,10 +165,11 @@ documentation.
 one) gives the file's whole documentation, after the commit, in file order:
 one entry per section of its split that the file still has and that has
 documentation, touched or not, or one entry for all of it when the file has
-no sections. `lines` are the entry's lines (a section's `doc_ranges`);
-`section` is the section's id when the commit touched it, as in `sections`,
-and null otherwise, so the page highlights exactly the documentation the
-commit added or changed. A backend may leave out documentation it cannot
+no sections. `lines` are the entry's documentation lines (a section's
+documentation may be in its `ranges`, as a documentation heading that is a
+section of its own is, or its `doc_ranges`); `section` is the section's id
+when the commit touched it, as in `sections`, and null otherwise, so the
+page can mark the documentation of the sections the commit touched. A backend may leave out documentation it cannot
 render. The HTML must be safe to insert into the page: no raw HTML from the
 reviewed file, no links that leave the page, no element ids. With no `docs`,
 or none in it, the page offers no documentation view. 404 for an unknown

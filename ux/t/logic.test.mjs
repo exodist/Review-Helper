@@ -292,6 +292,13 @@ test("withDefinitions puts a section's first line before its changes", () => {
     assert.deepEqual(unifiedRows(out).map(r => r.kind + (r.def ? ' def' : '')), ['line def', 'hunk', 'line', 'line', 'line', 'line', 'line'],
         'the hunk header after it marks the lines left out');
     assert.equal(splitRows(out)[0].def, true);
+    // Another section's hunk between the start line and the section's own
+    // changes: the line goes before the section's hunk, numbered by the
+    // offset where it is.
+    const other = { old_start: 5, old_count: 1, new_start: 5, new_count: 2, lines: [{ type: ' ', text: 'x', old: 5, new: 5 }, { type: '+', text: 'z', new: 6 }] };
+    const late = { ...h, old_start: 18, new_start: 21, lines: h.lines.map(l => ({ ...l, new: l.new == null ? null : l.new + 1 })) };
+    const apart = withDefinitions([other, late], [sec(3, 3, { ranges: [[3, 3], [21, 25]] }), sec(4, 20)]);
+    assert.deepEqual(apart.map(x => (x.def ? `def ${x.old_start}/${x.new_start}` : `hunk ${x.new_start}`)), ['def 4/4', 'hunk 5', 'def 3/3', 'hunk 21']);
     assert.deepEqual(withDefinitions([h], [sec(21, 30)]), [h], 'a start line the hunk shows is not repeated');
     assert.deepEqual(withDefinitions([h], [sec(40, 50)]), [h], 'none for a section after every hunk');
     assert.deepEqual(withDefinitions([h], [sec(2, 5)]), [h], 'none when the next hunk holds none of the section');
@@ -430,7 +437,7 @@ test('sectionForLine', () => {
     assert.equal(sectionForLine(secs, 9, 'new'), null);
 });
 
-test('diffLineSection follows the section diffs\' ownership rule', () => {
+test('diffLineSection follows the section counts\' ownership rule', () => {
     // hunks: old 10-14 -> new 10-14; old 11-13 removed, new 11-12 and 14 added.
     const secs = [
         { name: 'top', package: null, ranges: [[1, 10]], doc_ranges: [], old_ranges: [] },

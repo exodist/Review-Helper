@@ -728,19 +728,22 @@ PERL
     is([$name->{ranges}, $name->{doc_ranges}], [[[4, 7]], [[20, 25]]], 'the unit (with the blank line after it) and its documentation are far apart');
 
     my $docs = $uget->("/api/file/$fid")->{docs};
-    is([map { $_->{lines} } @$docs], [[[20, 25]], [[26, 29]]], 'one docs entry per section with documentation, in file order');
-    is([map { $_->{section} } @$docs], [$name->{id}, undef], 'naming the sections the commit changed');
-    my $html = $docs->[0]{html};
+    is([map { $_->{lines} } @$docs], [[[16, 19]], [[20, 25]], [[26, 29]]], 'one docs entry per section with POD, in file order: a POD heading section too');
+    is([map { $_->{section} } @$docs], [undef, $name->{id}, undef], 'naming the sections the commit changed');
+    like($docs->[0]{html}, qr{<h1>NAME</h1>}, "a heading section's POD is in its code lines");
+    ok(!(grep { $_->{lines}[0][0] == 30 } @$docs), 'a section holding only a =cut has no entry');
+    my $html = $docs->[1]{html};
     like($html, qr{<h2>name</h2>},                'the POD renders as HTML');
     like($html, qr{<code>anon</code>},            'with its formatting codes');
     like($html, qr{<a>http://evil\.example/</a>}, 'a link shows as its text');
     unlike(join('' => map { $_->{html} } @$docs), qr{href|<script|\bid=}, 'no links out, no raw HTML, no ids to clash with the page');
 
     is(
-        Review::Helper::Server::_pod_runs(['code', '=head1 A', '', 'a', '=cut', 'more', '=pod', 'b']),
-        [[2, 5], [7, 8]],
+        Review::Helper::Server::_pod_runs(['=head1 A', '', 'a', '=cut', 'more', '', '=pod', 'b']),
+        [[1, 4], [7, 8]],
         'the POD of a file not split: each run to its =cut or the end',
     );
+    is(Review::Helper::Server::_pod_runs(['my $x = <<END;', '=head1 not pod', 'END']), [], 'a command opens POD only at a paragraph start');
     my $bdir  = make_repo();
     my $bbase = commit_file($bdir, 'Start', 'README' => "x\n");
     commit_file($bdir, 'Add Bar', 'lib/Bar.pm' => "package Bar;\n1;\n\n=head1 NAME\n\nBar\n\n=cut\n");

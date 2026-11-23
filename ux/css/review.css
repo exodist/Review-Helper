@@ -1041,7 +1041,7 @@ table.code-view tr.gap td {
     height: auto;
 }
 
-/* An SVG's picture above its source on its file tab: kept small. */
+/* An SVG's picture above its source on its source tab: kept small. */
 .images.preview img {
     max-height: 300px;
 }

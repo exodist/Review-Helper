@@ -576,34 +576,54 @@ sub _new_lines($self, $file, $commit) {
 }
 
 # A Perl file's documentation as HTML, in file order: one entry per section
-# still in the file, naming the section when the commit changed it, or one
-# for a file not split into sections. Only documentation whose every range
-# starts as POD: a parser would drop comments after a =cut.
+# still in the file with POD among its lines (code or documentation ranges:
+# a POD heading is a section of its own), naming the section when the commit
+# changed it, or one for a file not split into sections.
 sub _docs($self, $file, $commit) {
     my $lines = $self->_new_lines($file, $commit) // return [];
     my $db    = $self->{+DB};
+    my $pod   = _pod_runs($lines);
 
-    my @parts = map { +{section => $db->section_touched($_) ? $_->{id} : undef, lines => $COLUMN_JSON->decode($_->{doc_ranges})} }
-        grep { !$_->{deleted} } @{$db->sections($file->{id})};
-    @parts = ({section => undef, lines => _pod_runs($lines)}) unless @parts;
+    my %is_pod = map { ($_ => 1) } map { $_->[0] .. $_->[1] } @$pod;
+    my @parts;
+    for my $section (grep { !$_->{deleted} } @{$db->sections($file->{id})}) {
+        my @mine = grep { $is_pod{$_} } sort { $a <=> $b } map { $_->[0] .. $_->[1] } map { @{$COLUMN_JSON->decode($section->{$_})} } qw/ranges doc_ranges/;
+        push @parts => {section => $db->section_touched($section) ? $section->{id} : undef, lines => _line_ranges(@mine)};
+    }
+    @parts = ({section => undef, lines => $pod}) unless @{$db->sections($file->{id})};
 
     my @docs;
     for my $part (sort { $a->{lines}[0][0] <=> $b->{lines}[0][0] } grep { @{$_->{lines}} } @parts) {
-        my @text = map { join "\n" => @{$lines}[$_->[0] - 1 .. $_->[1] - 1] } @{$part->{lines}};
-        next if grep { !m/\A=[a-zA-Z]/ } @text;
+        # Pieces join as one document, so no =cut may end it early.
+        my @text = map {
+            join "\n" => grep { !m/\A=cut\b/ }
+                @{$lines}[$_->[0] - 1 .. $_->[1] - 1]
+        } @{$part->{lines}};
+        next unless grep { m/\S/ } @text;
         push @docs => {%$part, html => $self->_pod_html(join "\n\n" => @text)};
     }
     return \@docs;
 }
 
+# Sorted line numbers as ranges of consecutive lines.
+sub _line_ranges(@lines) {
+    my @ranges;
+    for my $n (@lines) {
+        if (@ranges && $ranges[-1][1] + 1 == $n) { $ranges[-1][1] = $n }
+        else                                     { push @ranges => [$n, $n] }
+    }
+    return \@ranges;
+}
+
 # The line ranges of a file's POD: from a command paragraph where code would
-# be to its =cut, or the end of the file.
+# be (at the top of the file or after a blank line) to its =cut, or the end
+# of the file.
 sub _pod_runs($lines) {
     my (@runs, $start);
     for my $n (1 .. @$lines) {
         my $line = $lines->[$n - 1];
         if (!defined $start) {
-            $start = $n if $line =~ m/\A=[a-zA-Z]/;
+            $start = $n if $line =~ m/\A=[a-zA-Z]/ && ($n == 1 || $lines->[$n - 2] !~ m/\S/);
             next;
         }
         next unless $line =~ m/\A=cut\b/;

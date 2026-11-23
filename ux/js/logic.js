@@ -625,7 +625,7 @@ export function sectionForLine(sections, line, side) {
     return s ? { name: s.name, package: s.package ?? null } : null;
 }
 
-// The section a diff line belongs to, by the rule section diffs follow
+// The section a diff line belongs to, by the rule section counts follow
 // (standards/FORMAT.md, "Section counts"): a line with a new number goes by it;
 // a removed line goes to the section whose old_ranges hold it, else to the
 // section of the nearest new line in its hunk, the next one first.
@@ -676,8 +676,9 @@ export function noteLine(section) {
 // A file's diff hunks with the start line (noteLine) of each section put in
 // as context before the section's changes when no hunk shows it, so a sub's
 // changes always read under its `sub foo {`: a one-line hunk marked def,
-// right before the hunk that follows the line, when that hunk holds lines
-// of the section. Its line has no text: the page shows the file's own.
+// right before the first hunk after the line that holds lines of the
+// section (a section in several ranges may have another's hunk between).
+// Its line has no text: the page shows the file's own.
 export function withDefinitions(hunks, sections) {
     // A hunk's first line on each side; an empty side's start is the line
     // before the hunk.
@@ -687,11 +688,12 @@ export function withDefinitions(hunks, sections) {
         const at = noteLine(s);
         if (!at || lineInHunks(hunks, at.line, at.side)) continue;
         const k = at.side === 'old' ? 0 : 1;
-        const i = hunks.findIndex(h => first(h)[k] > at.line);
         const own = s.deleted ? s.old_ranges : [...s.ranges, ...s.doc_ranges];
-        if (i < 0 || !hunks[i].lines.some(l => l[at.side] != null && inRanges(Number(l[at.side]), own))) continue;
+        const after = hunks.findIndex(h => first(h)[k] > at.line);
+        const i = after < 0 ? -1 : hunks.findIndex((h, j) => j >= after && h.lines.some(l => l[at.side] != null && inRanges(Number(l[at.side]), own)));
+        if (i < 0) continue;
         // Lines between hunks keep the offset the next hunk starts with.
-        const [o, n] = first(hunks[i]);
+        const [o, n] = first(hunks[after]);
         const line = at.side === 'old' ? { old: at.line, new: at.line - o + n } : { old: at.line + o - n, new: at.line };
         if (!defs.has(i)) defs.set(i, new Map());
         defs.get(i).set(line.new, line);

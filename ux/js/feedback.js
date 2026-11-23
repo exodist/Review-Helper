@@ -101,6 +101,12 @@ export function formSlot(item) {
     return slot;
 }
 
+// Whether any feedback or request is on item.
+export function hasFeedback(item) {
+    const a = anchorOf(item);
+    return review.feedback.some(x => belongsTo(x, a)) || review.requests.some(x => belongsTo(x, a));
+}
+
 function fillSlot(slot) {
     const a = anchorOf(slot.item);
     const kids = [

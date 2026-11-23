@@ -1670,6 +1670,12 @@ try {
     const [sStart, sStop, sTotal] = ['start', 'stop', 'total'].map(n => barSecs.find(x => x.name === `sub ${n}`).id);
     const barStart = startOf(barSecs.find(x => x.id === sStart));
     const mark = sid => `#f${fBar} .panel table.code-view .note-mark[data-note="${sid}"]`;
+    // A section gets a mark only when its note says something: the agent's
+    // what, a flag on its lines, or feedback or a request on it.
+    const barRev = commit('Add Bar, a counter').revision;
+    const barSaid = barSecs.filter(x => x.what || R.flags.some(fl => fl.commit === barRev && fl.path === 'lib/Bar.pm' && fl.line_start != null
+        && [...x.ranges, ...x.doc_ranges].some(([a, b]) => fl.line_start <= b && (fl.line_end ?? fl.line_start) >= a))
+        || [...R.feedback, ...R.requests].some(f => f.target === 'section' && f.path === 'lib/Bar.pm' && f.section?.name === x.name));
     await load(`#at=f${fBar}&c${c9}=f${fBar}`);
     await waitFor(`!!${q(mark(sStart))}`);
     // A =head1 is a section of its own, its sub-headings left with their subs.
@@ -1678,9 +1684,10 @@ try {
     // Code between subs is a section the agent named.
     const sLimit = barSecs.find(x => x.name === 'use constant LIMIT')?.id;
     check('code between subs shows under the name the agent gave it in the tree', !!sLimit && await js(`${q(`li[data-node="s${sLimit}"] > .node > .link`)}?.textContent.trim() === 'use constant LIMIT'`), barSecs);
-    check("an added file shows its source (and its docs tab, if any), no list of sections, a closed note mark on each section's first line",
-        await js(`(t => t.querySelectorAll('.note-mark').length === ${barSecs.length} && !t.querySelector('.note-row') && [...t.querySelectorAll('.note-mark')].every(m => m.getAttribute('aria-expanded') === 'false'))(${q(`#f${fBar} .panel table.code-view`)})`)
-        && await js(`${barSecs.map(x => `${q(mark(x.id))}?.closest('tr').dataset.new === '${startOf(x)}'`).join(' && ')}`)
+    check("an added file shows its source (and its docs tab, if any), no list of sections, a closed note mark on the first line of each section the agent wrote notes for, none on the others",
+        await js(`(t => t.querySelectorAll('.note-mark').length === ${barSaid.length} && !t.querySelector('.note-row') && [...t.querySelectorAll('.note-mark')].every(m => m.getAttribute('aria-expanded') === 'false'))(${q(`#f${fBar} .panel table.code-view`)})`)
+        && await js(`${barSaid.map(x => `${q(mark(x.id))}?.closest('tr').dataset.new === '${startOf(x)}'`).join(' && ')}`)
+        && barSaid.length < barSecs.length && await js(`${JSON.stringify(barSecs.filter(x => !barSaid.includes(x)).map(x => x.id))}.every(id => !${q(`#f${fBar} .panel`)}.querySelector('.note-mark[data-note="' + id + '"]'))`)
         && await js(`!${q(`#f${fBar} .sections, #f${fBar} .section`)}`) && (await docsTab(fBar) ? await tabsOf(`#f${fBar}`) === 'source*|docs' : await js(`!${q(`#f${fBar} .head .tabs`)}`)), await js(`${q(`#f${fBar} .panel`)}.innerHTML.slice(0, 400)`));
     check('a file card takes the file hue and keeps room on its right', await js(`(c => getComputedStyle(c).getPropertyValue('--lv-line').trim() === getComputedStyle(document.documentElement).getPropertyValue('--lv-file-line').trim()
         && parseFloat(getComputedStyle(c).paddingRight) > 0)(${q(`#f${fBar}.card`)})`));

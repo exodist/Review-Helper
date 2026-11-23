@@ -186,13 +186,14 @@ collapse it to its row again.
 =item *
 
 The agent's notes open between the lines. A small B<i> mark sits on the
-first line of each section the commit changed, in B<diff>, B<source> and
-B<docs> alike; click one to open the agent's notes there, in a block above
-that line, and again to close them. They start closed. A section's notes
-give its name, line counts and flags and what changed in it, and take its
-feedback and requests. What changed in the file itself shows on its card,
-under its head, with a note when the agent has not split it yet. In B<diff>,
-a section's first line the hunks leave out is put in above its changes, set
+first line of each section the commit changed that the agent wrote notes for
+(or that has flags, feedback or requests), in B<diff>, B<source> and B<docs>
+alike; click one to open the agent's notes there, in a block above that
+line, and again to close them. They start closed. A section's notes give its
+name, line counts and flags and what changed in it, and take its feedback
+and requests. What changed in the file itself shows on its card, under its
+head, with a note when the agent has not split it yet. In B<diff>, a
+section's first line the hunks leave out is put in above its changes, set
 apart, so each change shows under the C<sub> it is in. A deleted section's
 mark is on its old first line, in B<diff> only.
 

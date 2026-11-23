@@ -437,7 +437,8 @@ inline (below).
   expanded in merge N).
 - **Inline notes.** The agent's notes on a file's sections are read where
   the code is, on demand. In the file's `diff` and `source` tabs, a small
-  mark sits in the gutter of the line each section the commit changed starts
+  mark sits in the gutter of the line each section the commit changed (and
+  whose note says something: a `what`, a flag, feedback or a request) starts
   on (in `docs`, in the gutter of its rendered block): its code's first
   line, so a sub's mark is on its `sub foo {` rather than on the POD above
   it (a deleted section's on its old first line, in the diff only). The

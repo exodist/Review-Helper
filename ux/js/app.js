@@ -9,7 +9,7 @@ import {
 // These modules import from this one. None of them uses its imports while
 // loading, so the cycle is safe.
 import {
-    notesSlot, formSlot, feedbackButton, requestButton, placeLineFeedback, lineClick, downloadFeedback, closeReview, holdForms,
+    notesSlot, formSlot, feedbackButton, hasFeedback, requestButton, placeLineFeedback, lineClick, downloadFeedback, closeReview, holdForms,
     syncCommentBadges,
 } from './feedback.js';
 import { flagBadge, cardFlagList, decorateFlags, decorateDocFlags, flagClick, flagList, showFlagFocus, syncWalkButtons } from './flags.js';
@@ -975,9 +975,12 @@ const NOTE_HOSTS = 'table[data-fid], .docs-view[data-fid]';
 function placeNotes(host) {
     for (const m of host.querySelectorAll('.note-mark')) m.remove();
     const fid = Number(host.dataset.fid);
-    const { file } = fileIndex.get(fid);
+    const { file, commit } = fileIndex.get(fid);
     const sections = fileData.get(fid)?.sections ?? [];
-    const spots = sections.map(s => ({ section: s, ...noteLine(s) })).filter(x => x.line);
+    // A section with nothing in its note (no what, flag, feedback or
+    // request) gets no mark.
+    const said = s => s.what || flagsOf(review.flags, commit, file, s).length || hasFeedback({ type: 'section', commit, file, section: s });
+    const spots = sections.filter(said).map(s => ({ section: s, ...noteLine(s) })).filter(x => x.line);
     for (const spot of spots) {
         // In the documentation, a touched section's note goes on its block.
         const row = host.matches('table') ? host.querySelector(`tr[data-${spot.side}="${spot.line}"]`) : host.querySelector(`.doc-block[data-section="${spot.section.id}"]`);

@@ -1200,10 +1200,12 @@ function docBlock(d, texts) {
     const runs = starts.length && starts.length === marks.length ? starts.map((line, i) => ({ line, el: marks[i] })) : [];
     if (!runs.length || runs[0].line > d.lines[0][0]) runs.unshift({ line: d.lines[0][0], el: null });
     block.runs = runs;
-    // A run's button follows its element's own text (before a nested list),
-    // so a heading's accessible name starts with the heading.
+    // A run's button follows its element's own text, so a heading's
+    // accessible name starts with the heading; in a list item, whose text
+    // the renderer wraps in paragraphs, it goes in the first, so it floats
+    // beside that paragraph, within the item.
     for (const r of runs) {
-        if (r.el) r.el.insertBefore(docFeedbackButton(r.line), r.el.querySelector(':scope > ul, :scope > ol, :scope > dl'));
+        if (r.el) (r.el.querySelector(':scope > p') ?? r.el).append(docFeedbackButton(r.line));
         else gutter.append(docFeedbackButton(r.line));
     }
     return block;

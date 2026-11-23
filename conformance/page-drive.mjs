@@ -260,6 +260,9 @@ try {
     const fileOf = (c, p) => c.files.find(f => f.path === p).id;
     const flagOf = start => R.flags.find(f => f.sentence.startsWith(start)).id;
     const sections = async fid => (await js(`fetch('api/file/${fid}').then(r => r.json())`)).sections;
+    // The docs tab shows when the backend renders the file's documentation
+    // (docs is optional, standards/API.md, GET /api/file/ID).
+    const docsTab = async fid => ((await js(`fetch('api/file/${fid}').then(r => r.json())`)).docs?.length ? '|docs' : '');
     const sectionOf = async (fid, name) => (await sections(fid)).find(s => s.name === name).id;
 
     const C1 = commit('Add Foo, a logo and some data');
@@ -1003,7 +1006,8 @@ try {
     check('a line flag link marks its line in its color, its sentence above, in view below the stuck heads',
         await focused([f1row], 'flag-yellow', 'A test showed the constructor must copy the arguments.', aboveRow(f1row)) === true,
         await focused([f1row], 'flag-yellow', 'A test showed', aboveRow(f1row)));
-    check('on its source, an added file having no other tab, so no tabs', await js(`!${q(`#f${f1} > .head .tabs`)} && !!${q(`#f${f1} > .panel table.code-view`)}`), await hash());
+    check('on its source, an added file having no diff tab', await js(`!!${q(`#f${f1} > .panel table.code-view`)}`)
+        && (await docsTab(f1) ? await tabsOf(`#f${f1}`) === 'source*|docs' : await js(`!${q(`#f${f1} > .head .tabs`)}`)), await hash());
     check("its bar is thicker than a guide highlight's", await js(`getComputedStyle(${q(f1row + ' > td.ln')}).boxShadow.includes('10px')`));
     check('the pulse runs', await js(`getComputedStyle(${q('.flag-callout')}).animationName`) === 'flag-arrive');
     await shot('20-flag-focus-line');
@@ -1500,26 +1504,27 @@ try {
     const filePanel = cls => `!!${q(`#f${f4} > .panel table.${cls}`)} && !!${q(`#f${f4} > .panel table.${cls} tr.note-row#s${s22}`)}`;
     await load(`#at=f${f4}&c${c2}=f${f4},s${s22}`);
     await waitFor(filePanel('diff'));
-    check('a file shows its diff tab by default', await fileTabsOf(f4) === 'diff*|source', await fileTabsOf(f4));
+    const D4 = await docsTab(f4);
+    check('a file shows its diff tab by default', await fileTabsOf(f4) === 'diff*|source' + D4, await fileTabsOf(f4));
     check('its head has no diff or source widget, nor its tree node, and nothing closes it', await js(`[...document.querySelectorAll('#f${f4} > .head .widgets button')].every(b => !['diff', 'source', 'file'].includes(b.textContent))
         && ![...document.querySelectorAll('li[data-node="f${f4}"] > .node .widgets button')].some(b => ['diff', 'source', 'file'].includes(b.textContent))
         && !document.querySelector('#commits .tool.close')`));
     check('the file has no sections list and no list tab', await js(`!${q(`#f${f4} .sections, #f${f4} .section`)} && ![...document.querySelectorAll('#f${f4} > h3')].some(h => h.textContent === 'Sections')`));
     await js(`${tab(`#f${f4}`, 'source')}.click()`);
     check('its source tab shows the whole file, its open note on it too', await waitFor(`${param('c' + c2)} === 'f${f4}~v,s${s22}' && ${filePanel('code-view')}`)
-        && await fileTabsOf(f4) === 'diff|source*', await hash());
+        && await fileTabsOf(f4) === 'diff|source*' + D4, await hash());
     await shot('10b-file-tabs');
     const fileTabOpen = await hash();
-    check('reload restores the source tab', await load(fileTabOpen) && await waitFor(filePanel('code-view')) && await fileTabsOf(f4) === 'diff|source*', fileTabOpen);
+    check('reload restores the source tab', await load(fileTabOpen) && await waitFor(filePanel('code-view')) && await fileTabsOf(f4) === 'diff|source*' + D4, fileTabOpen);
     await js(`${tab(`#f${f4}`, 'diff')}.click()`);
     check('the diff tab shows the same note open', await waitFor(`${param('c' + c2)} === 'f${f4},s${s22}' && ${filePanel('diff')}`)
-        && await fileTabsOf(f4) === 'diff*|source', await hash());
+        && await fileTabsOf(f4) === 'diff*|source' + D4, await hash());
     await js('history.back()');
-    check('back shows the source tab again', await waitFor(filePanel('code-view')) && await fileTabsOf(f4) === 'diff|source*', await hash());
+    check('back shows the source tab again', await waitFor(filePanel('code-view')) && await fileTabsOf(f4) === 'diff|source*' + D4, await hash());
     await js(`${tab(`#f${f4}`, 'source')}.focus()`);
     await arrow('ArrowLeft');
     check("an arrow key moves to the file's diff tab, which keeps the focus", await waitFor(`${filePanel('diff')} && document.activeElement === ${tab(`#f${f4}`, 'diff')}`)
-        && await fileTabsOf(f4) === 'diff*|source', await js('document.activeElement.outerHTML.slice(0, 80)'));
+        && await fileTabsOf(f4) === 'diff*|source' + D4, await js('document.activeElement.outerHTML.slice(0, 80)'));
     await arrow('ArrowRight');
     check('and wraps around to its source tab', await waitFor(`${filePanel('code-view')} && document.activeElement === ${tab(`#f${f4}`, 'source')}`), await hash());
     await click(`li[data-node="s${s23}"] > .node > .link`);
@@ -1541,14 +1546,14 @@ try {
     await waitFor(`!!${q(`#f${f4} > .panel table.code-view`)}`);
     await click('#guide_next');
     check("a section step switches its file to its diff, the section's note open", await waitFor(`${param('g')} === '4' && !!${q(`#f${f4} > .panel table.diff tr.note-row#s${s23}`)} && !!${q(`#f${f4} > .panel table.diff tr.hl`)}`)
-        && await fileTabsOf(f4) === 'diff*|source', await hash());
+        && await fileTabsOf(f4) === 'diff*|source' + D4, await hash());
     await click('#guide_exit');
     check("leaving it restores the reader's source tab, the note closed", await waitFor(`${param('g')} === null && ${param('c' + c2)} === 'f${f4}~v' && !!${q(`#f${f4} > .panel table.code-view`)} && !${q(`#s${s23}`)}`), await hash());
     await load(`#g=10&c${c2}=f${f4}~v,s${s22}`);
     await waitFor(filePanel('code-view'));
     await click('#guide_next');
     check("a file diff step switches the file to its diff tab", await waitFor(`${param('g')} === '11' && ${filePanel('diff')}`)
-        && await fileTabsOf(f4) === 'diff*|source', await hash());
+        && await fileTabsOf(f4) === 'diff*|source' + D4, await hash());
     await click('#guide_exit');
     check('and leaving it restores the source tab, its note as it was', await waitFor(`${param('g')} === null && ${param('c' + c2)} === 'f${f4}~v,s${s22}' && ${filePanel('code-view')}`), await hash());
 
@@ -1609,10 +1614,10 @@ try {
     // Code between subs is a section the agent named.
     const sLimit = barSecs.find(x => x.name === 'use constant LIMIT')?.id;
     check('code between subs shows under the name the agent gave it in the tree', !!sLimit && await js(`${q(`li[data-node="s${sLimit}"] > .node > .link`)}?.textContent.trim() === 'use constant LIMIT'`), barSecs);
-    check("an added file shows its source, no list of sections, a closed note mark on each section's first line and the file's on line 1",
+    check("an added file shows its source (and its docs tab, if any), no list of sections, a closed note mark on each section's first line and the file's on line 1",
         await js(`(t => t.querySelectorAll('.note-mark').length === ${barSecs.length + 1} && !t.querySelector('.note-row') && [...t.querySelectorAll('.note-mark')].every(m => m.getAttribute('aria-expanded') === 'false'))(${q(`#f${fBar} .panel table.code-view`)})`)
         && await js(`${barSecs.map(x => `${q(mark(x.id))}?.closest('tr').dataset.new === '${startOf(x)}'`).join(' && ')} && ${q(mark(0))}.closest('tr').dataset.new === '1'`)
-        && await js(`!${q(`#f${fBar} .sections, #f${fBar} .section`)} && !${q(`#f${fBar} .head .tabs`)}`), await js(`${q(`#f${fBar} .panel`)}.innerHTML.slice(0, 400)`));
+        && await js(`!${q(`#f${fBar} .sections, #f${fBar} .section`)}`) && (await docsTab(fBar) ? await tabsOf(`#f${fBar}`) === 'source*|docs' : await js(`!${q(`#f${fBar} .head .tabs`)}`)), await js(`${q(`#f${fBar} .panel`)}.innerHTML.slice(0, 400)`));
     check('a file card takes the file hue and keeps room on its right', await js(`(c => getComputedStyle(c).getPropertyValue('--lv-line').trim() === getComputedStyle(document.documentElement).getPropertyValue('--lv-file-line').trim()
         && parseFloat(getComputedStyle(c).paddingRight) > 0)(${q(`#f${fBar}.card`)})`));
     await js(`window.scrollTo(0, ${q(mark(sStart))}.getBoundingClientRect().top + scrollY - 300)`);
@@ -1683,11 +1688,13 @@ try {
     await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: trimmed });
     await load(`#at=f${f4}&c${c2}=f${f4}`);
     await waitFor(`!!${q(`#f${f4} .panel table.diff`)}`);
-    // doc_html is optional (standards/API.md, GET /api/file/ID): rendered
-    // when the backend sends it, else the documentation's lines.
+    // docs is optional (standards/API.md, GET /api/file/ID): rendered
+    // documentation when the backend sends it, else the documentation's
+    // lines.
+    const f4Docs = (await js(`fetch('api/file/${f4}').then(r => r.json())`)).docs;
     await click(`#f${f4} .panel .note-mark[data-note="${s22}"]`);
     await waitFor(`!!${q(`#s${s22} .inline-note`)}`);
-    if (f4Secs.find(x => x.id === s22).doc_html != null) {
+    if (f4Docs?.some(d => d.section === s22)) {
         check("a section's note shows its documentation as rendered POD", await waitFor(`${q(`#s${s22} .docs .pod h2`)}?.textContent === 'name' && ${q(`#s${s22} .docs .pod code`)}?.textContent === 'anon' && !${q(`#s${s22} .docs table`)}`));
     }
     else {
@@ -1695,6 +1702,31 @@ try {
     }
     check("the documentation's lines take no line feedback, flags or reveal", await js(`!${q(`#s${s22} .docs tr[data-new], #s${s22} .docs td[data-side]`)}`));
     await shot('11-section-note');
+
+    // ---- the docs tab: the file's whole documentation, touched sections marked ----
+    const docsButton = q(`#f${f4} > .head .tabs button[data-panel="o"]`);
+    if (!f4Docs?.length) check('no rendered documentation, no docs tab', await js(`!${docsButton}`));
+    else {
+        await click(`#f${f4} > .head .tabs button[data-panel="o"]`);
+        await waitFor(`!!${q(`#f${f4} .panel .docs-view`)}`);
+        const blocks = await js(`[...document.querySelectorAll('#f${f4} .panel .doc-block')].map(b => [b.dataset.section ?? null, b.classList.contains('changed'), !!b.querySelector('.pod')])`);
+        check('the docs tab shows every docs entry in order, touched sections marked',
+            JSON.stringify(blocks) === JSON.stringify(f4Docs.map(d => [d.section == null ? null : String(d.section), d.section != null, true])), { blocks, f4Docs });
+        const touched = f4Docs.find(d => d.section != null);
+        check("a touched section's block carries its note mark, which opens its note above it", await js(`!!${q(`#f${f4} .doc-block[data-section="${touched.section}"] .doc-gutter .note-mark`)}`));
+        const noteAbove = `${q(`#f${f4} .docs-view > .note-row[data-note="${touched.section}"]`)}?.nextElementSibling?.dataset.section === '${touched.section}'`;
+        const docMark = `#f${f4} .doc-block[data-section="${touched.section}"] .note-mark[data-note="${touched.section}"]`;
+        if (touched.section === s22) check('a note open on the diff stays open on the docs, above its block', await waitFor(noteAbove), await hash());
+        else await click(docMark);
+        await click(docMark);
+        check('its mark closes it', await waitFor(`!${q(`#f${f4} .docs-view > .note-row`)}`), await hash());
+        await click(docMark);
+        check('and opens it again, above its block', await waitFor(noteAbove), await hash());
+        const flagged = R.flags.filter(f => f.commit === C2.revision && f.path === 'lib/Foo.pm' && f.line_start != null);
+        const flagBlocks = f4Docs.filter(d => flagged.some(f => d.lines.some(([a, b]) => f.line_start <= b && (f.line_end ?? f.line_start) >= a)));
+        check('a flag on documentation lines shows on its block', await js(`[...document.querySelectorAll('#f${f4} .doc-block[data-flagged]')].length === ${flagBlocks.length}`), { flagged, flagBlocks });
+        await shot('11b-docs-tab');
+    }
 
     // ---- each level's header sticks while its level is on screen ----
     // Each header's [top, bottom, whether it is what shows at its middle].

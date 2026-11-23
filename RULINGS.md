@@ -61,10 +61,17 @@ distracting and combersome, so we will ditch it."
 - The tree keeps commit, file and section; a section node goes to the
   section's first line on its file's tab and leaves the note closed.
 - The play guide, the flag walk and the commentary stay as they were.
-- Decided with it, for the `docs` tab, not built yet: a file shows `docs`
-  only when its backend renders its documentation, with the changed parts
-  highlighted; flags, change marks and note marks there mark whole
-  rendered blocks.
+- `docs` shows only when the backend renders the file's documentation
+  (Go renders none, so has no `docs` tab): all of it, "the docs tab should
+  show all docs, and highlight sections that were added or modified,
+  deleted sections do not need to show up". It is one rendered block per
+  section in file order, a block per file with no sections; flags, change
+  tints and note marks mark whole blocks ("blocks are fine"). The API
+  sends it as `docs` on `GET /api/file`, which replaced each section's
+  `doc_html`.
+- The section diff (`GET /api/diff/ID?section=`) is removed from the
+  standard and both backends, as nothing uses it any more; that raised the
+  standard to version 2.
 
 This replaces "A file's list, diff and file are tabs" and "A commit's list
 and diff are tabs", and takes sections out of "The page renders one

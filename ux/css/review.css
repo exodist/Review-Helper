@@ -840,17 +840,17 @@ section.commit {
     min-width: 0;
 }
 
-.docs .pod h1, .docs .pod h2, .docs .pod h3, .docs .pod h4 {
+.pod h1, .pod h2, .pod h3, .pod h4 {
     font-size: 1em;
     margin: 0.5em 0 0.25em;
 }
 
-.docs .pod dt {
+.pod dt {
     font-family: monospace;
     font-weight: bold;
 }
 
-.docs .pod pre {
+.pod pre {
     background: #F8F8F8;
     padding: 4px 6px;
 }
@@ -947,6 +947,43 @@ table.diff tr.def td {
 }
 
 .note-host {
+    padding: 4px 6px;
+}
+
+/* ---- the docs tab ---- */
+
+/* A file's rendered documentation, a block per section: a gutter for its
+   note mark and flags, the documentation beside it; a section the commit
+   touched is tinted as added lines are, a flagged one edged in its color. */
+.docs-view {
+    font-family: system-ui, sans-serif;
+}
+
+.doc-block {
+    display: grid;
+    grid-template-columns: 4.5em minmax(0, 1fr);
+    border-left: 3px solid transparent;
+}
+
+.doc-block.changed {
+    background: var(--add-bg);
+}
+
+.doc-block[data-flagged] {
+    border-left-color: var(--flag);
+}
+
+.doc-gutter {
+    padding: 4px;
+    text-align: right;
+}
+
+.doc-block > .pod {
+    padding: 0 8px;
+    overflow-x: auto;
+}
+
+.docs-view > .note-row {
     padding: 4px 6px;
 }
 

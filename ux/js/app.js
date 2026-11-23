@@ -12,7 +12,7 @@ import {
     notesSlot, formSlot, feedbackButton, requestButton, placeLineFeedback, lineClick, downloadFeedback, closeReview, holdForms,
     syncCommentBadges,
 } from './feedback.js';
-import { flagBadge, cardFlagList, decorateFlags, flagClick, flagList, showFlagFocus, syncWalkButtons } from './flags.js';
+import { flagBadge, cardFlagList, decorateFlags, decorateDocFlags, flagClick, flagList, showFlagFocus, syncWalkButtons } from './flags.js';
 import { setupGuide, showGuide, playGuide, applyHighlights } from './guide.js';
 import { setupSpeech, speakControls } from './speech.js';
 
@@ -227,7 +227,7 @@ function dropBelow(s, c) {
 
 // The panels a commit's or a file's tabs show (commitPanels, filePanels).
 function tabsOf(item) {
-    return item.type === 'commit' ? commitPanels(item.commit) : filePanels(item.file);
+    return item.type === 'commit' ? commitPanels(item.commit) : filePanels(item.file, !!fileData.get(item.file.id)?.docs?.length);
 }
 
 // The panel of an item shown as a card (a commit's or file's slot resolved
@@ -516,10 +516,12 @@ async function apply() {
         const next = decodeState(location.hash);
         if (!review || next.it !== loadedIt) await loadReview(next.it);
         if (seq !== applySeq) return;
-        sanitize(next);
-        const fids = Object.values(next.commits).flatMap(cs => Object.keys(cs.files));
+        // A file's tabs depend on its data (its documentation), so it loads
+        // before sanitize checks the tab its slot names.
+        const fids = Object.values(next.commits).flatMap(cs => Object.keys(cs.files)).filter(fid => fileIndex.has(Number(fid)));
         await Promise.all(fids.map(loadFile));
         if (seq !== applySeq) return;
+        sanitize(next);
         state = next;
         // A toggle or tab redrawn under the keyboard focus takes it back.
         const focused = document.activeElement?.matches('.toggle, .tabs button') ? document.activeElement : null;
@@ -604,7 +606,8 @@ export function widgetBar(item) {
 // A commit's or file's tabs (tabsOf). A commit's: details (its message),
 // notes (the agent's what, why and how) and, for a merge that resolved
 // conflicts, resolution; its files, or a merge's commits, show under
-// whichever. A file's: diff and source (the whole file after the commit).
+// whichever. A file's: diff, source (the whole file after the commit) and
+// docs (its rendered documentation, when the backend sends it).
 // Fewer than two choices show no tabs at all. One choice of a few, so a
 // radio group, the tab shown checked.
 const TABS = {
@@ -613,6 +616,7 @@ const TABS = {
     r: ['resolution', 'Show how the merge resolved its conflicts'],
     d: ['diff', 'Show the diff'],
     v: ['source', 'Show the whole file after this commit'],
+    o: ['docs', 'Show the documentation after this commit, what it changed marked'],
 };
 
 function tabsBar(item) {
@@ -963,7 +967,7 @@ function renameTag(f) {
 // they are kept in step with it in place (syncNotes), never by drawing the
 // file again. A panel with no lines (a picture, a binary file, no line
 // changes) holds a note host instead, for the file's own.
-const NOTE_HOSTS = 'table[data-fid], .note-host[data-fid]';
+const NOTE_HOSTS = 'table[data-fid], .docs-view[data-fid], .note-host[data-fid]';
 
 function noteHost(f) {
     return el('div', { class: 'note-host', 'data-fid': f.id });
@@ -984,9 +988,15 @@ function placeNotes(host) {
             row = host.querySelector(`tr[data-${spot.side}="${spot.line}"]`) ?? (spot.sid ? null : host.querySelector('tr[data-old], tr[data-new]'));
             if (!row) continue;
         }
+        // In the documentation, a touched section's note goes on its block,
+        // the file's own on the first.
+        else if (host.matches('.docs-view')) {
+            row = host.querySelector(spot.sid ? `.doc-block[data-section="${spot.sid}"]` : '.doc-block');
+            if (!row) continue;
+        }
         else if (spot.sid) continue;
         row.id = `n${fid}.${spot.sid}`;
-        const cell = row.matches('tr') ? row.querySelector(`td.ln[data-side="${spot.side}"]`) ?? row.querySelector('td.ln') : row;
+        const cell = row.matches('tr') ? row.querySelector(`td.ln[data-side="${spot.side}"]`) ?? row.querySelector('td.ln') : row.querySelector(':scope > .doc-gutter') ?? row;
         cell.prepend(noteMark(file, spot.section));
     }
     syncNotes(host);
@@ -1010,7 +1020,7 @@ function syncNotes(host) {
         m.setAttribute('aria-expanded', String(shown));
         m.title = m.title.replace(/^(Show|Hide)/, shown ? 'Hide' : 'Show');
         if (!shown || host.querySelector(`.note-row[data-note="${sid}"]`)) continue;
-        const anchor = m.closest('tr') ?? host;
+        const anchor = m.closest('tr, .doc-block') ?? host;
         const note = noteView(fid, Number(sid));
         const box = anchor.matches('tr')
             ? el('tr', { class: 'note-row', 'data-note': sid }, el('td', { colspan: anchor.cells.length }, note))
@@ -1053,7 +1063,7 @@ function noteClick(e) {
     const fid = Number(host.dataset.fid);
     const cid = fileIndex.get(fid).commit.id;
     const sid = m.dataset.note;
-    const anchor = m.closest('tr') ?? host;
+    const anchor = m.closest('tr, .doc-block') ?? host;
     const hold = { id: anchor.id, top: anchor.getBoundingClientRect().top, sticks: -Infinity };
     go(s => {
         const open = cstate(s, cid).files[fid].sections;
@@ -1063,10 +1073,12 @@ function noteClick(e) {
     return true;
 }
 
-// Documentation the backend rendered arrives as doc_html (standards/API.md,
-// GET /api/file/ID); other documentation shows as highlighted lines.
+// Documentation the backend rendered arrives in the file's docs
+// (standards/API.md, GET /api/file/ID); other documentation shows as
+// highlighted lines.
 async function fillDocs(box, f, s) {
-    if (s.doc_html != null) return box.append(el('h3', {}, 'Documentation'), el('div', { class: 'pod', html: s.doc_html }));
+    const html = fileData.get(f.id).docs?.find(d => d.section === s.id)?.html;
+    if (html != null) return box.append(el('h3', {}, 'Documentation'), el('div', { class: 'pod', html }));
     const lines = await newLines(f);
     if (!lines) return;
     box.append(el('h3', {}, 'Documentation'), codeTable({ class: 'code-view doc-lines' }, lines, l => inRanges(l, s.doc_ranges)));
@@ -1077,7 +1089,7 @@ async function fillDocs(box, f, s) {
 function panelBox(item, panel) {
     if (!panel) return null;
     const box = el('div', { class: 'panel' }, el('p', { class: 'missing loading' }, 'Loading…'));
-    const fill = { d: fillDiff, v: fillView, r: fillResolution }[panel];
+    const fill = { d: fillDiff, v: fillView, o: fillDocsView, r: fillResolution }[panel];
     // Filled, the panel shows the line comments it has; the others are
     // counted where the page stops short of them.
     track(box, fill(box, item).catch(err => {
@@ -1167,6 +1179,18 @@ async function fillView(box, item) {
     decorateIn(box);
 }
 
+// The file's rendered documentation, a block per section in file order,
+// those of the sections the commit touched marked; flags and notes go in
+// each block's gutter.
+async function fillDocsView(box, item) {
+    const f = item.file;
+    const { docs } = await loadFile(f.id);
+    box.replaceChildren(el('div', { class: 'docs-view', 'data-fid': f.id }, docs.map(d =>
+        el('div', { class: 'doc-block' + (d.section != null ? ' changed' : ''), 'data-section': d.section, 'data-lines': JSON.stringify(d.lines) },
+            el('div', { class: 'doc-gutter' }), el('div', { class: 'pod', html: d.html })))));
+    decorateIn(box);
+}
+
 // Lines as a numbered table; attrs say whose lines they are (see decorateIn),
 // `only` filters which lines appear. A table inside a note (only given) is
 // read, not a line table: its rows carry no line numbers to place flags,
@@ -1206,6 +1230,7 @@ function decorateIn(box) {
         if (t.dataset.fid) placeLineFeedback(t);
         applyHighlights(t);
     }
+    for (const view of box.querySelectorAll('.docs-view')) decorateDocFlags(view);
     for (const host of box.querySelectorAll(NOTE_HOSTS)) placeNotes(host);
     syncCommentBadges();
     tryReveal();
@@ -1261,12 +1286,14 @@ function renderTree() {
 }
 
 // A section of the tree goes to the line it starts on, in the tab its file
-// shows: the diff for a deleted section, which only the diff has.
+// shows: the diff for a deleted section, which only the diff has, and the
+// source for any on the docs tab, which has no lines.
 function goToSection(item) {
     const at = noteLine(item.section);
     if (!at) return;
     const fs = state.commits[item.commit.id]?.files[item.file.id];
-    const panel = at.side === 'old' ? 'd' : shownPanel(tabsOf(item), fs?.panel ?? '');
+    const shown = shownPanel(tabsOf(item), fs?.panel ?? '');
+    const panel = at.side === 'old' ? 'd' : shown === 'o' ? 'v' : shown;
     navigate({ type: 'file', commit: item.commit, file: item.file, panel, reveal: { path: item.file.path, ...at } }).catch(showError);
 }
 

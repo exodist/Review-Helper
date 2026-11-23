@@ -195,8 +195,8 @@ export function inRanges(line, ranges) {
 //   { panel, commits: { <commit id>: true }, view: path|undefined,
 //     files: { <file id>: { panel, sections: { <section id>: '' } } } } } }
 // A commit's panel is its tab: 'm' (details: its message), 'n' (the agent's
-// notes) or 'r' (a merge's conflict resolution); a file's is 'd' (diff) or
-// 'v' (source); '' is the item's first tab (see panelSlot). A file's
+// notes) or 'r' (a merge's conflict resolution); a file's is 'd' (diff),
+// 'v' (source) or 'o' (docs); '' is the item's first tab (see panelSlot). A file's
 // sections are those whose inline notes are open, section 0 being the
 // file's own. A merge's commits are the ones it brought in that are open;
 // each keeps its own entry.
@@ -228,7 +228,7 @@ export function encodeCommit(cs) {
     if (cs.view) tok.push('p' + encodeURIComponent(cs.view));
     for (const fid of Object.keys(cs.files || {}).map(Number).sort(byNum)) {
         const fs = cs.files[fid];
-        tok.push('f' + fid + (/^[dv]$/.test(fs.panel) ? '~' + fs.panel : ''));
+        tok.push('f' + fid + (/^[dvo]$/.test(fs.panel) ? '~' + fs.panel : ''));
         for (const sid of Object.keys(fs.sections || {}).map(Number).sort(byNum)) tok.push('s' + sid);
     }
     return tok.join(',');
@@ -276,7 +276,7 @@ export function decodeState(hash) {
                     catch { /* malformed; dropped */ }
                     continue;
                 }
-                const m = /^(?:([cs])(\d+)|f(\d+)(?:~([dv]))?)$/.exec(tok);
+                const m = /^(?:([cs])(\d+)|f(\d+)(?:~([dvo]))?)$/.exec(tok);
                 if (!m) continue;
                 if (m[1] === 'c') cs.commits[m[2]] = true;
                 else if (m[3]) file = cs.files[m[3]] = { panel: m[4] || '', sections: {} };
@@ -309,7 +309,7 @@ function fitsSlot(slot, v) {
     const [, , view, kid, fid, sid] = SLOT.exec(slot);
     if (view) return v !== '';
     if (kid || sid) return v === '';
-    return (fid ? /^[dv]?$/ : /^[mnr]?$/).test(v);
+    return (fid ? /^[dvo]?$/ : /^[mnr]?$/).test(v);
 }
 
 // A view state's slots: c<cid> a commit's panel, c<cid>p its view,
@@ -782,14 +782,15 @@ export function commitPanels(commit) {
     return [commit.topic == null && commit.message ? 'm' : null, 'n', commit.resolution ? 'r' : null].filter(p => p != null);
 }
 
-// A file's tabs, as the panels they show: 'd' (its diff) and 'v' (its
-// source: the whole file after the commit). An added file has no diff to
-// show beside its source, a deleted file no source, and a binary file or an
-// image only its source (its picture, or that it is binary).
-export function filePanels(file) {
+// A file's tabs, as the panels they show: 'd' (its diff), 'v' (its source:
+// the whole file after the commit) and, when the backend rendered its
+// documentation (docs), 'o' (that documentation). An added file has no diff
+// to show beside its source, a deleted file no source, and a binary file or
+// an image only its source (its picture, or that it is binary).
+export function filePanels(file, docs = false) {
     if (file.status === 'D') return ['d'];
-    if (file.status === 'A' || file.kind === 'binary' || file.kind === 'image') return ['v'];
-    return ['d', 'v'];
+    if (file.kind === 'binary' || file.kind === 'image') return ['v'];
+    return [file.status === 'A' ? null : 'd', 'v', docs ? 'o' : null].filter(p => p != null);
 }
 
 // The panel an item shows for its URL slot: the slot's own when the item has

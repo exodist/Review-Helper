@@ -1,5 +1,5 @@
 // Flags: the agent's notes on lines, files and commits.
-import { el, prose, review, tree, lineSource, navigate, showError, pref, $, LINE_TABLES } from './app.js';
+import { el, prose, review, tree, lineSource, navigate, showError, pref, $, LINE_TABLES, fileIndex } from './app.js';
 import {
     flagsOf, cardFlags, flagEntry, flagPlan, subtree, flagGroups, sortFlags, FLAG_COLORS, seenMark, badgeOf, badgeTitle, flagComments, walkSteps,
 } from './logic.js';
@@ -132,6 +132,26 @@ export function decorateFlags(table) {
             td.dataset.flagged = colorClass(fl);
             if (first) td.prepend(icon(fl));
             first = false;
+        }
+    }
+    showFlagFocus();
+}
+
+// Flags on a file's rendered documentation: each line flag on a block whose
+// lines it falls in, by the block's gutter, the block tinted its color.
+export function decorateDocFlags(view) {
+    const { file, commit } = fileIndex.get(Number(view.dataset.fid));
+    for (const block of view.querySelectorAll('.doc-block')) {
+        const gutter = block.querySelector(':scope > .doc-gutter');
+        delete block.dataset.flagged;
+        for (const ic of gutter.querySelectorAll(':scope > .flag-icon')) ic.remove();
+        const lines = JSON.parse(block.dataset.lines);
+        for (const fl of review.flags) {
+            if (fl.commit !== commit.revision || fl.path !== file.path || fl.line_start == null) continue;
+            const end = fl.line_end ?? fl.line_start;
+            if (!lines.some(([a, b]) => fl.line_start <= b && end >= a)) continue;
+            block.dataset.flagged = colorClass(fl);
+            gutter.append(icon(fl));
         }
     }
     showFlagFocus();
@@ -397,6 +417,7 @@ export async function markSeen(fl, seen) {
 export function refreshFlags() {
     for (const slot of document.querySelectorAll('.flag-slot')) fillSlot(slot);
     for (const t of $('main').querySelectorAll(LINE_TABLES)) decorateFlags(t);
+    for (const v of $('main').querySelectorAll('.docs-view')) decorateDocFlags(v);
     showFlagFocus();
     const fl = popup && review.flags.find(x => x.id === popup.flagId);
     if (fl) drawPopup(fl);

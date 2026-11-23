@@ -194,6 +194,8 @@ test('state round trip', () => {
     assert.equal(back.commits[4].files[12].sections[46], '', 'an open note');
     assert.equal(back.commits[4].files[12].sections[0], '', "the file's own note");
     assert.deepEqual(decodeState('#c4=f12,s46~v').commits[4].files[12].sections, {}, 'a section panel from before inline notes is dropped');
+    assert.equal(decodeState('#c4=f12~o,s46').commits[4].files[12].panel, 'o', "a file's docs tab");
+    assert.equal(encodeState(decodeState('#c4=f12~o,s46')), 'c4=f12~o,s46');
     assert.deepEqual(decodeState('#c3=d').commits[3], undefined, 'a commit diff tab from before is dropped');
     assert.equal(back.commits[5], undefined, 'empty commit state dropped');
 });
@@ -617,6 +619,9 @@ test('filePanels', () => {
     assert.deepEqual(filePanels({ status: 'D', kind: 'perl' }), ['d'], 'a deleted file: its diff alone');
     assert.deepEqual(filePanels({ status: 'M', kind: 'image' }), ['v'], 'an image: its picture');
     assert.deepEqual(filePanels({ status: 'M', kind: 'binary' }), ['v'], 'a binary file: that it is binary');
+    assert.deepEqual(filePanels({ status: 'M', kind: 'perl' }, true), ['d', 'v', 'o'], 'rendered documentation: its tab too');
+    assert.deepEqual(filePanels({ status: 'A', kind: 'perl' }, true), ['v', 'o']);
+    assert.deepEqual(filePanels({ status: 'D', kind: 'perl' }, true), ['d'], 'a deleted file has no documentation to show');
 });
 
 test("an empty panel slot shows the item's first tab", () => {

@@ -438,7 +438,7 @@ inline (below).
 - **Inline notes.** The agent's notes on a file's sections are read where
   the code is, on demand. In the file's `diff` and `source` tabs, a small
   mark sits in the gutter of the line each section the commit changed
-  starts on: its code's first line, so a sub's mark is on its
+  starts on (in `docs`, in the gutter of its rendered block): its code's first line, so a sub's mark is on its
   `sub foo {` rather than on the POD above it (a deleted section's on its
   old first line, in the diff only). The file's own notes have a mark on
   its first line shown (or, in a panel with no lines, a picture, a binary
@@ -504,12 +504,16 @@ inline (below).
   resolution, if it has one. Leaving the step puts back what the reader
   had.
 - An expanded file's head carries tabs the same way, by the same code:
-  `diff | source`, `diff` the default. `diff` shows the file's diff,
+  `diff | source | docs`, `diff` the default. `diff` shows the file's diff,
   `source` the whole file after the commit, syntax highlighted, under the
-  file's facts. An added file has its source alone, a deleted file its diff
+  file's facts, and `docs`, only when `GET /api/file` sends `docs`, the
+  file's rendered documentation: a block per entry in file order, those
+  naming a section (one the commit touched) tinted, a line flag's icon in
+  the gutter of each block its lines fall in. The file's data loads before
+  the URL's tab is checked against its tabs, since `docs` depends on it. An added file has its source alone, a deleted file its diff
   alone, and a binary file or an image its source alone (its picture, or
   that it is binary); one tab shows no tabs. The tab is the file's panel
-  slot in the URL (`cN=f138~v`); the file's first tab, its default, writes
+  slot in the URL (`cN=f138~v`, `~o` for `docs`); the file's first tab, its default, writes
   nothing, so an empty slot (a guide or flag plan's `''` too) always shows
   the default, and a panel the file has no tab for shows the default as
   well. A `diff` guide step on the file switches it to `diff`, a `view`

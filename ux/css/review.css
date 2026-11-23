@@ -982,7 +982,7 @@ table.diff tr.def td {
     overflow-x: auto;
 }
 
-.docs-view > .note-row {
+.docs-view > .note-row, .docs-view > .flag-row {
     padding: 4px 6px;
 }
 
@@ -1160,33 +1160,39 @@ td.ln[data-flagged] { box-shadow: inset 3px 0 0 var(--flag); }
     fill: currentColor;
 }
 
-.flag-popup {
-    position: absolute;
+/* A flag opened in place: above its line, as a note opens, or under its
+   line on a card's or the summary's list. */
+.flag-panel {
     overflow-wrap: anywhere;
-    z-index: 20;
-    max-width: min(460px, 90vw);
     box-sizing: border-box;
+    font-family: system-ui, sans-serif;
+    white-space: normal;
     background: white;
-    border: 1px solid black;
+    border: 1px solid #d0d0d0;
     border-left: 6px solid var(--flag);
-    border-radius: 10px;
+    border-radius: 6px;
     padding: 4px 10px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    margin: 4px 0;
+}
+
+tr.flag-row > td {
+    padding: 4px 6px;
+    white-space: normal;
 }
 
 /* The head: the title wraps in the room left by its buttons, which stay on
    one row at the right. */
-.flag-popup > .fb-head {
+.flag-panel > .fb-head {
     flex-wrap: nowrap;
     align-items: flex-start;
 }
 
-.flag-popup .flag-title {
+.flag-panel .flag-title {
     flex: 1 1 auto;
     min-width: 0;
 }
 
-.flag-popup .flag-tools {
+.flag-panel .flag-tools {
     flex: none;
     display: inline-flex;
     align-items: center;
@@ -1195,23 +1201,23 @@ td.ln[data-flagged] { box-shadow: inset 3px 0 0 var(--flag); }
     white-space: nowrap;
 }
 
-.flag-popup .flag-tools .speak {
+.flag-panel .flag-tools .speak {
     margin-left: 0;
 }
 
-.flag-popup p {
+.flag-panel p {
     margin: 4px 0;
 }
 
-.flag-popup .flag-sentence {
+.flag-panel .flag-sentence {
     font-weight: bold;
 }
 
-.flag-popup .flag-pending {
+.flag-panel .flag-pending {
     color: var(--muted);
 }
 
-.flag-popup .flag-state {
+.flag-panel .flag-state {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -1219,12 +1225,12 @@ td.ln[data-flagged] { box-shadow: inset 3px 0 0 var(--flag); }
     margin: 6px 0;
 }
 
-.flag-popup .flag-comments {
+.flag-panel .flag-comments {
     border-top: 1px solid #d0d0d0;
     padding-top: 4px;
 }
 
-.flag-popup .flag-comment textarea {
+.flag-panel .flag-comment textarea {
     width: 100%;
     box-sizing: border-box;
 }
@@ -1325,7 +1331,7 @@ details.flag-group > ul.flag-list {
 
 /* The flag a flag link or the walker jumped to: its lines, its line on its
    card, or its card's head, in its color with a thick bar, clearly stronger
-   than a guide highlight, and a callout with its sentence. */
+   than a guide highlight, its panel open. */
 [data-flag-focus="flag-yellow"] { --focus: var(--flag-yellow); }
 [data-flag-focus="flag-red"]    { --focus: var(--flag-red); }
 [data-flag-focus] { --focus-tint: color-mix(in srgb, var(--focus) 30%, transparent); }
@@ -1359,26 +1365,9 @@ ul.card-flags li[data-flag-focus] {
     box-shadow: inset 10px 0 0 var(--focus), 0 0 0 0 var(--focus);
 }
 
-.flag-callout {
-    --focus: var(--flag);
-    margin: 4px 0;
-    padding: 4px 8px;
-    border: 2px solid var(--focus);
-    border-left-width: 10px;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--focus) 14%, white);
-    font-family: system-ui, sans-serif;
-    font-size: 1rem;
-    white-space: normal;
-    overflow-wrap: anywhere;
-}
-
-table tr.flag-callout-row > td {
-    padding: 2px 4px;
-}
-
 @media (prefers-reduced-motion: no-preference) {
-    .flag-callout.flag-arrive {
+    .flag-panel.flag-arrive {
+        --focus: var(--flag);
         animation: flag-arrive 0.5s ease-in-out 4 alternate;
     }
 

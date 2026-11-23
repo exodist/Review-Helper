@@ -7,11 +7,14 @@ import { post, feedbackView, refresh } from './feedback.js';
 import { playWalk, showGuide, keepMark } from './guide.js';
 import { speakControls } from './speech.js';
 
-let popup = null;
-// The comment typed in a flag's popup and not sent, by flag id. Redraws,
-// and closing and reopening the popup, put it back; sending clears it.
+// The flags open inline, each by where it opens: 'l' + id at its lines (in
+// whichever tab shows them), 'c' + id on a card's flag list, 's' + id in the
+// summary's. Held by the page, not the URL; every redraw puts them back.
+const open = new Set();
+// The comment typed in a flag's panel and not sent, by flag id. Redraws,
+// and closing and reopening the panel, put it back; sending clears it.
 const drafts = new Map();
-// The popup's comment edits left open, by feedback id, kept the same way.
+// The panels' comment edits left open, by feedback id, kept the same way.
 const edits = new Map();
 
 function draftOf(fl) {
@@ -28,10 +31,10 @@ function drafted(field, draft, key) {
     return field;
 }
 
-// Take note of the popup's open comment edits before it is redrawn or
-// closed; an edit saved or cancelled is let go.
+// Take note of the panels' open comment edits before they are drawn again
+// or closed; an edit saved or cancelled is let go.
 function keepEdits() {
-    for (const box of popup?.querySelectorAll('.flag-comments > .fb[data-fb]') ?? []) {
+    for (const box of document.querySelectorAll('.flag-panel .flag-comments > .fb[data-fb]')) {
         if (box.querySelector(':scope > form')) edits.set(box.dataset.fb, box);
         else edits.delete(box.dataset.fb);
     }
@@ -104,12 +107,14 @@ export function markIcon(name) {
 
 // A flag's icon in its color, with no number: an eye once you have seen it,
 // a speech mark when it has comments. Its color's meaning is in its title.
-function icon(fl, opens = true) {
+// Given where it opens (place, as in open), it opens and closes the flag's
+// panel there.
+function icon(fl, place = null) {
     const seen = !!seenMark(fl, me());
     const talk = flagComments(review.feedback, fl).length > 0;
     const title = capital(colorText(fl)) + ': ' + fl.sentence
         + [seen ? ' (seen)' : '', talk ? ' (comments)' : ''].join('');
-    const attrs = opens ? { 'data-flag': fl.id, role: 'button', tabindex: 0 } : {};
+    const attrs = place ? { 'data-flag': fl.id, 'data-place': place, role: 'button', tabindex: 0, 'aria-expanded': String(open.has(place + fl.id)) } : {};
     return el('span', { class: `flag-icon ${colorClass(fl)}${seen ? ' seen' : ''}`, title, ...attrs },
         '⚑', seen ? markIcon('eye') : null, talk ? markIcon('talk') : null);
 }
@@ -122,15 +127,22 @@ export function decorateFlags(table) {
         delete td.dataset.flagged;
         for (const ic of td.querySelectorAll(':scope > .flag-icon')) ic.remove();
     }
+    for (const row of table.querySelectorAll(':scope > tbody > tr.flag-row')) row.remove();
     const { revision, path, side } = lineSource(table);
     for (const fl of review.flags) {
         if (fl.commit !== revision || fl.path !== path || fl.line_start == null) continue;
         let first = true;
         for (let n = fl.line_start; n <= (fl.line_end ?? fl.line_start); n++) {
-            const td = table.querySelector(`tr[data-${side}="${n}"] td.ln[data-side="${side}"]`);
+            const tr = table.querySelector(`tr[data-${side}="${n}"]`);
+            const td = tr?.querySelector(`td.ln[data-side="${side}"]`);
             if (!td) continue;
             td.dataset.flagged = colorClass(fl);
-            if (first) td.prepend(icon(fl));
+            if (first) {
+                td.prepend(icon(fl, 'l'));
+                // Open, its panel sits right above its first shown line,
+                // under any notes opened there.
+                if (open.has('l' + fl.id)) tr.before(el('tr', { class: 'flag-row', 'data-flag-row': fl.id }, el('td', { colspan: tr.cells.length }, flagPanel(fl, 'l'))));
+            }
             first = false;
         }
     }
@@ -141,6 +153,7 @@ export function decorateFlags(table) {
 // lines it falls in, by the block's gutter, the block tinted its color.
 export function decorateDocFlags(view) {
     const { file, commit } = fileIndex.get(Number(view.dataset.fid));
+    for (const row of view.querySelectorAll(':scope > .flag-row')) row.remove();
     for (const block of view.querySelectorAll('.doc-block')) {
         const gutter = block.querySelector(':scope > .doc-gutter');
         delete block.dataset.flagged;
@@ -151,7 +164,8 @@ export function decorateDocFlags(view) {
             const end = fl.line_end ?? fl.line_start;
             if (!lines.some(([a, b]) => fl.line_start <= b && end >= a)) continue;
             block.dataset.flagged = colorClass(fl);
-            gutter.append(icon(fl));
+            gutter.append(icon(fl, 'l'));
+            if (open.has('l' + fl.id)) block.before(el('div', { class: 'flag-row', 'data-flag-row': fl.id }, flagPanel(fl, 'l')));
         }
     }
     showFlagFocus();
@@ -167,9 +181,10 @@ function lineText(fl) {
 }
 
 // The flags a commit's or file's card shows itself (logic.js cardFlags), a
-// line each: its icon, kind and sentence, which open its popup as a gutter
-// icon does, for a line flag where its lines are (with the path, on a
-// commit's card), which jumps to them, and buttons to read it aloud.
+// line each: its icon, kind and sentence, which open its panel under the
+// line as a gutter icon does above its line, for a line flag where its
+// lines are (with the path, on a commit's card), which jumps to them, and
+// buttons to read it aloud.
 export function cardFlagList(item, sections) {
     return flagSlot('div', () => {
         const list = cardFlags(review.flags, item.commit, item.file, sections);
@@ -178,13 +193,14 @@ export function cardFlagList(item, sections) {
             const where = (item.file ? '' : fl.path ?? '') + lineText(fl);
             const plan = where && flagPlan(fl, review);
             return el('li', { 'data-card-flag': fl.id },
-                icon(fl), ' ',
-                el('button', { class: 'link', 'data-flag': fl.id, title: 'Show this flag' }, el('strong', {}, fl.kind + ':'), ' ', fl.sentence),
+                icon(fl, 'c'), ' ',
+                el('button', { class: 'link', 'data-flag': fl.id, 'data-place': 'c', title: 'Show this flag', 'aria-expanded': String(open.has('c' + fl.id)) }, el('strong', {}, fl.kind + ':'), ' ', fl.sentence),
                 plan ? [' ', el('button', {
                     class: 'link where', title: 'Show the flagged lines',
                     onclick: () => goToFlag(fl, plan),
                 }, where)] : null,
-                ' ', speakControls(flagText(fl)));
+                ' ', speakControls(flagText(fl)),
+                open.has('c' + fl.id) ? flagPanel(fl, 'c') : null);
         }));
     });
 }
@@ -195,24 +211,7 @@ function goToFlag(fl, plan) {
     jumpToFlag(fl.id, () => navigate(plan)).catch(showError);
 }
 
-// ---- the popup ----
-
-// Closing the popup from the keyboard puts the focus back on the flag
-// that opened it, or on its icon drawn again since.
-function closePopup(refocus = false) {
-    const id = popup?.flagId;
-    const from = popup?.opener;
-    const home = popup?.home;
-    keepEdits();
-    popup?.remove();
-    popup = null;
-    if (!refocus || id == null) return;
-    // Icons are drawn again as flags change: find the one in the opener's
-    // place, its gutter cell or its card's list.
-    const sel = `[data-flag="${id}"]`;
-    const to = from?.isConnected ? from : (home?.isConnected && home.querySelector(sel)) || document.querySelector(sel);
-    to?.focus({ preventScroll: true });
-}
+// ---- the flag panel ----
 
 // act names what a button does across redraws, so the focus can stay on it.
 function toolButton(label, title, act, onclick) {
@@ -246,26 +245,24 @@ function commentForm(fl) {
     }, body, el('div', { class: 'buttons' }, send));
 }
 
-// Drawn again while the focus is in it, the focus stays: on the control of
-// the same act, else on the popup. Nothing typed is lost (drafts, edits).
-function drawPopup(fl) {
-    const focused = popup.contains(document.activeElement) ? document.activeElement : null;
-    const act = focused?.dataset.act ?? (focused?.matches('.flag-comment textarea') ? 'comment' : null);
+// A flag opened in place (place as in open): its color's meaning and kind,
+// whether the agent has yet to decide on it, its sentence, detail and the
+// reason its color last changed, the seen toggle, and its comments with a
+// box for another. Nothing typed is lost when it is drawn again (drafts,
+// edits).
+function flagPanel(fl, place) {
     const seen = !!seenMark(fl, me());
-    keepEdits();
-    popup.className = 'flag-popup ' + colorClass(fl);
-    popup.flagId = fl.id;
-    popup.replaceChildren(...[
+    return el('div', { class: 'flag-panel ' + colorClass(fl), 'data-flag-panel': place + fl.id, role: 'group', 'aria-label': 'Flag', tabindex: -1 },
         // The title wraps; the buttons keep one row, the close button with
         // the speech buttons.
         el('div', { class: 'fb-head' },
             el('span', { class: 'flag-title' },
-                icon(fl, false), ' ',
+                icon(fl), ' ',
                 el('strong', {}, capital(colorText(fl))), ' ',
                 el('span', { class: 'meta' }, fl.kind)),
             el('span', { class: 'flag-tools' },
                 speakControls(flagText(fl)),
-                el('button', { class: 'tool close', title: 'Close', onclick: () => closePopup(true) }, '×'))),
+                el('button', { class: 'tool close', type: 'button', title: 'Close', onclick: () => toggleFlag(place, fl, true) }, '×'))),
         fl.pending ? el('p', { class: 'flag-pending' }, 'The code under this flag changed; the agent has yet to keep, recolor or retire it.') : null,
         el('p', { class: 'flag-sentence' }, fl.sentence),
         fl.detail ? prose(fl.detail) : null,
@@ -275,35 +272,38 @@ function drawPopup(fl) {
                 keepMark(fl.id);
                 return markSeen(fl, !seen);
             })),
-        el('div', { class: 'flag-comments' }, flagComments(review.feedback, fl).map(fb => edits.get(String(fb.id)) ?? feedbackView(fb, '')), commentForm(fl)),
-    ].filter(Boolean));
-    if (!focused || document.activeElement === focused) return;
-    // An edit kept is the same field, moved: it takes the focus back.
-    if (popup.contains(focused)) return focused.focus({ preventScroll: true });
-    const again = act === 'comment' ? popup.querySelector('.flag-comment textarea') : act && popup.querySelector(`[data-act="${act}"]`);
-    (again && !again.disabled ? again : popup).focus({ preventScroll: true });
+        el('div', { class: 'flag-comments' }, flagComments(review.feedback, fl).map(fb => edits.get(String(fb.id)) ?? feedbackView(fb, '')), commentForm(fl)));
 }
 
-// Opening a flag's popup counts as seeing it. The focus moves into it, so
-// its controls are the next Tab away.
-function showPopup(fl, anchor) {
-    closePopup();
-    popup = el('div', { role: 'dialog', 'aria-label': 'Flag', tabindex: -1 });
-    popup.opener = anchor;
-    popup.home = anchor.closest('td.ln, .flag-slot');
-    drawPopup(fl);
-    document.body.append(popup);
-    const r = anchor.getBoundingClientRect();
-    const maxLeft = document.documentElement.clientWidth - popup.offsetWidth - 8;
-    popup.style.left = Math.max(8, Math.min(r.left, maxLeft)) + window.scrollX + 'px';
-    popup.style.top = r.bottom + window.scrollY + 4 + 'px';
-    popup.focus({ preventScroll: true });
-    if (!seenMark(fl, me())) markSeen(fl, true).catch(showError);
+// The opener of a flag's panel in a place: its gutter icon, or its line on
+// a card's or the summary's list.
+function openerOf(place, id) {
+    const sel = place === 'l' ? `.flag-icon[data-flag="${id}"][data-place="l"]` : `[data-flag="${id}"][data-place="${place}"]:not(.flag-icon)`;
+    return document.querySelector(sel) ?? document.querySelector(`[data-flag="${id}"][data-place="${place}"]`);
 }
 
-// A click on a gutter flag, or a card's flag line, opens its popup. Returns
-// whether the click was one.
-const FLAG_OPENER = '.flag-icon[data-flag], .card-flags [data-flag]';
+// Open or close a flag's panel. Opening it counts as seeing it, and moves
+// the focus into it, so its controls are the next Tab away; closing it from
+// the keyboard puts the focus back on its opener.
+function toggleFlag(place, fl, refocus = false) {
+    const key = place + fl.id;
+    const opening = !open.has(key);
+    // The reader's own choice: a walk step leaving the flag leaves it be.
+    if (walkOpened.get(fl.id) === key) walkOpened.delete(fl.id);
+    if (opening) open.add(key);
+    else open.delete(key);
+    redrawFlags();
+    if (opening) {
+        const panel = document.querySelector(`[data-flag-panel="${key}"]`);
+        panel?.focus({ preventScroll: true });
+        if (!seenMark(fl, me())) markSeen(fl, true).catch(showError);
+    }
+    else if (refocus) openerOf(place, fl.id)?.focus({ preventScroll: true });
+}
+
+// A click on a gutter flag, or on a card's or the summary's flag line, opens
+// or closes its panel. Returns whether the click was one.
+const FLAG_OPENER = '[data-flag][data-place]';
 
 export function flagClick(e) {
     const ic = e.target.closest(FLAG_OPENER);
@@ -311,17 +311,17 @@ export function flagClick(e) {
     // An icon drawn before its flag went away (a reload of the review) opens
     // nothing.
     const fl = review.flags.find(x => String(x.id) === ic.dataset.flag);
-    if (fl) showPopup(fl, ic);
+    if (fl) toggleFlag(ic.dataset.place, fl, e.detail === 0);
     return true;
 }
 
-// A click in the speech menu (a voice or speed for the flag being read)
-// leaves the popup open, and its reading going.
-document.addEventListener('click', e => {
-    if (popup && e.target.isConnected && !popup.contains(e.target) && !e.target.closest(`${FLAG_OPENER}, #speech_menu`)) closePopup();
-});
 document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') closePopup(true);
+    const panel = e.key === 'Escape' && e.target.closest?.('.flag-panel');
+    if (panel) {
+        const key = panel.dataset.flagPanel;
+        const fl = review.flags.find(x => String(x.id) === key.slice(1));
+        if (fl) toggleFlag(key[0], fl, true);
+    }
     else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.flag-icon[data-flag]')) {
         e.preventDefault();
         e.target.click();
@@ -342,12 +342,16 @@ function flagMarks(fl) {
     return names.length ? el('span', { class: 'flag-marks' }, ' seen by ' + names.join(', ')) : null;
 }
 
+// A flag on the summary's list: its sentence opens its panel under it, as
+// a card's flag line does; where it is goes to it.
 function flagItem(fl) {
     const plan = flagPlan(fl, review);
-    return el('li', {},
-        icon(fl, false), ' ',
-        plan ? el('button', { class: 'link', onclick: () => goToFlag(fl, plan) }, fl.sentence) : fl.sentence,
-        ' ', el('span', { class: 'meta' }, `${fl.kind}, ${flagWhere(fl)}`), flagMarks(fl));
+    return el('li', { 'data-list-flag': fl.id },
+        icon(fl, 's'), ' ',
+        el('button', { class: 'link', 'data-flag': fl.id, 'data-place': 's', title: 'Show this flag', 'aria-expanded': String(open.has('s' + fl.id)) }, fl.sentence),
+        ' ', el('span', { class: 'meta' }, `${fl.kind}, `, plan ? el('button', { class: 'link where', title: 'Go to the flag', onclick: () => goToFlag(fl, plan) }, flagWhere(fl)) : flagWhere(fl)),
+        flagMarks(fl),
+        open.has('s' + fl.id) ? flagPanel(fl, 's') : null);
 }
 
 // How many flags a walk would step through: mode 'f' those not seen, 'a'
@@ -413,17 +417,31 @@ export async function markSeen(fl, seen) {
 }
 
 // Redraw everything drawn from the flags' state: badges, card lists, the
-// summary's list, gutters, the open popup, the header and the walker.
+// summary's list, gutters, the open panels, the header and the walker.
 export function refreshFlags() {
+    redrawFlags();
+    syncWalkButtons();
+    showGuide();
+}
+
+// Draw the flags' parts again, open panels included. The focus in a panel
+// stays: on the control of the same act there, else on the panel.
+function redrawFlags() {
+    const focused = document.activeElement?.closest('.flag-panel') ? document.activeElement : null;
+    const key = focused?.closest('.flag-panel').dataset.flagPanel;
+    const act = focused?.dataset.act ?? (focused?.matches('.flag-comment textarea') ? 'comment' : focused?.matches('.speak-play') ? 'speak' : null);
+    keepEdits();
     for (const slot of document.querySelectorAll('.flag-slot')) fillSlot(slot);
     for (const t of $('main').querySelectorAll(LINE_TABLES)) decorateFlags(t);
     for (const v of $('main').querySelectorAll('.docs-view')) decorateDocFlags(v);
     showFlagFocus();
-    const fl = popup && review.flags.find(x => x.id === popup.flagId);
-    if (fl) drawPopup(fl);
-    else closePopup();
-    syncWalkButtons();
-    showGuide();
+    if (!focused || focused.isConnected) return focused?.focus({ preventScroll: true });
+    const panel = document.querySelector(`[data-flag-panel="${key}"]`);
+    if (!panel) return;
+    // An edit kept is the same field, moved: it takes the focus back.
+    if (panel.contains(focused)) return focused.focus({ preventScroll: true });
+    const again = act === 'comment' ? panel.querySelector('.flag-comment textarea') : act === 'speak' ? panel.querySelector('.speak-play') : act && panel.querySelector(`[data-act="${act}"]`);
+    (again && !again.disabled ? again : panel).focus({ preventScroll: true });
 }
 
 // The header's Walk new and Walk all, with their counts; hidden with no
@@ -435,21 +453,33 @@ export function syncWalkButtons() {
 
 // ---- the flag jumped to ----
 
-// A flag link or a walker step marks its flag where it lands: the flagged
-// lines, with a callout with its sentence just above them, or for a
-// whole-file or commit flag its line on the card, tinted in the flag's color
-// with a thick bar. The mark lasts while the URL is the one the
-// jump made, so any other navigation, the walker's next step included, drops
-// it. On arrival the page scrolls the target below the stuck heads, into the
-// upper part of the screen, and the callout pulses.
+// A flag link or a walker step opens its flag's panel where it lands, above
+// the flagged lines or under its line on a card, and marks it there: the
+// lines, or the card's line, tinted in the flag's color with a thick bar.
+// The mark lasts while the URL is the one the jump made, so any other
+// navigation, the walker's next step included, drops it; a panel a walk
+// step opened closes as the walk moves off the flag (closeWalked), one open
+// before stays. On arrival the page scrolls the target below the stuck
+// heads, into the upper part of the screen, and the panel or line pulses.
 let focus = null;
 // The arrival pulse's length (review.css: four half-second swings).
 const PULSE_MS = 2000;
 let pulseEnd = 0;
+// The panels walk steps opened, by flag id.
+const walkOpened = new Map();
 
-// Jump to flag id by calling nav, which navigates to it.
-export async function jumpToFlag(id, nav) {
-    focus = { id, hash: null, arrive: true };
+// Jump to flag id by calling nav, which navigates to it; walk says a walk
+// step jumps, whose panel closes again as the walk leaves it.
+export async function jumpToFlag(id, nav, walk = false) {
+    const fl = review.flags.find(x => x.id === id);
+    const key = fl && (flagPlan(fl, review)?.reveal ? 'l' : 'c') + id;
+    // The panel the last link opened closes as this jump goes elsewhere.
+    if (focus?.opened && focus.opened !== key) dropPanel(focus.opened);
+    const opening = fl && !open.has(key);
+    if (opening) open.add(key);
+    if (opening && walk) walkOpened.set(id, key);
+    // A link's panel closes with its mark, as the reader goes elsewhere.
+    focus = { id, hash: null, arrive: true, opened: opening && !walk ? key : null };
     try {
         // A flag's plan sets the URL before navigating awaits anything, so
         // the jump's URL is known now, before the reader can go elsewhere.
@@ -463,34 +493,47 @@ export async function jumpToFlag(id, nav) {
     }
 }
 
+// Close the panel open under key where it is, drawing nothing else again.
+function dropPanel(key) {
+    if (!key || !open.delete(key)) return;
+    for (const p of document.querySelectorAll(`[data-flag-panel="${key}"]`)) (p.closest('.flag-row') ?? p).remove();
+    for (const o of document.querySelectorAll(`[data-flag="${key.slice(1)}"][data-place="${key[0]}"]`)) o.setAttribute('aria-expanded', 'false');
+}
+
+// The walk has moved off flag id: close the panel its step opened.
+export function closeWalked(id) {
+    const key = walkOpened.get(id);
+    if (!key) return;
+    walkOpened.delete(id);
+    open.delete(key);
+    redrawFlags();
+}
+
 // Mark the flag jumped to, and drop marks of any other; called as line
 // tables fill and once the page settles (settled), which places an arrival
 // unless the reader scrolled meanwhile (still false), as apply() does.
 export function showFlagFocus(settled = false, still = true) {
     for (const x of document.querySelectorAll('[data-flag-focus]')) x.removeAttribute('data-flag-focus');
-    for (const x of document.querySelectorAll('.flag-callout-row, .flag-callout')) x.remove();
-    for (const x of document.querySelectorAll('.card-flags .flag-arrive')) x.classList.remove('flag-arrive');
-    if (focus?.hash !== location.hash) focus = null;
+    for (const x of document.querySelectorAll('.flag-arrive')) x.classList.remove('flag-arrive');
+    if (focus && focus.hash !== location.hash) {
+        dropPanel(focus.opened);
+        focus = null;
+    }
     const fl = focus && review.flags.find(x => x.id === focus.id);
     const at = fl && focusTarget(fl);
     if (at) for (const x of at.marks) x.dataset.flagFocus = colorClass(fl);
     // Drawn again (a flag's state changed) while it pulses: it pulses on.
-    if (at && performance.now() < pulseEnd) at.callout.classList.add('flag-arrive');
+    if (at && performance.now() < pulseEnd) at.pulse.classList.add('flag-arrive');
     if (!settled || !focus?.arrive) return;
     focus.arrive = false;
     if (!at) return;
-    at.callout.classList.add('flag-arrive');
+    at.pulse.classList.add('flag-arrive');
     pulseEnd = performance.now() + PULSE_MS;
     if (still) bringIntoView(at.top);
 }
 
-function callout(fl) {
-    return el('div', { class: 'flag-callout ' + colorClass(fl), role: 'note' },
-        el('span', { class: 'flag-icon ' + colorClass(fl), title: capital(colorText(fl)) }, '⚑'), ' ', el('strong', {}, fl.kind + ':'), ' ', fl.sentence);
-}
-
-// What to mark for a flag ({ marks, callout, top }, top the element to
-// scroll to), placing the callout; null while the target is not drawn.
+// What to mark for a flag ({ marks, pulse, top }, pulse the element that
+// pulses, top the one to scroll to); null while the target is not drawn.
 function focusTarget(fl) {
     const plan = flagPlan(fl, review);
     if (!plan) return null;
@@ -510,18 +553,15 @@ function focusTarget(fl) {
     }
     // A whole-file or commit flag, or lines its panel does not show (no line
     // changes, a binary file, an error): its line on the card, or, on a card
-    // with none (a file its commit did not change), a callout under the head.
+    // with none (a file its commit did not change), the card's head.
     const line = card.querySelector(`:scope > .flag-slot > .card-flags [data-card-flag="${fl.id}"]`);
-    if (line) return { marks: [line], callout: line, top: line };
+    if (line) return { marks: [line], pulse: line, top: line };
     const head = card.querySelector(':scope > .head');
-    if (!head) return null;
-    const note = callout(fl);
-    head.after(note);
-    return { marks: [head], callout: note, top: card };
+    return head && { marks: [head], pulse: head, top: card };
 }
 
 // The flagged rows of a line table, or their side's cells side by side, and
-// a callout row above the first.
+// the flag's panel open above the first.
 function lineTarget(fl, table, side) {
     const split = table.classList.contains('split');
     const rows = [];
@@ -530,11 +570,9 @@ function lineTarget(fl, table, side) {
         if (row) rows.push(row);
     }
     if (!rows.length) return null;
-    const note = callout(fl);
-    const tr = el('tr', { class: 'flag-callout-row' }, el('td', { colspan: rows[0].cells.length }, note));
-    rows[0].before(tr);
+    const row = table.querySelector(`tr.flag-row[data-flag-row="${fl.id}"]`);
     const marks = split ? rows.flatMap(r => (side === 'old' ? [r.cells[0], r.cells[1]] : [r.cells[2], r.cells[3]])) : rows;
-    return { marks, callout: note, top: tr };
+    return { marks, pulse: row?.querySelector('.flag-panel') ?? rows[0], top: row ?? rows[0] };
 }
 
 // Scroll el into the upper part of the screen, below the heads stuck over

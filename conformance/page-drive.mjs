@@ -149,12 +149,13 @@ const hash = () => js('location.hash');
 const param = k => `new URLSearchParams(location.hash.slice(1)).get(${JSON.stringify(k)})`;
 const exportData = () => js(`fetch('api/feedback').then(r => r.json())`);
 // The flag a jump marked: the elements marked (each matching one of sels and
-// marked in color), its one callout (holding text) placed by where(callout),
-// shown in the top half of the screen with no stuck head over it, pulsing.
+// marked in color), its panel open above its lines (holding text) placed by
+// where(panel), shown in the top half of the screen with no stuck head over
+// it, pulsing.
 const focused = (sels, color, text, where) => js(`(() => {
     const marks = [...document.querySelectorAll('[data-flag-focus]')];
     const want = ${JSON.stringify(sels)}.map(s => document.querySelector(s));
-    const calls = document.querySelectorAll('.flag-callout');
+    const calls = document.querySelectorAll('.flag-row .flag-panel');
     const c = calls[0];
     const r = c?.getBoundingClientRect();
     const hit = r && document.elementFromPoint(r.left + 20, r.top + 4);
@@ -168,7 +169,7 @@ const focused = (sels, color, text, where) => js(`(() => {
 })()`);
 // A whole-file or commit flag a jump marked: its line on the card (sel), and
 // nothing else, holding text, in the top half of the screen with no stuck
-// head over it, pulsing; no callout.
+// head over it, pulsing; no panel open at any lines.
 const focusedLine = (sel, color, text) => js(`(() => {
     const marks = [...document.querySelectorAll('[data-flag-focus]')];
     const li = document.querySelector(${JSON.stringify(sel)});
@@ -176,7 +177,7 @@ const focusedLine = (sel, color, text) => js(`(() => {
     const hit = r && document.elementFromPoint(r.left + 20, r.top + 4);
     const out = {
         marks: marks.length === 1 && marks[0] === li && li.dataset.flagFocus === ${JSON.stringify(color)},
-        text: !!li?.textContent.includes(${JSON.stringify(text)}) && !document.querySelector('.flag-callout'),
+        text: !!li?.textContent.includes(${JSON.stringify(text)}) && !document.querySelector('.flag-row'),
         shown: !!(hit && li.contains(hit)) && r.top < innerHeight / 2,
         pulse: !!li?.classList.contains('flag-arrive'),
     };
@@ -184,11 +185,10 @@ const focusedLine = (sel, color, text) => js(`(() => {
 })()`);
 // A card's own line for flag id.
 const cardFlag = (card, id) => `${card} > .flag-slot > ul.card-flags > li[data-card-flag="${id}"]`;
-const unfocusedExpr = `!document.querySelector('[data-flag-focus], .flag-callout')`;
-const flagLink = start => js(`[...document.querySelectorAll('#summary .flag-list button')].find(b => b.textContent.startsWith(${JSON.stringify(start)})).click()`);
-// The callout of lines sits in a row just above the first, of a head just under it.
+const unfocusedExpr = `!document.querySelector('[data-flag-focus], .flag-row, .card-flags .flag-panel')`;
+const flagLink = start => js(`[...document.querySelectorAll('#summary .flag-list li')].find(li => li.querySelector('button.link[data-flag]').textContent.startsWith(${JSON.stringify(start)})).querySelector('.where').click()`);
+// The panel of lines sits in a row just above the first.
 const aboveRow = sel => `c => c.closest('tr').nextElementSibling === ${q(sel)}`;
-const underHead = sel => `c => c.previousElementSibling === ${q(sel)}`;
 // The element before n, skipping a card's empty flag list (drawn when it has
 // flags to show).
 const prevShown = n => `(n => { let p = n.previousElementSibling; while (p?.matches('.flag-slot:empty')) p = p.previousElementSibling; return p })(${n})`;
@@ -430,9 +430,22 @@ try {
         === JSON.stringify(['Red flags, probably a problem', 'Yellow flags, a reviewer may object']));
     check('no number shows on or beside any flag icon', await js(`[...document.querySelectorAll('.flag-icon')].every(i => i.textContent === '⚑' && !/\\d/.test(i.nextSibling?.textContent?.trim()?.[0] ?? ''))`));
     check('collapsed groups hide their flags', await js(`[...document.querySelectorAll('#summary .flag-list li')].every(li => !li.checkVisibility())`));
-    check('a group in commit order', JSON.stringify(await js(`[...${q('#summary details.flag-group.flag-red')}.querySelectorAll('li .link')].map(b => b.textContent.slice(0, 12))`))
+    check('a group in commit order', JSON.stringify(await js(`[...${q('#summary details.flag-group.flag-red')}.querySelectorAll('li > .link[data-flag]')].map(b => b.textContent.slice(0, 12))`))
         === JSON.stringify(['greet return', 'The README w']));
     check("another reviewer's seen mark is listed", await js(`[...document.querySelectorAll('#summary .flag-list li')].some(li => li.textContent.includes('The README') && li.querySelector('.flag-marks')?.textContent === ' seen by Bob Other')`));
+    // A flag on the list opens in place under its line, as on a card.
+    await js(`${q('#summary details.flag-group.flag-red')}.open = true`);
+    const readmeItem = `[...document.querySelectorAll('#summary .flag-list li')].find(li => li.textContent.includes('The README'))`;
+    await js(`${readmeItem}.querySelector('button.link[data-flag]').click()`);
+    check("a summary flag's sentence opens its panel under it", await waitFor(`(li => !!li.querySelector(':scope > .flag-panel') && li.querySelector('button.link[data-flag]').getAttribute('aria-expanded') === 'true')(${readmeItem})`));
+    // Opening it marked it seen; the list shows that, and Mark unseen in it
+    // undoes it.
+    check('which marks it seen by you', await waitFor(`${readmeItem}.querySelector('.flag-marks')?.textContent.includes('you')`));
+    await js(`[...${readmeItem}.querySelectorAll('.flag-panel button')].find(b => b.textContent === 'Mark unseen').click()`);
+    await waitFor(`!${readmeItem}.querySelector('.flag-marks')?.textContent.includes('you')`);
+    await js(`${readmeItem}.querySelector('button.link[data-flag]').click()`);
+    check('and closes it', await waitFor(`!(${readmeItem}).querySelector('.flag-panel')`));
+    await js(`${q('#summary details.flag-group.flag-red')}.open = false`);
     check('tree badges count their flags', await js(`(b => b && b.classList.contains('flag-yellow') && b.textContent)(${q(`li[data-node="c${c8}"] > .node .badge`)}) === '1' && (b => b && b.classList.contains('flag-yellow') && b.textContent)(${q(`li[data-node="c${c1}"] > .node .badge`)}) === '3'`));
     await click('#summary details.flag-group.flag-red > summary');
     check('a group expands', await waitFor(`${q('#summary details.flag-group.flag-red')}.open && ${q('#summary details.flag-group.flag-red li')}.checkVisibility()`));
@@ -444,7 +457,7 @@ try {
     await waitFor(`!${q('#summary details.flag-group.flag-red')}.open`);
 
     check('no flag settings in the header', await js(`!${q('#flag_view')} && !${q('#flag_min')}`));
-    check('a comment on a flag shows only in its popup', await js(`!${q('#summary .notes')}.textContent.includes('Is the markup tested?')`));
+    check('a comment on a flag shows only in its panel', await js(`!${q('#summary .notes')}.textContent.includes('Is the markup tested?')`));
 
     // ---- the journal ----
     // The agent's journal entries: last on the page, closed, not flags.
@@ -529,67 +542,70 @@ try {
         await js(`${q(`.panel table.code-view[data-fid="${f4}"] tr[data-new="10"]`)}.getBoundingClientRect().top`));
     check('highlight cleared on step change', await js(`document.querySelectorAll('.hl').length`) === 0);
 
-    // flag popup on the step's file view
+    // flag panel on the step's file view
     const greetIcon = `.panel table.code-view[data-fid="${f4}"] .flag-icon[data-flag="${flag1}"]`;
     check("flag icon title gives its color's meaning and the sentence; a speech mark for its comment, no eye yet",
         await js(`(i => i.title === 'Red flag, probably a problem: greet returns a heredoc with markup, which the spec did not ask for. (comments)' && !!i.querySelector('.flag-mark.talk') && !i.querySelector('.flag-mark.eye'))(${q(greetIcon)})`),
         await js(`${q(greetIcon)}.title`));
     check('flagged rows carry the gutter bar in its color', await js(`document.querySelectorAll('.panel table.code-view[data-fid="${f4}"] td[data-flagged="flag-red"]').length`) === 5);
     await click(greetIcon);
-    const popupText = () => js(`${q('.flag-popup')}?.textContent ?? ''`);
-    check("flag popup: its color's meaning, kind, sentence, detail, the seen control, comments and a box; no unflag",
-        await waitFor(`(p => p && ['Red flag, probably a problem', 'deviation', 'greet returns a heredoc', 'plain greeting', 'Is the markup tested?', 'Mark'].every(t => p.textContent.includes(t)) && !p.textContent.includes('Unflag') && !!p.querySelector('.flag-comment textarea'))(${q('.flag-popup')})`),
-        await popupText());
-    check('opening it marks the flag seen: an eye on its icon', await waitFor(`!!${q(greetIcon + ' .flag-mark.eye')} && ${q('.flag-popup')}.textContent.includes('Mark unseen')`), await popupText());
+    const panelText = () => js(`${q('.flag-panel')}?.textContent ?? ''`);
+    check("flag panel: its color's meaning, kind, sentence, detail, the seen control, comments and a box; no unflag",
+        await waitFor(`(p => p && ['Red flag, probably a problem', 'deviation', 'greet returns a heredoc', 'plain greeting', 'Is the markup tested?', 'Mark'].every(t => p.textContent.includes(t)) && !p.textContent.includes('Unflag') && !!p.querySelector('.flag-comment textarea'))(${q('.flag-panel')})`),
+        await panelText());
+    check('it opens right above the flagged line, as a note does', await js(`(r => !!r && r.matches('tr.flag-row') && r.nextElementSibling?.dataset.new === '10')(${q(`.panel table.code-view[data-fid="${f4}"] .flag-panel`)}?.closest('tr'))`));
+    check('opening it marks the flag seen: an eye on its icon', await waitFor(`!!${q(greetIcon + ' .flag-mark.eye')} && ${q('.flag-panel')}.textContent.includes('Mark unseen')`), await panelText());
     // The close button stays on the row of the speech buttons, the title
     // wrapping beside them instead.
-    const closeRow = `(p => p && (([a, b]) => Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2) < 3 && a.right <= b.left)([p.querySelector('.speak-stop'), p.querySelector('.close')].map(x => x.getBoundingClientRect())))(${q('.flag-popup')})`;
-    check("the popup's close button shares the speech buttons' row", await js(closeRow), await js(`${q('.flag-popup .fb-head')}?.outerHTML`));
-    await shot('04-flag-popup');
-    await js(`(t => { t.value = 'Keep the markup.'; t.closest('form').requestSubmit() })(${q('.flag-popup .flag-comment textarea')})`);
-    check('a comment added in the popup shows in its thread', await waitFor(`${q('.flag-popup')}?.textContent.includes('Keep the markup.')`), await popupText());
+    const closeRow = `(p => p && (([a, b]) => Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2) < 3 && a.right <= b.left)([p.querySelector('.speak-stop'), p.querySelector('.close')].map(x => x.getBoundingClientRect())))(${q('.flag-panel')})`;
+    check("the panel's close button shares the speech buttons' row", await js(closeRow), await js(`${q('.flag-panel .fb-head')}?.outerHTML`));
+    await shot('04-flag-panel');
+    await js(`(t => { t.value = 'Keep the markup.'; t.closest('form').requestSubmit() })(${q('.flag-panel .flag-comment textarea')})`);
+    check('a comment added in the panel shows in its thread', await waitFor(`${q('.flag-panel')}?.textContent.includes('Keep the markup.')`), await panelText());
     check('and is feedback on the flag', (await exportData()).feedback.some(f => f.target === 'flag' && f.body === 'Keep the markup.' && f.flag?.note === R.flags.find(x => x.id === flag1).note_id));
-    await js(`[...${q('.flag-popup')}.querySelectorAll('button')].find(b => b.textContent === 'Mark unseen').click()`);
-    check('mark unseen: the eye goes', await waitFor(`!${q(greetIcon + ' .flag-mark.eye')} && ${q('.flag-popup')}.textContent.includes('Mark seen')`), await popupText());
+    await js(`[...${q('.flag-panel')}.querySelectorAll('button')].find(b => b.textContent === 'Mark unseen').click()`);
+    check('mark unseen: the eye goes', await waitFor(`!${q(greetIcon + ' .flag-mark.eye')} && ${q('.flag-panel')}.textContent.includes('Mark seen')`), await panelText());
     await click('#summary h2');
-    check('popup closes on outside click', await waitFor(`!${q('.flag-popup')}`));
+    check('a click elsewhere leaves it open', await js(`!!${q('.flag-panel')}`));
+    await click(greetIcon);
+    check('its icon clicked again closes it', await waitFor(`!${q('.flag-panel')}`));
     // An icon left from before its flag went away opens nothing, and throws
     // nothing.
     const errorsBefore = errors.length;
-    await js(`(i => { i.className = 'flag-icon'; i.dataset.flag = '-1'; ${q(greetIcon)}.after(i); i.click(); i.remove() })(document.createElement('span'))`);
+    await js(`(i => { i.className = 'flag-icon'; i.dataset.flag = '-1'; i.dataset.place = 'l'; ${q(greetIcon)}.after(i); i.click(); i.remove() })(document.createElement('span'))`);
     await sleep(100);
-    check('a stale flag icon opens no popup and throws nothing', await js(`!${q('.flag-popup')}`) && errors.length === errorsBefore, errors.slice(errorsBefore));
+    check('a stale flag icon opens no panel and throws nothing', await js(`!${q('.flag-panel')}`) && errors.length === errorsBefore, errors.slice(errorsBefore));
 
-    // Nothing typed in the popup is lost to a redraw or a reopen.
+    // Nothing typed in the panel is lost to a redraw or a reopen.
     const typeIn = (sel, text) => js(`(t => { t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input', { bubbles: true })) })(${q(sel)})`);
-    const popupButton = label => js(`[...${q('.flag-popup')}.querySelectorAll('button')].find(b => b.textContent === ${JSON.stringify(label)}).click()`);
-    const typed = () => js(`${q('.flag-popup .flag-comment textarea')}?.value`);
+    const panelButton = label => js(`[...${q('.flag-panel')}.querySelectorAll('button')].find(b => b.textContent === ${JSON.stringify(label)}).click()`);
+    const typed = () => js(`${q('.flag-panel .flag-comment textarea')}?.value`);
     await click(greetIcon);
-    await waitFor(`${q('.flag-popup')}?.textContent.includes('Mark unseen')`);
-    await typeIn('.flag-popup .flag-comment textarea', 'Back on the list');
-    await popupButton('Mark unseen');
-    check('a draft survives the popup redrawn by the seen toggle', await waitFor(`${q('.flag-popup')}.textContent.includes('Mark seen')`) && await typed() === 'Back on the list', await typed());
-    await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
-    await waitFor(`!${q('.flag-popup')}`);
+    await waitFor(`${q('.flag-panel')}?.textContent.includes('Mark unseen')`);
+    await typeIn('.flag-panel .flag-comment textarea', 'Back on the list');
+    await panelButton('Mark unseen');
+    check('a draft survives the panel redrawn by the seen toggle', await waitFor(`${q('.flag-panel')}.textContent.includes('Mark seen')`) && await typed() === 'Back on the list', await typed());
+    await js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await waitFor(`!${q('.flag-panel')}`);
     await click(greetIcon);
-    check('and closing and reopening it', await waitFor(`!!${q('.flag-popup .flag-comment textarea')}`) && await typed() === 'Back on the list', await typed());
-    await js(`${q('.flag-popup .flag-comment textarea')}.closest('form').requestSubmit()`);
-    check('sending clears it', await waitFor(`${q('.flag-popup .flag-comments')}.textContent.includes('Back on the list') && ${q('.flag-popup .flag-comment textarea')}.value === ''`), await typed());
-    await js(`[...${q('.flag-popup .flag-comments')}.querySelectorAll('.fb')].find(f => f.textContent.includes('Back on the list')).querySelector('.fb-head button').click()`);
-    await typeIn('.flag-popup .flag-comments .fb form textarea', 'Back on the list, edited');
-    await popupButton('Mark unseen');
-    check('a comment edit left open survives a redraw', await waitFor(`${q('.flag-popup')}.textContent.includes('Mark seen')`)
-        && await js(`${q('.flag-popup .flag-comments .fb form textarea')}?.value`) === 'Back on the list, edited');
-    await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
-    await waitFor(`!${q('.flag-popup')}`);
+    check('and closing and reopening it', await waitFor(`!!${q('.flag-panel .flag-comment textarea')}`) && await typed() === 'Back on the list', await typed());
+    await js(`${q('.flag-panel .flag-comment textarea')}.closest('form').requestSubmit()`);
+    check('sending clears it', await waitFor(`${q('.flag-panel .flag-comments')}.textContent.includes('Back on the list') && ${q('.flag-panel .flag-comment textarea')}.value === ''`), await typed());
+    await js(`[...${q('.flag-panel .flag-comments')}.querySelectorAll('.fb')].find(f => f.textContent.includes('Back on the list')).querySelector('.fb-head button').click()`);
+    await typeIn('.flag-panel .flag-comments .fb form textarea', 'Back on the list, edited');
+    await panelButton('Mark unseen');
+    check('a comment edit left open survives a redraw', await waitFor(`${q('.flag-panel')}.textContent.includes('Mark seen')`)
+        && await js(`${q('.flag-panel .flag-comments .fb form textarea')}?.value`) === 'Back on the list, edited');
+    await js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await waitFor(`!${q('.flag-panel')}`);
     await click(greetIcon);
-    check('and a reopen', await waitFor(`${q('.flag-popup .flag-comments .fb form textarea')}?.value === 'Back on the list, edited'`));
-    await js(`[...${q('.flag-popup .flag-comments .fb form')}.querySelectorAll('button')].find(b => b.textContent === 'Cancel').click()`);
-    await waitFor(`${q('.flag-popup')}.textContent.includes('Mark unseen')`);
-    await popupButton('Mark unseen');
-    await waitFor(`${q('.flag-popup')}.textContent.includes('Mark seen')`);
-    await click('#summary h2');
-    await waitFor(`!${q('.flag-popup')}`);
+    check('and a reopen', await waitFor(`${q('.flag-panel .flag-comments .fb form textarea')}?.value === 'Back on the list, edited'`));
+    await js(`[...${q('.flag-panel .flag-comments .fb form')}.querySelectorAll('button')].find(b => b.textContent === 'Cancel').click()`);
+    await waitFor(`${q('.flag-panel')}.textContent.includes('Mark unseen')`);
+    await panelButton('Mark unseen');
+    await waitFor(`${q('.flag-panel')}.textContent.includes('Mark seen')`);
+    await click(greetIcon);
+    await waitFor(`!${q('.flag-panel')}`);
 
     await click('#guide_next');
     check('step 7 view with highlight', await waitFor(`!!${q(`.panel table.code-view[data-fid="${f5}"] tr.hl[data-new="4"]`)}`));
@@ -700,7 +716,7 @@ try {
     const shows0 = `!!${q(`.panel table.code-view[data-fid="${f4}"] tr[data-new="10"]`)}`;
     check('the flag is shown, as a guide flag step shows it', await waitFor(shows0), await hash());
     const greetRows = [10, 11, 12, 13, 14].map(n => `.panel table.code-view[data-fid="${f4}"] tr[data-new="${n}"]`);
-    await waitFor(`!!${q('.flag-callout')}`);
+    await waitFor(`!!${q('.flag-row .flag-panel')}`);
     check('the walker marks its flag\'s lines, its sentence above them, in view',
         await focused(greetRows, 'flag-red', walk[0].commentary, aboveRow(greetRows[0])) === true, await focused(greetRows, 'flag-red', walk[0].commentary, aboveRow(greetRows[0])));
     check('arriving at a flag does not mark it seen', JSON.stringify(await seenBy(walk[0].flag)) === '[]');
@@ -711,6 +727,7 @@ try {
     check('the next step marks its whole-file flag on its line on the file card, and only it',
         await waitFor(`${param('g')} === '${String(readme.flag)}' && !!${q(f8line + '[data-flag-focus]')}`)
         && await focusedLine(f8line, 'flag-red', readme.commentary) === true, await focusedLine(f8line, 'flag-red', readme.commentary));
+    check('the step opened the flag under its card line, and closed the one it left', await js(`!!${q(f8line + ' > .flag-panel')} && !${q(`[data-flag-panel="l${walk[0].flag}"]`)}`));
     check("the next flag; another reviewer's seen mark shown", await waitFor(`${q('#guide_text')}.textContent === ${JSON.stringify(readme.commentary)}`)
         && (await bar())[6] === 'Seen by Bob Other', await bar());
     check('moving on marked the flag left seen', await seenSoon(walk[0].flag) && JSON.stringify(await seenBy(walk[0].flag)) === JSON.stringify([me]));
@@ -739,6 +756,23 @@ try {
     await click('#walk_mark');
     check('mark seen again', await waitFor(`${q('#walk_mark')}.textContent === 'Mark unseen'`) && JSON.stringify(await seenBy(walk[0].flag)) === JSON.stringify([me]));
     check('the summary flag list shows it', await js(`[...document.querySelectorAll('#summary .flag-list li')].some(li => li.textContent.includes(${JSON.stringify(walk[0].commentary)}) && li.querySelector('.flag-marks')?.textContent === ' seen by you')`));
+    // A panel the reader opens on a step is the reader's: moving on leaves it
+    // open.
+    const greetIconW = `${greetRows[0]} .flag-icon[data-flag="${walk[0].flag}"]`;
+    await click(greetIconW);
+    await waitFor(`!${q(`[data-flag-panel="l${walk[0].flag}"]`)}`);
+    await click(greetIconW);
+    await waitFor(`!!${q(`[data-flag-panel="l${walk[0].flag}"]`)}`);
+    await click('#guide_next');
+    await waitFor(`${param('g')} === '${String(readme.flag)}'`);
+    // The step left took its file away; opened again from the tree, the
+    // panel is still open there.
+    await click(`li[data-node="f${f4}"] > .node > .link`);
+    check('a panel the reader opened stays open as the walk moves on', await waitFor(`!!${q(`.panel table[data-fid="${f4}"] [data-flag-panel="l${walk[0].flag}"]`)}`), await hash());
+    await click(`.panel table[data-fid="${f4}"] .flag-icon[data-flag="${walk[0].flag}"]`);
+    await waitFor(`!${q(`[data-flag-panel="l${walk[0].flag}"]`)}`);
+    await click('#guide_back');
+    await waitFor(`${param('g')} === '${gOf(0)}' && !!${q('.flag-row .flag-panel')}`);
     await shot('13-flag-walk');
     check('after a reload the walk stays on the flag shown, though seen; the other seen one is left out', await load(await hash())
         && await waitFor(`${q('#guide_text')}.textContent === ${JSON.stringify(walk[0].commentary)} && ${q('#guide_count')}.textContent === '1 / ${walk.length - 1}' && ${q('#walk_mark')}.textContent === 'Mark unseen' && ${shows0}`), await bar());
@@ -991,7 +1025,7 @@ try {
 
     // ---- flags list navigation ----
     await load();
-    await js(`[...document.querySelectorAll('#summary .flag-list button')].find(b => b.textContent.startsWith('A test showed')).click()`);
+    await js(`[...document.querySelectorAll('#summary .flag-list li')].find(li => li.querySelector('button.link[data-flag]').textContent.startsWith('A test showed')).querySelector('.where').click()`);
     check("flag link opens the file's source at the line", await waitFor(`${param('c' + c1)} === 'f${f1}' && !!${q(`.panel table.code-view[data-fid="${f1}"] .flag-icon[data-flag="${flag5}"]`)}`));
     check("a flag link keeps the commit's other files listed", await js(`document.querySelectorAll('#c${c1} .files > .file').length === ${C1.files.length}`));
     check('flag line scrolled into view', await waitFor(`(r => r.top > 0 && r.bottom < innerHeight)(${q(`.panel table[data-fid="${f1}"] tr[data-new="5"]`)}.getBoundingClientRect())`));
@@ -1008,10 +1042,10 @@ try {
     check('on its source, an added file having no diff tab', await js(`!!${q(`#f${f1} > .panel table.code-view`)}`)
         && (await docsTab(f1) ? await tabsOf(`#f${f1}`) === 'source*|docs' : await js(`!${q(`#f${f1} > .head .tabs`)}`)), await hash());
     check("its bar is thicker than a guide highlight's", await js(`getComputedStyle(${q(f1row + ' > td.ln')}).boxShadow.includes('10px')`));
-    check('the pulse runs', await js(`getComputedStyle(${q('.flag-callout')}).animationName`) === 'flag-arrive');
+    check('the pulse runs', await js(`getComputedStyle(${q('.flag-row .flag-panel')}).animationName`) === 'flag-arrive');
     await shot('20-flag-focus-line');
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-    check('and stays still for a reader who asks for reduced motion', await js(`getComputedStyle(${q('.flag-callout')}).animationName`) === 'none');
+    check('and stays still for a reader who asks for reduced motion', await js(`getComputedStyle(${q('.flag-row .flag-panel')}).animationName`) === 'none');
     await send('Emulation.setEmulatedMedia', { features: [] });
     await flagLink('The README was not');
     const readmeLine = cardFlag(`#f${f8}`, flagOf('The README was not'));
@@ -1090,9 +1124,9 @@ try {
     // so every flag its badge counts can be found on it.
     // Each line's text, less its read-aloud buttons.
     const cardFlagText = card => js(`[...document.querySelectorAll(${JSON.stringify(card + ' > .flag-slot > ul.card-flags > li')})].map(li => (c => (c.querySelector('.speak')?.remove(), c.textContent.trim()))(li.cloneNode(true)))`);
-    const popupOf = async (card, id) => {
+    const panelOf = async (card, id) => {
         await click(cardFlag(card, id) + ' > [data-flag]');
-        return waitFor(`(p => p && p.textContent.includes(${JSON.stringify(R.flags.find(f => f.id === id).sentence)}))(${q('.flag-popup')})`);
+        return waitFor(`(p => p && p.textContent.includes(${JSON.stringify(R.flags.find(f => f.id === id).sentence)}))(${q('.flag-panel')})`);
     };
     // The open flags a file's badge counts, and those its source's gutter
     // and its card's flag lines show.
@@ -1106,11 +1140,11 @@ try {
     check('a whole-file flag, and a line flag in none of its sections with its lines, show on the file card: icon, kind and sentence',
         JSON.stringify(await cardFlagText(`#f${f4}`)) === JSON.stringify(['⚑ assumption: Assumed nothing else reads the name field directly.',
             '⚑ other: The constructor is unchanged; callers still pass a name. :5']), await cardFlagText(`#f${f4}`));
-    check('clicking one opens its popup', await popupOf(`#f${f4}`, fAssumed));
-    await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+    check('clicking one opens its panel', await panelOf(`#f${f4}`, fAssumed));
+    await js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
     const [badge, found] = await reachable(f4);
     check("the file's badge counts what its source and card show", badge === 3 && found === badge, [badge, found]);
-    // The popup just opened marked the whole-file flag seen; it stays on the
+    // The panel just opened marked the whole-file flag seen; it stays on the
     // card, with its eye, and counted.
     check('a flag just seen stays on its card, with its eye, and counted', await waitFor(`!!${q(cardFlag(`#f${f4}`, fAssumed) + ' .flag-icon.seen .flag-mark.eye')}
         && ${q(`#f${f4} > .head .row .badge`)}?.textContent === '3'`), await reachable(f4));
@@ -1120,35 +1154,39 @@ try {
     const newRow = `.panel table[data-fid="${f4}"] tr[data-new="5"]`;
     check("a line flag's lines jump to them, marked, on the source tab", await waitFor(`${param('c' + c2)} === 'f${f4}~v' && !!${q(newRow + '[data-flag-focus]')}`)
         && await focused([newRow], 'flag-yellow', 'The constructor is unchanged', aboveRow(newRow)) === true, await hash());
-    // The keyboard: Space opens a gutter flag's popup and the focus moves
-    // into it; using a control there, which draws the popup and every icon
+    // The keyboard: Space opens a gutter flag's panel and the focus moves
+    // into it; using a control there, which draws the panel and every icon
     // again, keeps the focus in it; Escape brings the focus back to the icon
     // that opened it, not the same flag's icon on its card above.
     const ctorIcon = `${newRow} .flag-icon[data-flag="${flagOf('The constructor is unchanged')}"]`;
+    check('the link opened its panel above its lines', await js(`!!${q('.flag-row .flag-panel')}`));
     await js(`${q(ctorIcon)}.focus()`);
     await js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))`);
-    check("Space opens a gutter flag's popup, the focus in it", await waitFor(`!!${q('.flag-popup')} && ${q('.flag-popup')}.contains(document.activeElement)`));
-    await js(`(b => { b.focus(); b.click() })([...${q('.flag-popup')}.querySelectorAll('button')].find(b => /^Mark (un)?seen$/.test(b.textContent)))`);
-    check('using its seen toggle keeps the focus on it', await waitFor(`${q('.flag-popup')}?.contains(document.activeElement) && /^Mark (un)?seen$/.test(document.activeElement.textContent)
+    check('Space on its icon closes it', await waitFor(`!${q('.flag-panel')} && ${q(ctorIcon)}?.getAttribute('aria-expanded') === 'false'`));
+    await js(`${q(ctorIcon)}.focus()`);
+    await js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))`);
+    check("Space opens a gutter flag's panel, the focus in it", await waitFor(`!!${q('.flag-panel')} && ${q('.flag-panel')}.contains(document.activeElement)`));
+    await js(`(b => { b.focus(); b.click() })([...${q('.flag-panel')}.querySelectorAll('button')].find(b => /^Mark (un)?seen$/.test(b.textContent)))`);
+    check('using its seen toggle keeps the focus on it', await waitFor(`${q('.flag-panel')}?.contains(document.activeElement) && /^Mark (un)?seen$/.test(document.activeElement.textContent)
         && !${q(cardFlag(`#f${f4}`, flagOf('The constructor is unchanged')) + ' .flag-icon .flag-mark.eye')}`));
     await js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-    check('Escape closes it, the focus back on the icon that opened it', await waitFor(`!${q('.flag-popup')} && document.activeElement?.matches('.flag-icon[data-flag]') && document.activeElement.closest('tr') === ${q(newRow)}`),
+    check('Escape closes it, the focus back on the icon that opened it', await waitFor(`!${q('.flag-panel')} && document.activeElement?.matches('.flag-icon[data-flag]') && document.activeElement.closest('tr') === ${q(newRow)}`),
         await js(`document.activeElement?.outerHTML.slice(0, 120)`));
     await load(`#at=c${c1}`);
     check('a whole-commit flag shows on its commit card',
         await waitFor(`!!${q(cardFlag(`#c${c1} > .card`, flagOf('The binary file')))}`)
         && JSON.stringify(await cardFlagText(`#c${c1} > .card`)) === JSON.stringify(['⚑ self-review: The binary file was added by mistake and is removed in the next commit.']),
         await cardFlagText(`#c${c1} > .card`));
-    check('its popup gives the reason its color changed', await popupOf(`#c${c1} > .card`, flagOf('The binary file'))
-        && await js(`${q('.flag-popup .flag-reason')}?.textContent`) === 'Color changed: Removed in the next commit, as planned.' && await js(`${q('.flag-popup')}.textContent.includes('Yellow flag, a reviewer may object')`));
-    await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+    check('its panel gives the reason its color changed', await panelOf(`#c${c1} > .card`, flagOf('The binary file'))
+        && await js(`${q('.flag-panel .flag-reason')}?.textContent`) === 'Color changed: Removed in the next commit, as planned.' && await js(`${q('.flag-panel')}.textContent.includes('Yellow flag, a reviewer may object')`));
+    await js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
     await load(`#at=c${c9}&c${c9}=n`);
     check("a flag on a file its commit did not change shows on the commit's card with its path and lines, on its notes tab too",
         await waitFor(`!!${q(`#c${c9} > .card > .tab-body .prose-head`)}`)
         && JSON.stringify(await cardFlagText(`#c${c9} > .card`)) === JSON.stringify(['⚑ note: Bar copies the constructor of Foo. lib/Foo.pm:3–4']), await cardFlagText(`#c${c9} > .card`));
     await click(cardFlag(`#c${c9} > .card`, flagOf('Bar copies')) + ' > [data-flag]');
-    check("a pending flag's popup says the agent has yet to decide on it", await waitFor(`${q('.flag-popup')}?.textContent.includes('the agent has yet to keep, recolor or retire it')`));
-    await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+    check("a pending flag's panel says the agent has yet to decide on it", await waitFor(`${q('.flag-panel')}?.textContent.includes('the agent has yet to keep, recolor or retire it')`));
+    await js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
 
     // ---- panels open in place ----
     await load(`#at=f${f4}&c${c2}=f${f4}`);
@@ -1493,7 +1531,7 @@ try {
     await click(`li[data-node="s${s23}"] > .node > .link`);
     check("a tree section goes to its first line on its file's tab, its note closed, the commit's tab kept",
         await waitFor(`${param('c' + c2)} === 'n,${twoFiles}' && !${q(`#s${s23}`)} && (r => r.top > 0 && r.bottom < innerHeight)(${q(`#f${f4} .panel table.diff tr[data-new="${s23start}"]`)}.getBoundingClientRect())`), await hash());
-    await js(`[...document.querySelectorAll('#summary .flag-list button')].find(b => b.textContent.startsWith('greet returns')).click()`);
+    await js(`[...document.querySelectorAll('#summary .flag-list li')].find(li => li.querySelector('button.link[data-flag]').textContent.startsWith('greet returns')).querySelector('.where').click()`);
     check("a flag link in the commit keeps its tab and shows the flagged line", await waitFor(`${param('c' + c2)}.startsWith('n,') && !!${q(`.panel table.code-view[data-fid="${f4}"] .flag-icon[data-flag="${flag1}"]`)}`), await hash());
 
     // ---- a file's tabs ----
@@ -1927,7 +1965,7 @@ try {
     await js(`window.scrollTo(0, 0)`);
     await js(`window.scrollTo(0, document.getElementById('c${c7}').offsetTop)`);
     check('scrolling to a merge marks and expands it', await waitFor(`!!${q(`#tree li.current[data-node="c${c7}"]`)} && ${visible(`li[data-node="c${c6}"]`)}`));
-    await js(`[...document.querySelectorAll('#summary .flag-list button')].find(b => b.textContent.startsWith('The changelog starts')).click()`);
+    await js(`[...document.querySelectorAll('#summary .flag-list li')].find(li => li.querySelector('button.link[data-flag]').textContent.startsWith('The changelog starts')).querySelector('.where').click()`);
     check('flag on a nested commit opens its merges then the file', await waitFor(`${param('c' + c5)} === 'f${f9}' && !!${q(`#c${c7} #c${c6} #c${c5} .panel table[data-fid="${f9}"] .flag-icon[data-flag="${flag7}"]`)}`), await hash());
     await click(`li[data-node="c${c7}"] > .node .widgets button[title="Add feedback for the agent"]`);
     await waitFor(`!!${q(`#c${c7} > .card > .form-slot form textarea`)}`);
@@ -2217,30 +2255,30 @@ try {
     await click('#guide_next');
     check('then each step as it shows', await waitFor(`${q('#guide_count')}.textContent === '6 / 12'`) && await lastSaid() === speechSentences(R.guide[5].commentary)[0], await said());
     await click(`.panel table.code-view[data-fid="${f4}"] .flag-icon[data-flag="${flag1}"]`);
-    await waitFor(`!!${q('.flag-popup .speak')}`);
-    await click('.flag-popup .speak-play');
-    check("a flag popup's play reads its sentence, then its detail", await lastSaid() === greetFlag.sentence, await said());
+    await waitFor(`!!${q('.flag-panel .speak')}`);
+    await click('.flag-panel .speak-play');
+    check("a flag panel's play reads its sentence, then its detail", await lastSaid() === greetFlag.sentence, await said());
     for (let i = 0; i < speechSentences(greetFlag.sentence).length; i++) await endSaid();
     check('its detail follows', await lastSaid() === speechSentences(greetFlag.detail)[0], await said());
     await click('#speech_menu > summary');
     await js(`(r => { r.value = '1.25'; r.dispatchEvent(new Event('input', { bubbles: true })); r.click() })(${q('#speech_rate')})`);
-    check('a click in the speech menu leaves the popup and its reading', await js(`!!${q('.flag-popup')} && ${q('.flag-popup .speak-play')}.title === 'Pause reading'`));
+    check('a click in the speech menu leaves the panel and its reading', await js(`!!${q('.flag-panel')} && ${q('.flag-panel .speak-play')}.title === 'Pause reading'`));
     await endSaid();
     check('which takes the new speed from the next sentence', await js('spoken.at(-1).rate') === 1.25 && await lastSaid() === speechSentences(greetFlag.detail)[1], await said());
     await click('#speech_menu > summary');
     await js(`(r => { r.value = '1'; r.dispatchEvent(new Event('input', { bubbles: true })) })(${q('#speech_rate')})`);
-    await js(`${q('.flag-popup .speak-play')}.focus(); [...${q('.flag-popup')}.querySelectorAll('button')].find(b => /^Mark (un)?seen$/.test(b.textContent)).click()`);
-    check('a popup redrawn keeps the focus on its speech button', await waitFor(`document.activeElement?.matches('.flag-popup .speak-play') && ${q('.flag-popup')}.textContent.includes('Mark seen')`),
+    await js(`${q('.flag-panel .speak-play')}.focus(); [...${q('.flag-panel')}.querySelectorAll('button')].find(b => /^Mark (un)?seen$/.test(b.textContent)).click()`);
+    check('a panel redrawn keeps the focus on its speech button', await waitFor(`document.activeElement?.matches('.flag-panel .speak-play') && ${q('.flag-panel')}.textContent.includes('Mark seen')`),
         await js('document.activeElement?.outerHTML.slice(0, 80)'));
     n = await js('cancels');
-    await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
-    check('closing the popup pauses its reading at once', await waitFor(`!${q('.flag-popup')} && cancels > ${n}`), await js('cancels'));
+    await js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    check('closing the panel pauses its reading at once', await waitFor(`!${q('.flag-panel')} && cancels > ${n}`), await js('cancels'));
     n = await js('spoken.length');
     await js('spoken.at(-1).onend()');
     check('and nothing more is read', await js('spoken.length') === n, await said());
     await click(`.panel table.code-view[data-fid="${f4}"] .flag-icon[data-flag="${flag1}"]`);
-    check('reopened, it shows the reading paused, its place kept', await waitFor(`!!${q('.flag-popup .speak')}`)
-        && JSON.stringify(await speakState('.flag-popup .speak')) === JSON.stringify(['▶', 'Resume reading', true]), await speakState('.flag-popup .speak'));
+    check('reopened, it shows the reading paused, its place kept', await waitFor(`!!${q('.flag-panel .speak')}`)
+        && JSON.stringify(await speakState('.flag-panel .speak')) === JSON.stringify(['▶', 'Resume reading', true]), await speakState('.flag-panel .speak'));
     await click('#summary h2');
     await click('#guide_exit');
     await waitFor(`${q('#guide_bar')}.hidden`);
@@ -2265,7 +2303,7 @@ try {
     await click(`li[data-node="f${f4}"] > .node > .link`);
     await waitFor(`!!${q(`#f${f4}.card`)}`);
     await click(cardFlag(`#f${f4}`, flagOf('Assumed nothing')) + ' > [data-flag]');
-    await waitFor(`!!${q('.flag-popup')}`);
+    await waitFor(`!!${q('.flag-panel')}`);
     await sleep(200);
     check('navigating and opening a flag outside the guide reads nothing', await js('spoken.length') === 0, await said());
     await click('#summary h2');
@@ -2279,18 +2317,18 @@ try {
         speechSynthesis.getVoices = () => (window.voicesIn ? lateVoices : []);
     ` }));
     const voicesArrive = () => js(`window.voicesIn = true; speechSynthesis.dispatchEvent(new Event('voiceschanged'))`);
-    // A gutter flag: its text has no card line, so its popup holds its only
+    // A gutter flag: its text has no card line, so its panel holds its only
     // buttons.
     await load(`#at=f${f4}&c${c2}=f${f4}~v`);
     await waitFor(`!!${q(`.panel table.code-view[data-fid="${f4}"] .flag-icon[data-flag="${flag1}"]`)}`);
     await click(`.panel table.code-view[data-fid="${f4}"] .flag-icon[data-flag="${flag1}"]`);
-    await waitFor(`!!${q('.flag-popup .speak')}`);
-    await click('.flag-popup .speak-play');
-    await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
-    await waitFor(`!${q('.flag-popup')}`);
+    await waitFor(`!!${q('.flag-panel .speak')}`);
+    await click('.flag-panel .speak-play');
+    await js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await waitFor(`!${q('.flag-panel')}`);
     // Back on the page, its wait is not: it ended when the block left.
     await click(`.panel table.code-view[data-fid="${f4}"] .flag-icon[data-flag="${flag1}"]`);
-    await waitFor(`!!${q('.flag-popup .speak')}`);
+    await waitFor(`!!${q('.flag-panel .speak')}`);
     await voicesArrive();
     await sleep(200);
     check('voices arriving after the waiting block left start nothing, even with it back', await js('spoken.length') === 0 && await js(`${q('#speech_voice')}.value`) === 'here', await said());

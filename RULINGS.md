@@ -66,7 +66,19 @@ distracting and combersome, so we will ditch it."
   diff`?"
 - The tree keeps commit, file and section; a section node goes to the
   section's first line on its file's tab and leaves the note closed.
-- The play guide, the flag walk and the commentary stay as they were.
+- The play guide and the commentary stay as they were.
+- A flag opens the same way, inline, not in a popup: "The flags should
+  also move to an expanding section like the 'i' widget does, instead of
+  the popover/modal it uses now. That is a better interface, and good for
+  consistency in line widget behavior." Its gutter icon opens its panel
+  in a row above its first shown line, under any notes open there; a
+  card's or the summary's flag line opens it under the line. Panels start
+  closed; which are open the page holds, not the URL.
+- The flag walk keeps its bar, counts and order, and each step opens its
+  flag's panel where it lands: "Yes, open during walking." Moving off the
+  flag closes the panel the step opened, not one the reader had open or
+  opened or closed by hand. The panel replaces the walk's callout, which
+  only repeated the flag's sentence.
 - `docs` shows only when the backend renders the file's documentation
   (Go renders none, so has no `docs` tab): all of it, "the docs tab should
   show all docs, and highlight sections that were added or modified,
@@ -311,7 +323,7 @@ Also ruled for flags (owner and review rounds):
 - **Seen** is set when the walker moves past a flag (the last one when the
   walk is left), moving back included; on clicking a flag or a link to it
   (the walker's own jumps do not count); and on commenting, by the server
-  as part of adding the feedback. The popup's toggle clears it. A mark the
+  as part of adding the feedback. The flag panel's toggle clears it. A mark the
   reader sets by hand while the walk shows a flag holds for the rest of
   the walk.
 - **Comments:** a flag is a feedback target, by its note id. Flag feedback
@@ -326,7 +338,7 @@ Also ruled for flags (owner and review rounds):
   agent answering a comment can recolor or retire one whose code did not
   change.
 - **Icons:** no number on or beside a flag icon (it would read as a count);
-  what the color means is in the hover title and the popup. No dark tokens
+  what the color means is in the hover title and the flag's panel. No dark tokens
   yet: the page has no dark theme.
 
 Implementer's calls, pending the owner:
@@ -422,15 +434,17 @@ of its own).
 Evidence: guides that dwell on one topic or jump around had no quick way
 past it. Revisit if guides gain explicit chapters.
 
-## 2026-11-11 — The flag popup keeps what is typed
+## 2026-11-11 — A flag's panel keeps what is typed
 
-**Ruling (owner, dogfood6 item 11, a bug): no popup action or redraw (the
-seen toggle, Escape and reopening) discards an unsent comment; drafts stay
-until sent or cleared by hand.** This rules out clearing the box on a
+**Ruling (owner, dogfood6 item 11, a bug, made of the popup the panel
+replaced): no panel action or redraw (the seen toggle, closing and
+reopening) discards an unsent comment; drafts stay until sent or cleared
+by hand.** This rules out clearing the box on a
 redraw. Drafts (and comment edits left open) live in the page, so a reload
 still loses them.
 
-Evidence: a popup redraw erased a typed comment.
+Evidence: a redraw of the flag's popup, as it then was, erased a typed
+comment.
 
 ## 2026-11-11 — `feedback --publish` builds each comment
 
@@ -656,13 +670,13 @@ counts must be visible on that card without the flag walker.** A file card
 lists its whole-file flags and its line flags in none of the sections its
 commit changed (with their lines); a commit or topic card its whole-commit
 flags (and flags on files it did not change), in the card's info block
-whatever tab is open, one line each, opening the gutter popup. A section's
+whatever tab is open, one line each, opening the flag's panel under it. A section's
 line flags show at their lines (all of them on the `source` tab), on its
 inline note's badge, and on its note mark, which takes the worst one's color
 (owner, 2026-11-22, chosen over listing them on the card again: a flag on a
 line the tab does not show, outside a diff's hunks, still shows where its
 section is while the note is closed). Before, a whole-file flag showed only
-as the head's badge and the walker's temporary callout; 165 of 326 file
+as the head's badge and the walker's temporary mark; 165 of 326 file
 flags in the dogfood review were whole-file.
 
 Revisit if: a card's flag lines crowd out its summary in large reviews.

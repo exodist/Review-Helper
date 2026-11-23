@@ -604,27 +604,36 @@ and its rules are in `standards/FORMAT.md`; the page shows them as follows.
 - A flag has a one-line **sentence** and an optional **detail**.
 - **Seen** is each reviewer's own (`flag_seen`, not exported): set when the
   walker moves off the flag (the last one when the walk is left), when the
-  reader clicks the flag (its icon or card line, opening its popup, or a
-  link to it), and when they comment on it; the popup's toggle clears it to
-  revisit the flag later. A yellow flag the agent turns red is unseen for
-  everyone again.
-- **Icons.** The two colors are CSS tokens. A gutter icon opens its popup
-  with Enter or Space, the focus moves into the popup and stays there while
-  its controls redraw it, and Escape returns it to the icon that opened it.
-  No number is shown on or beside a flag icon (it would read as a count). A
-  small eye on the icon marks a flag you have seen; a speech mark, a flag
-  with comments.
+  reader opens the flag (its icon or card or list line, opening its panel,
+  or a link to it), and when they comment on it; the panel's toggle clears
+  it to revisit the flag later. A yellow flag the agent turns red is unseen
+  for everyone again.
+- **Icons.** The two colors are CSS tokens. A gutter icon opens and closes
+  its panel with Enter or Space as with a click (`aria-expanded` says
+  which), the focus moves into the panel and stays there while its controls
+  redraw it, and Escape in it closes it, the focus back on the icon that
+  opened it. No number is shown on or beside a flag icon (it would read as a
+  count). A small eye on the icon marks a flag you have seen; a speech mark,
+  a flag with comments.
 - Diff and file views show the icon in the gutter of a flag's first shown
   line and a bar of its color on the rest. Hovering gives what the color
-  means and the sentence; clicking opens a popup with the color, kind,
-  sentence, detail, the reason for the last color change, a note while the
-  flag is pending (its code changed and the agent has not decided on it
-  yet), a **Mark unseen** / **Mark seen** toggle, the flag's comments with
-  a box to add one, and buttons to read the flag aloud (Speech).
-- **Nothing typed in the popup is lost.** Its comment box and any comment
-  edit left open are kept per flag (per comment) in the page while it
-  lives: redraws (marking seen, a comment added) and closing and reopening
-  the popup put them back; only sending them or clearing them by hand drops
+  means and the sentence; clicking opens the flag in place, as an inline
+  note opens (the owner: "The flags should also move to an expanding section
+  like the 'i' widget does, instead of the popover/modal it uses now. That
+  is a better interface, and good for consistency in line widget
+  behavior."): a panel in a row right above its first shown line (under any
+  notes open there; above its block on the `docs` tab), with the color,
+  kind, sentence, detail, the reason for the last color change, a note while
+  the flag is pending (its code changed and the agent has not decided on it
+  yet), a **Mark unseen** / **Mark seen** toggle, the flag's comments with a
+  box to add one, and buttons to read the flag aloud (Speech). Panels start
+  closed and close from their icon, their × or Escape; which are open is
+  held by the page, not the URL, by place (at lines, on a card's list, on
+  the summary's list), and every redraw puts them back.
+- **Nothing typed in a panel is lost.** Its comment box and any comment edit
+  left open are kept per flag (per comment) in the page while it lives:
+  redraws (marking seen, a comment added) and closing and reopening the
+  panel put them back; only sending them or clearing them by hand drops
   them.
 - **Comments.** A flag is a feedback target. Its feedback has a status, is
   edited only by its author, gets the agent's response through the sheet, is
@@ -647,27 +656,31 @@ and its rules are in `standards/FORMAT.md`; the page shows them as follows.
   flags the tab may not show beside a line. A commit or topic card lists its
   whole-commit flags and flags on files it did not change (with path and
   lines) the same way. One line per flag: the gutter's icon, kind and
-  sentence, and its read-aloud buttons; clicking it opens the gutter popup.
-- The review summary lists the flags, linking to each, grouped by color,
-  red first, each group in commit, path and line order.
-  Groups start collapsed to their name and their own **Walk new (N)** and
-  **Walk all (M)** buttons (Flag walker), whose counts say how many flags
-  are unseen and in all; whether each is expanded is remembered per browser
-  in `localStorage`. Each flag says who has seen it ("seen by you, Bob").
+  sentence, and its read-aloud buttons; clicking it opens the same panel
+  under the line.
+- The review summary lists the flags, grouped by color; a flag's sentence
+  opens its panel under it, and where it is links to it, red first, each
+  group in commit, path and line order. Groups start collapsed to their name
+  and their own **Walk new (N)** and **Walk all (M)** buttons (Flag walker),
+  whose counts say how many flags are unseen and in all; whether each is
+  expanded is remembered per browser in `localStorage`. Each flag says who
+  has seen it ("seen by you, Bob").
 - **The flag jumped to.** A flag link or a flag walker step marks its flag
-  where it lands (`flags.js`): a line flag's lines, in the panel the jump
-  opened, get a tint and a thick bar in the flag's color, stronger than a
-  guide highlight, and a callout with the flag's kind and sentence sits
-  right above them. A flag listed on its card (a
-  whole-file or commit flag, or lines its panel does not show) gets the tint
-  and bar on that line instead; one on a whole-file view with no line to
-  show gets them on the card's head, with the callout under it. On arrival
-  the page scrolls it into the upper part of the screen below the stuck
-  heads (a whole file at another commit scrolls its own box too) and the callout or line
-  pulses, unless the reader prefers reduced motion.
-  The mark lives only in the page, not the URL: it lasts while the URL is the
+  where it lands and opens its panel there (`flags.js`): a line flag's
+  lines, in the tab the jump opened, get a tint and a thick bar in the
+  flag's color, stronger than a guide highlight, its panel right above them.
+  A flag listed on its card (a whole-file or commit flag, or lines its tab
+  does not show) gets the tint and bar on that line, its panel under it; one
+  on a whole-file view with no line to show gets them on the card's head. On
+  arrival the page scrolls it into the upper part of the screen below the
+  stuck heads (a whole file at another commit scrolls its own box too) and
+  the panel or line pulses, unless the reader prefers reduced motion. The
+  mark lives only in the page, not the URL: it lasts while the URL is the
   one the jump made, so any other navigation, the walker's next step
-  included, removes it; a reload drops it.
+  included, removes it, and a link's panel with it; a walk step's panel
+  closes as the walk moves off the flag (the owner: "Yes, open during
+  walking."), unless the reader opened or closed it by hand. A panel open
+  before the jump stays open. A reload drops the mark.
 
 ### Flag walker
 
@@ -688,7 +701,7 @@ flag is not in its list is left.
 - **Seen.** Moving off a flag (next, back, exit, the browser's Back,
   another walk) marks it seen for the current reviewer, unless the reader
   set its mark by hand (**Mark unseen** / **Mark seen** in the bar or the
-  popup) while the walk showed it: that choice holds for the rest of the
+  panel) while the walk showed it: that choice holds for the rest of the
   walk, however often the walk passes the flag again. Switching the
   iteration mid-walk leaves the walk without marking its flag, which is
   another iteration's.
@@ -791,7 +804,7 @@ Agent prose read aloud by the browser's Web Speech API (`speechSynthesis`,
 
 - **Read-aloud buttons** on every block of agent prose: the summary's and
   each commit's or topic's what, why and how, the iteration note, a file's
-  and a section's what changed, a flag (sentence, then detail) in its popup
+  and a section's what changed, a flag (sentence, then detail) in its panel
   and on its card line, and the guide bar's step. Short fields (status,
   kind, object system, paradigms, sizes) have none. Each block has a
   play/pause toggle (▶ stopped or paused, two bars playing) and a stop, a
@@ -801,9 +814,9 @@ Agent prose read aloud by the browser's Web Speech API (`speechSynthesis`,
   keeps the place; stop, or reaching the end, goes back to the beginning.
   One reading plays at a time: playing another block pauses the one
   playing, which keeps its place. A reading whose buttons leave the page
-  (its popup closed, its card collapsed) pauses at once, keeping its
+  (its panel closed, its card collapsed) pauses at once, keeping its
   place, so nothing reads on with no way to stop it; a click in the speech
-  menu does not close a flag's popup, so its reading goes on: a new voice
+  menu does not close a flag's panel, so its reading goes on: a new voice
   restarts the sentence playing, a new speed applies from the next one.
   The buttons sit beside a block's heading, not in it.
 - **Per sentence.** A reading is spoken one sentence per utterance, keeping
@@ -874,7 +887,7 @@ Agent prose read aloud by the browser's Web Speech API (`speechSynthesis`,
 - Feedback shows inline where it anchors, with status, who wrote it, and the
   agent's response; requests show who asked. Line feedback shows only at
   its line, under the row of every line table showing it, never under a
-  card. Feedback on a flag shows in the flag's popup (Flags).
+  card. Feedback on a flag shows in the flag's panel (Flags).
 - **Comments out of sight.** Where the page stops short of a comment (a
   closed commit or file row over it, a tab that does not show it, or a
   section's closed note), a badge, a speech mark and a count, sits on that

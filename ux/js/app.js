@@ -1019,10 +1019,11 @@ function syncNotes(host) {
             : el('div', { class: 'note-row', 'data-note': sid }, note);
         box.id = 's' + sid;
         // Notes on one line keep one order, by section position, whichever
-        // opened first.
+        // opened first, above any flag opened there.
         const order = n => fileData.get(fid).sections.find(x => x.id === Number(n.dataset.note))?.position ?? 0;
         let at = anchor;
-        while (at.previousElementSibling?.matches('.note-row') && order(at.previousElementSibling) > order(box)) at = at.previousElementSibling;
+        const before = n => n?.matches('.flag-row') || (n?.matches('.note-row') && order(n) > order(box));
+        while (before(at.previousElementSibling)) at = at.previousElementSibling;
         at.before(box);
     }
 }

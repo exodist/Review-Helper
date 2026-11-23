@@ -7,7 +7,7 @@
 // unreliable (Chrome cuts long utterances off; cancel forgets the place).
 // Pausing keeps that place and play resumes from that sentence; stopping, or
 // reaching the end, goes back to the start. Starting another reading pauses
-// the one playing, and so does its buttons leaving the page (a popup
+// the one playing, and so does its buttons leaving the page (a panel
 // closed, a card collapsed), so nothing reads on with no way to stop it.
 // Speech only ever uses the voice picked in the menu, or an on-device
 // default: never the browser's own default, which may be online.

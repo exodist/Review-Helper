@@ -334,7 +334,7 @@ export function lineClick(e) {
 // stops short of it: the closed row, or the head of the open card that does
 // not show it. A click on the badge goes to the first of them. Feedback
 // with no entry in this iteration the summary lists; a flag's comments are
-// in its popup, its icon marked.
+// in its panel, its icon marked.
 
 // The commit entry and file a comment is on, or null.
 function entryOf(fb) {

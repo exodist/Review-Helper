@@ -261,43 +261,49 @@ Something still unsolved. Nothing the agent solved is red.
 
 Each flag also has a kind (deviation, assumption, self-review, test-revealed,
 note or other), a one-line sentence, and sometimes a detail. Only the agent
-sets a color; when it changes one, it says why, and the popup shows that
-reason. There is no unflagging: a red flag needs action, and a yellow one you
-accept is settled once you have seen it; comment on it otherwise.
+sets a color; when it changes one, it says why, and the flag shows that reason
+when you open it. There is no unflagging: a red flag needs action, and a
+yellow one you accept is settled once you have seen it; comment on it
+otherwise.
 
 A flag icon sits in the gutter of diffs and file views, with a bar of its
-color on the rest of its lines. Hover over it for what its color means and
-its sentence; click it for the popup: color, kind, sentence, detail, the
-reason for its last color change, and its comments. A small eye on the icon
-means you have seen the flag, and a speech mark that it has comments.
-Opening a flag's popup, following a link to it, or commenting on it counts as
-seeing it; the popup's B<Mark unseen> undoes that, to come back to it later.
+color on the rest of its lines. Hover over it for what its color means and its
+sentence; click it (or press Enter or Space on it) to open the flag right
+above its line, as a section's notes open: color, kind, sentence, detail, the
+reason for its last color change, and its comments. Click the icon again, its
+B<×>, or press Escape in it to close it. A small eye on the icon means you
+have seen the flag, and a speech mark that it has comments. Opening a flag,
+following a link to it, or commenting on it counts as seeing it; the flag's
+B<Mark unseen> undoes that, to come back to it later.
 
 Tree nodes, file rows and section notes show a count of the flags inside them,
 red when any of them is, with a small dot when you have not seen some of
 them. Seen flags stay shown and counted.
 
-The popup lists the flag's comments and has a box to add one. Comments are
+An open flag lists its comments and has a box to add one. Comments are
 feedback like any other: the agent responds to them, and they stay with the
-flag in later iterations. What you type in the popup stays until you send it
-or clear it, even when the popup redraws or you close it and open it again.
-When the agent retires a flag, its comments move to
-its file (its commit, for a flag on the whole commit), marked "was on flag".
+flag in later iterations. What you type in it stays until you send it or clear
+it, even when it redraws or you close it and open it again. When the agent
+retires a flag, its comments move to its file (its commit, for a flag on the
+whole commit), marked "was on flag".
 
 A card lists the flags nothing under it carries, above its tabs, whatever tab
-is open: a file's flags on the whole file and on lines in none of the
-sections the commit changed (those show on the section's notes, and the
-section's B<i> mark takes the color of the worst of them), and a
-commit's flags on the whole commit and on files it did not change. Each line
-shows the flag's icon, kind and sentence; click it for the same popup as the
-gutter icon, or click its lines to go to them.
+is open: a file's flags on the whole file and on lines in none of the sections
+the commit changed (those show on the section's notes, and the section's B<i>
+mark takes the color of the worst of them), and a commit's flags on the whole
+commit and on files it did not change. Each line shows the flag's icon, kind
+and sentence; click it to open the flag under the line, as the gutter icon
+does above its line, or click its lines to go to them. In the summary's list,
+a flag's sentence opens it the same way, and where it is takes you to it.
 
-A flag link in the summary, or a step of the flag walker, takes you to the
-flag and marks it there: its lines stand out in the flag's color, with the
-flag's sentence in a box right above them. A flag on the whole file or
-commit, or one whose lines cannot be shown (on a binary file or an image),
-marks its line on the card instead. The box or line pulses briefly as you
-arrive. The mark goes away when you go anywhere else.
+A link to a flag, or a step of the flag walker, takes you to the flag, opens
+it and marks it there: its lines stand out in the flag's color, the flag open
+right above them. A flag on the whole file or commit, or one whose lines
+cannot be shown (on a binary file or an image), opens and marks its line on
+the card instead. The flag or line pulses briefly as you arrive. The mark goes
+away when you go anywhere else, and so does a flag a link opened; one a walk
+step opened closes as the walk moves on, unless you opened or closed it
+yourself.
 
 =head2 The flag walker
 
@@ -321,7 +327,7 @@ not change your walk. The summary's flag list shows who has seen each flag.
 A new iteration keeps a flag, with its comments and everyone's seen marks,
 while the code under it is unchanged, even if it moved. When that code
 changed, the flag comes back unseen, and the agent decides whether to keep it,
-recolor it or retire it; until then its popup says so. A flag on a file the
+recolor it or retire it; until then it says so when you open it. A flag on a file the
 change no longer touches (a change to it was reverted) comes back unseen the
 same way, even if its lines read the same; once kept, it carries on as before.
 A yellow flag the agent turns red comes back unseen for everyone.
@@ -362,14 +368,14 @@ reload. The guide is hidden when an iteration has none.
 
 Your browser's built-in speech can read the agent's writing aloud. Every block
 of it has two small buttons: the summary's and each commit's what, why and
-how, the iteration note, a file's or section's what changed, a flag in its
-popup and on its card line (its sentence, then its detail), and the guide
-bar's step. B<▶> reads the block, two bars pause it where it is, and B<▶>
-again carries on from the sentence it paused in. The black square stops it and
-goes back to the start. Playing another block pauses the one playing, which
-keeps its place, and so does closing or collapsing the block being read. Code
-marks in the text are not read out, and C<::> and C<< -> >> read as a short
-pause: C<Foo::Bar> reads as "Foo, Bar".
+how, the iteration note, a file's or section's what changed, a flag when open
+and on its card line (its sentence, then its detail), and the guide bar's
+step. B<▶> reads the block, two bars pause it where it is, and B<▶> again
+carries on from the sentence it paused in. The black square stops it and goes
+back to the start. Playing another block pauses the one playing, which keeps
+its place, and so does closing or collapsing the block being read. Code marks
+in the text are not read out, and C<::> and C<< -> >> read as a short pause:
+C<Foo::Bar> reads as "Foo, Bar".
 
 Nothing is read by itself except in the guide bar, and only when you turn
 on its B<speech> toggle: then the guide reads each step as it shows. The

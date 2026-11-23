@@ -197,8 +197,7 @@ export function inRanges(line, ranges) {
 // A commit's panel is its tab: 'm' (details: its message), 'n' (the agent's
 // notes) or 'r' (a merge's conflict resolution); a file's is 'd' (diff),
 // 'v' (source) or 'o' (docs); '' is the item's first tab (see panelSlot). A file's
-// sections are those whose inline notes are open, section 0 being the
-// file's own. A merge's commits are the ones it brought in that are open;
+// sections are those whose inline notes are open. A merge's commits are the ones it brought in that are open;
 // each keeps its own entry.
 // view is a file shown whole as it is at the commit, which need not have
 // changed it. g is the guide step shown, null outside guide mode. w says the
@@ -280,7 +279,7 @@ export function decodeState(hash) {
                 if (!m) continue;
                 if (m[1] === 'c') cs.commits[m[2]] = true;
                 else if (m[3]) file = cs.files[m[3]] = { panel: m[4] || '', sections: {} };
-                else if (file) file.sections[m[2]] = '';
+                else if (file && Number(m[2])) file.sections[m[2]] = '';
             }
             if (encodeCommit(cs)) state.commits[key.slice(1)] = cs;
         }

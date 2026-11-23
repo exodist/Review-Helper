@@ -51,9 +51,12 @@ distracting and combersome, so we will ditch it."
   file or an image `source` alone (its picture, or that it is binary).
 - Each section the commit changed has a mark on the line it starts on (its
   code's first line, so `sub foo {`, not the POD above it; a deleted
-  section's on its old first line, in the diff only), the file's own on
-  its first line shown. The mark opens the agent's notes in a block above
-  that line, closed by default. Section feedback and requests live there.
+  section's on its old first line, in the diff only). The mark opens the
+  agent's notes in a block above that line, closed by default. The file's
+  own notes show always on its card instead, under its head and above its
+  flags: "The 'i notes' widget at the top of the file is not ideal now that
+  I see it, that content can be always shown, and not in the file/diff,
+  under the header, but above the flags in the file tile." Section feedback and requests live there.
   The section's documentation does not: "Docs do not need to be included in
   the new notes expansion like it did in the previous list tab, thats extra
   and unnecessary noise in the new layout."

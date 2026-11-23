@@ -949,14 +949,6 @@ table.diff tr.def td {
     background: var(--flag);
 }
 
-.note-mark .label {
-    font-weight: normal;
-}
-
-.note-host {
-    padding: 4px 6px;
-}
-
 /* ---- the docs tab ---- */
 
 /* A file's rendered documentation, a block per section: a gutter for its

@@ -936,7 +936,11 @@ function fileView(c, f, fs) {
     const data = fileData.get(f.id);
     const size = f.size_before == null && f.size_after == null ? null
         : `${f.size_before ?? '—'} → ${f.size_after ?? '—'} ${f.size_unit}`;
+    // The agent's notes on the file itself show always, under its head;
+    // those on its sections open inline.
     return levelNode({ ...node, tabs: tabsBar(item), body: [
+        proseBlock('What changed', f.what),
+        !data.sections.length && needsSplit(f) && f.split_source === 'none' ? el('p', { class: 'meta' }, 'No sections yet: the agent has not split this file.') : null,
         facts([
             ['Status', STATUS_LABEL[f.status] + (f.old_path ? ` from ${f.old_path}` : '')],
             ['Kind', f.kind],
@@ -959,19 +963,13 @@ function renameTag(f) {
 
 // ---- inline notes ----
 
-// The agent's notes on a file and on each section of it open in place, in
-// whichever tab shows their line, above the line a section starts on
-// (logic.js noteLine) or, for the file's own, its first line shown; a mark in
-// that line's gutter opens and closes them. They start closed. The open ones
-// are the file's sections in the view state, the file's own as section 0;
-// they are kept in step with it in place (syncNotes), never by drawing the
-// file again. A panel with no lines (a picture, a binary file, no line
-// changes) holds a note host instead, for the file's own.
-const NOTE_HOSTS = 'table[data-fid], .docs-view[data-fid], .note-host[data-fid]';
-
-function noteHost(f) {
-    return el('div', { class: 'note-host', 'data-fid': f.id });
-}
+// The agent's notes on each section of a file open in place, in whichever
+// tab shows their line, above the line the section starts on (logic.js
+// noteLine), or its block on the docs tab; a mark in that line's gutter
+// opens and closes them. They start closed. The open ones are the file's
+// sections in the view state; they are kept in step with it in place
+// (syncNotes), never by drawing the file again.
+const NOTE_HOSTS = 'table[data-fid], .docs-view[data-fid]';
 
 // Put the note marks in a host and its notes in step with the view state.
 function placeNotes(host) {
@@ -979,24 +977,13 @@ function placeNotes(host) {
     const fid = Number(host.dataset.fid);
     const { file } = fileIndex.get(fid);
     const sections = fileData.get(fid)?.sections ?? [];
-    const spots = [{ sid: 0, side: flagSide(file), line: 1 }, ...sections.map(s => ({ sid: s.id, section: s, ...noteLine(s) })).filter(x => x.line)];
+    const spots = sections.map(s => ({ section: s, ...noteLine(s) })).filter(x => x.line);
     for (const spot of spots) {
-        let row = host;
-        if (host.matches('table')) {
-            // The file's own note goes on the first line shown when its first
-            // line is not.
-            row = host.querySelector(`tr[data-${spot.side}="${spot.line}"]`) ?? (spot.sid ? null : host.querySelector('tr[data-old], tr[data-new]'));
-            if (!row) continue;
-        }
-        // In the documentation, a touched section's note goes on its block,
-        // the file's own on the first.
-        else if (host.matches('.docs-view')) {
-            row = host.querySelector(spot.sid ? `.doc-block[data-section="${spot.sid}"]` : '.doc-block');
-            if (!row) continue;
-        }
-        else if (spot.sid) continue;
-        row.id = `n${fid}.${spot.sid}`;
-        const cell = row.matches('tr') ? row.querySelector(`td.ln[data-side="${spot.side}"]`) ?? row.querySelector('td.ln') : row.querySelector(':scope > .doc-gutter') ?? row;
+        // In the documentation, a touched section's note goes on its block.
+        const row = host.matches('table') ? host.querySelector(`tr[data-${spot.side}="${spot.line}"]`) : host.querySelector(`.doc-block[data-section="${spot.section.id}"]`);
+        if (!row) continue;
+        row.id = `n${fid}.${spot.section.id}`;
+        const cell = row.matches('tr') ? row.querySelector(`td.ln[data-side="${spot.side}"]`) ?? row.querySelector('td.ln') : row.querySelector(':scope > .doc-gutter');
         cell.prepend(noteMark(fileIndex.get(fid).commit, file, spot.section));
     }
     syncNotes(host);
@@ -1005,11 +992,11 @@ function placeNotes(host) {
 // A section's mark takes the color of the worst flag on its lines, so a
 // closed note shows it holds flags the tab may not show beside a line.
 function noteMark(c, f, s) {
-    const flags = s ? flagsOf(review.flags, c, f, s) : [];
+    const flags = flagsOf(review.flags, c, f, s);
     const worst = badgeOf(flags)?.color;
-    const what = (s ? `the agent's notes on ${s.name}` : "the agent's notes on this file") + (worst ? ` (${badgeTitle(flags)})` : '');
-    return el('button', { class: 'note-mark', type: 'button', 'data-note': s ? s.id : 0, 'data-flagged': worst && `flag-${worst}`, title: `Show ${what}`, 'aria-label': `Show ${what}`, 'aria-expanded': 'false' },
-        el('span', { 'aria-hidden': 'true' }, 'i'), s ? null : el('span', { class: 'label' }, 'notes'));
+    const what = `the agent's notes on ${s.name}` + (worst ? ` (${badgeTitle(flags)})` : '');
+    return el('button', { class: 'note-mark', type: 'button', 'data-note': s.id, 'data-flagged': worst && `flag-${worst}`, title: `Show ${what}`, 'aria-label': `Show ${what}`, 'aria-expanded': 'false' },
+        el('span', { 'aria-hidden': 'true' }, 'i'));
 }
 
 // Open the notes the view state has open in a host, and close the others.
@@ -1025,31 +1012,26 @@ function syncNotes(host) {
         m.title = m.title.replace(/^(Show|Hide)/, shown ? 'Hide' : 'Show');
         m.setAttribute('aria-label', m.title);
         if (!shown || host.querySelector(`.note-row[data-note="${sid}"]`)) continue;
-        const anchor = m.closest('tr, .doc-block') ?? host;
+        const anchor = m.closest('tr, .doc-block');
         const note = noteView(fid, Number(sid));
         const box = anchor.matches('tr')
             ? el('tr', { class: 'note-row', 'data-note': sid }, el('td', { colspan: anchor.cells.length }, note))
             : el('div', { class: 'note-row', 'data-note': sid }, note);
-        box.id = Number(sid) ? 's' + sid : null;
-        // Notes on one line keep one order: the file's own first, then by
-        // section position, whichever opened first.
-        const order = n => (Number(n.dataset.note) ? fileData.get(fid).sections.find(x => x.id === Number(n.dataset.note))?.position ?? 0 : -1);
+        box.id = 's' + sid;
+        // Notes on one line keep one order, by section position, whichever
+        // opened first.
+        const order = n => fileData.get(fid).sections.find(x => x.id === Number(n.dataset.note))?.position ?? 0;
         let at = anchor;
         while (at.previousElementSibling?.matches('.note-row') && order(at.previousElementSibling) > order(box)) at = at.previousElementSibling;
         at.before(box);
     }
 }
 
-// A note: the file's what (and that it is not split yet), or a section's
-// name, flags and what, with its feedback and requests. Its documentation
-// is on the docs tab and in the code, not repeated here.
+// A section's note: its name, flags and what, with its feedback and
+// requests. Its documentation is on the docs tab and in the code, not
+// repeated here.
 function noteView(fid, sid) {
     const { file: f, commit: c } = fileIndex.get(fid);
-    if (!sid) {
-        return el('div', { class: 'inline-note' },
-            proseBlock('What changed', f.what),
-            !fileData.get(fid).sections.length && needsSplit(f) && f.split_source === 'none' ? el('p', { class: 'meta' }, 'No sections yet: the agent has not split this file.') : null);
-    }
     const s = fileData.get(fid).sections.find(x => x.id === sid);
     const item = { type: 'section', commit: c, file: f, section: s };
     return el('div', { class: 'inline-note' },
@@ -1071,7 +1053,7 @@ function noteClick(e) {
     const fid = Number(host.dataset.fid);
     const cid = fileIndex.get(fid).commit.id;
     const sid = m.dataset.note;
-    const anchor = m.closest('tr, .doc-block') ?? host;
+    const anchor = m.closest('tr, .doc-block');
     const hold = { id: anchor.id, top: anchor.getBoundingClientRect().top, sticks: -Infinity };
     go(s => {
         const open = cstate(s, cid).files[fid].sections;
@@ -1098,7 +1080,7 @@ function panelBox(item, panel) {
 async function fillDiff(box, item) {
     const f = item.file;
     const shown = await fileDiff(f);
-    box.replaceChildren(...[shown.matches('table') ? null : noteHost(f), shown].filter(Boolean));
+    box.replaceChildren(shown);
     decorateIn(box);
 }
 
@@ -1165,8 +1147,8 @@ async function fillResolution(box, item) {
 async function fillView(box, item) {
     const f = item.file;
     const c = item.commit;
-    if (f.kind === 'image') box.replaceChildren(noteHost(f), await pictured(el('img', { src: contentUrl(c.revision, f.path), alt: f.path })));
-    else if (f.kind === 'binary') box.replaceChildren(noteHost(f), el('p', { class: 'missing' }, 'Binary file.'));
+    if (f.kind === 'image') box.replaceChildren(await pictured(el('img', { src: contentUrl(c.revision, f.path), alt: f.path })));
+    else if (f.kind === 'binary') box.replaceChildren(el('p', { class: 'missing' }, 'Binary file.'));
     else {
         const lines = await newLines(f);
         const picture = isSvg(f.path) ? beforeAfter(c, f) : null;

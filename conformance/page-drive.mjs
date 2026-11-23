@@ -825,12 +825,11 @@ try {
         await waitFor(`!!${q(`#f${fSvg}.card > .panel table.diff`)}`) && await tabsOf(`#f${fSvg}`) === 'diff*|source' && await js(param('c' + c2)) === `f${fSvg}`,
         [await tabsOf(`#f${fSvg}`), await hash()]);
     check('its diff shows no picture', await js(`!${q(`#f${fSvg} .images`)}`));
-    check("the file's own note is closed, its mark on the diff's first line", await js(`(m => !!m && m.getAttribute('aria-expanded') === 'false' && !m.closest('table').querySelector('.note-row'))(${q(`#f${fSvg} .panel table.diff .note-mark[data-note="0"]`)})`));
-    await click(`#f${fSvg} .panel table.diff .note-mark[data-note="0"]`);
-    check('a file the agent has not split yet says so in its note', await waitFor(`(n => !!n && n.textContent.includes('No sections yet') && n.textContent.includes('What changed'))(${q(`#f${fSvg} .panel tr.note-row`)})`)
-        && await js(`${param('c' + c2)} === 'f${fSvg},s0' && ${q(`#f${fSvg} .note-mark[data-note="0"]`)}.getAttribute('aria-expanded') === 'true'`), await hash());
-    await click(`#f${fSvg} .panel table.diff .note-mark[data-note="0"]`);
-    check('and closes again', await waitFor(`!${q(`#f${fSvg} .panel tr.note-row`)} && ${param('c' + c2)} === 'f${fSvg}'`), await hash());
+    // The agent's notes on the file itself show on its card, under its head
+    // and above its facts and flags, not in its code.
+    const cardOrder = fid => js(`[...${q(`#f${fid}.card`)}.children].map(n => n.matches('.prose-head') ? 'what' : n.matches('p.meta') && n.textContent.includes('No sections yet') ? 'unsplit' : n.matches('dl.facts') ? 'facts' : n.matches('.flag-slot') ? 'flags' : n.matches('.panel') ? 'panel' : null).filter(Boolean).join()`);
+    check("a file's own notes show on its card, under its head, saying a file not split yet is not", await cardOrder(fSvg) === 'what,unsplit,facts,flags,panel'
+        && await js(`!${q(`#f${fSvg} .panel .note-mark`)}`), await cardOrder(fSvg));
     check('a file card states no split kind', await js(`![...document.querySelectorAll('#f${fSvg} dl.facts dt')].some(d => d.textContent === 'Split')`));
     // Whether its pictures have their size when its source goes in, so a
     // reveal in the box is not pushed down by them.
@@ -861,16 +860,16 @@ try {
     check('a renamed file row shows both paths and a renamed + changed badge', JSON.stringify(await rowOf(fRename)) === JSON.stringify(['▾ notes.txt → docs-notes.txt', 'renamed + changed']), await rowOf(fRename));
     check('a file only renamed shows a renamed badge', JSON.stringify(await rowOf(fLicense)) === JSON.stringify(['▸ COPYING → LICENSE', 'renamed']), await rowOf(fLicense));
     check('and so does the tree', JSON.stringify(await treeOf(fLicense)) === JSON.stringify(['COPYING → LICENSE', 'renamed']), await treeOf(fLicense));
-    await load(`#at=f${fLicense}&c${c8}=f${fLicense},s0`);
-    check("a file only renamed, with no lines to show, keeps its own note above the panel's text, not waiting for a split",
-        await waitFor(`(n => !!n && n.nextElementSibling?.matches('.note-host') && !n.textContent.includes('No sections yet'))(${q(`#f${fLicense} > .panel > div.note-row[data-note="0"]`)})`)
-        && await js(`${q(`#f${fLicense} > .panel`)}.textContent.includes('No line changes.')`), await js(`${q(`#f${fLicense} > .panel`)}?.innerHTML.slice(0, 300)`));
+    await load(`#at=f${fLicense}&c${c8}=f${fLicense}`);
+    check('a file only renamed shows its own notes on its card, not waiting for a split',
+        await waitFor(`${q(`#f${fLicense} > .panel`)}?.textContent.includes('No line changes.')`) && await cardOrder(fLicense) === 'what,facts,flags,panel', await cardOrder(fLicense));
     await click(`#f${fLicense} .head .widgets button[title^="Ask the agent"]`);
     check('and a request on it offers no split', await waitFor(`!!${q(`#f${fLicense} .form-slot form select`)}`) && await js(`[...${q(`#f${fLicense} .form-slot form select`)}.options].map(o => o.value).join()`) === 'debate');
     await js(`${q(`#f${fLicense} .form-slot form button[type="button"]`)}?.click()`);
     check("the commit's details count its renames", await js(`(c => c && [...c.querySelectorAll(':scope > .tab-body > dl.facts dt, :scope > .tab-body > dl.facts dd')].map(x => x.textContent).join('|'))(${q(`#f${fLicense}`)}?.closest('.card:not(#f${fLicense})'))`) === 'Renamed|2 files (1 changed)', await js(`${q(`#f${fLicense}`)}?.closest('.card:not(#f${fLicense})')?.querySelector('dl.facts')?.textContent`));
-    await load(`#at=f${fRename}&c${c8}=f${fRename},s0`);
-    check('a file the agent left whole has only its own note and does not ask for a split', await waitFor(`(t => !!t && t.querySelectorAll('.note-mark').length === 1 && !!t.querySelector('tr.note-row') && !t.textContent.includes('No sections yet'))(${q(`#f${fRename} > .panel table.diff`)})`));
+    await load(`#at=f${fRename}&c${c8}=f${fRename}`);
+    check('a file the agent left whole has no note marks and does not ask for a split', await waitFor(`!!${q(`#f${fRename} > .panel table.diff`)}`)
+        && await js(`!${q(`#f${fRename} .note-mark`)}`) && await cardOrder(fRename) === 'what,facts,flags,panel', await cardOrder(fRename));
 
     // ---- feedback a re-split moved to its file ----
     await load(`#at=f${f5}&c${c2}=f${f5}`);
@@ -1537,7 +1536,6 @@ try {
     check('a binary file has its source alone, so no tabs, saying it is binary, a diff given it in the URL shown as its source', await waitFor(`!!${q(`#f${fBin}.card > .panel`)} && !!${q(`#f${fLogo} > .panel img`)}`)
         && await js(`!${q(`#f${fBin} .tabs`)} && ${q(`#f${fBin} > .panel`)}.textContent.includes('Binary file.')`), await hash());
     check('an image has its source alone, its picture', await js(`!${q(`#f${fLogo} .tabs`)} && !!${q(`#f${fLogo} > .panel img`)}`), await hash());
-    check('both keep a note host for the file\'s own note', await js(`!!${q(`#f${fBin} > .panel > .note-host .note-mark[data-note="0"]`)} && !!${q(`#f${fLogo} > .panel > .note-host .note-mark[data-note="0"]`)}`));
     await load(`#at=f${fTodo}&c${c3}=f${fTodo}~v`);
     check('a deleted file has only its diff, so no tabs, and a source tab given it shows its diff',
         await waitFor(`!!${q(`#f${fTodo} > .panel table.diff`)}`) && await js(`!${q(`#f${fTodo} .tabs`)}`), await hash());
@@ -1607,16 +1605,16 @@ try {
     const barStart = startOf(barSecs.find(x => x.id === sStart));
     const mark = sid => `#f${fBar} .panel table.code-view .note-mark[data-note="${sid}"]`;
     await load(`#at=f${fBar}&c${c9}=f${fBar}`);
-    await waitFor(`!!${q(mark(0))}`);
+    await waitFor(`!!${q(mark(sStart))}`);
     // A =head1 is a section of its own, its sub-headings left with their subs.
     const head1 = barSecs.find(x => x.name === '=head1 NAME');
     check('a POD =head1 is a section, less the docs of the subs it names', !!head1 && head1.ranges.length === 1 && head1.ranges[0][1] < barSecs.find(x => x.id === sStart).doc_ranges[0][0], barSecs);
     // Code between subs is a section the agent named.
     const sLimit = barSecs.find(x => x.name === 'use constant LIMIT')?.id;
     check('code between subs shows under the name the agent gave it in the tree', !!sLimit && await js(`${q(`li[data-node="s${sLimit}"] > .node > .link`)}?.textContent.trim() === 'use constant LIMIT'`), barSecs);
-    check("an added file shows its source (and its docs tab, if any), no list of sections, a closed note mark on each section's first line and the file's on line 1",
-        await js(`(t => t.querySelectorAll('.note-mark').length === ${barSecs.length + 1} && !t.querySelector('.note-row') && [...t.querySelectorAll('.note-mark')].every(m => m.getAttribute('aria-expanded') === 'false'))(${q(`#f${fBar} .panel table.code-view`)})`)
-        && await js(`${barSecs.map(x => `${q(mark(x.id))}?.closest('tr').dataset.new === '${startOf(x)}'`).join(' && ')} && ${q(mark(0))}.closest('tr').dataset.new === '1'`)
+    check("an added file shows its source (and its docs tab, if any), no list of sections, a closed note mark on each section's first line",
+        await js(`(t => t.querySelectorAll('.note-mark').length === ${barSecs.length} && !t.querySelector('.note-row') && [...t.querySelectorAll('.note-mark')].every(m => m.getAttribute('aria-expanded') === 'false'))(${q(`#f${fBar} .panel table.code-view`)})`)
+        && await js(`${barSecs.map(x => `${q(mark(x.id))}?.closest('tr').dataset.new === '${startOf(x)}'`).join(' && ')}`)
         && await js(`!${q(`#f${fBar} .sections, #f${fBar} .section`)}`) && (await docsTab(fBar) ? await tabsOf(`#f${fBar}`) === 'source*|docs' : await js(`!${q(`#f${fBar} .head .tabs`)}`)), await js(`${q(`#f${fBar} .panel`)}.innerHTML.slice(0, 400)`));
     check('a file card takes the file hue and keeps room on its right', await js(`(c => getComputedStyle(c).getPropertyValue('--lv-line').trim() === getComputedStyle(document.documentElement).getPropertyValue('--lv-file-line').trim()
         && parseFloat(getComputedStyle(c).paddingRight) > 0)(${q(`#f${fBar}.card`)})`));
@@ -2194,8 +2192,8 @@ try {
         [await said(), await speakState(whatSel)]);
     await click('#summary > .speak-row .speak-play');
     check('the text read drops Markdown markers', await lastSaid() === 'Drops shout after feedback.', await said());
-    await load(`#at=f${f7}&c${c3}=f${f7},s0`);
-    const f7What = `#f${f7} .inline-note .prose-head .speak`;
+    await load(`#at=f${f7}&c${c3}=f${f7}`);
+    const f7What = `#f${f7}.card > .prose-head .speak`;
     await waitFor(`!!${q(f7What)}`);
     await click(f7What + ' .speak-play');
     check('and reads :: as a pause', await lastSaid() === 'Drops the unused shout helper from Util, Shout, Helpers, For, Very, Loud, Greetings, And, More.', await said());
@@ -2203,9 +2201,7 @@ try {
     await click(`#f${f7} > .head`);
     check('collapsing the card being read pauses it at once', await waitFor(`!${q(`#f${f7}.card`)} && cancels > ${n}`), await js('cancels'));
     await click(`#f${f7} .toggle`);
-    await waitFor(`!!${q(`#f${f7} .note-mark[data-note="0"]`)}`);
-    await click(`#f${f7} .note-mark[data-note="0"]`);
-    check('expanded and its note opened again, it shows its place kept', await waitFor(`!!${q(f7What)}`)
+    check('expanded again, it shows its place kept', await waitFor(`!!${q(f7What)}`)
         && JSON.stringify(await speakState(f7What)) === JSON.stringify(['▶', 'Resume reading', true]), await speakState(f7What));
     await js(`${tab(`#c${c3} > .card`, 'notes')}.click()`);
     check("a commit's notes tab reads its what, why and how", await waitFor(`document.querySelectorAll('#c${c3} > .card > .tab-body > .prose-head > .speak').length === 3`));
@@ -2413,8 +2409,8 @@ try {
     await js(`document.querySelectorAll('#c${c3} details').forEach(d => { d.open = true })`);
     check('phone: a long commit message token wraps', await js(`${q(`#c${c3} pre.message`)}.textContent.includes('session_') && document.documentElement.scrollWidth <= 390`),
         await js('document.documentElement.scrollWidth'));
-    await load(`#at=f${f7}&c${c3}=f${f7},s0`);
-    await waitFor(`!!${q(`#f${f7} .inline-note`)}`);
+    await load(`#at=f${f7}&c${c3}=f${f7}`);
+    await waitFor(`!!${q(`#f${f7}.card > .prose-head`)}`);
     check('phone: a long code span in prose wraps', await js(`${q(`#f${f7}`)}.textContent.includes('Very::Loud') && document.documentElement.scrollWidth <= 390`),
         await js('document.documentElement.scrollWidth'));
 

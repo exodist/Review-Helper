@@ -353,7 +353,7 @@ above a unit are part of its code `ranges`.
   file, keeping the section's name and package as context, which the page
   shows ("was on: sub foo"); nothing else about them changes (`RULINGS.md`).
   The server refuses new ones on an untouched section.
-- The page says, in the file's own note, when a file has no sections yet
+- The page says, under the file's own notes on its card, when a file has no sections yet
   because the agent has not split it; it shows no other split label (every split is the agent's).
 
 ---
@@ -437,26 +437,24 @@ inline (below).
   expanded in merge N).
 - **Inline notes.** The agent's notes on a file's sections are read where
   the code is, on demand. In the file's `diff` and `source` tabs, a small
-  mark sits in the gutter of the line each section the commit changed
-  starts on (in `docs`, in the gutter of its rendered block): its code's first line, so a sub's mark is on its
-  `sub foo {` rather than on the POD above it (a deleted section's on its
-  old first line, in the diff only). The file's own notes have a mark on
-  its first line shown (or, in a panel with no lines, a picture, a binary
-  file, no line changes, above the panel's text). Clicking a mark opens a
-  note right above that line: the section's name and package, counts and
-  flag badge, its feedback and request buttons and form, the agent's
-  `what` with read-aloud buttons, and its feedback and requests (not its
-  documentation, which the `docs` tab and the code show: the owner found it
-  noise there); the file's own note holds its `what`, or says the
-  agent has not split it yet. Notes start closed; any number can be open,
-  and clicking the mark again closes one. The marked line stays where it
-  is on screen, the note growing above it, and nothing is drawn again. The
-  open notes are the file's sections in the URL (`cN=f138,s40`, the file's
-  own `s0`), the same on either tab. A tree section node goes to the
-  section's first line on the file's tab (`diff` for a deleted section)
-  and leaves its note closed; a `section` or section `diff` guide step
-  shows the file's `diff` with the note open; feedback on a section opens
-  its note.
+  mark sits in the gutter of the line each section the commit changed starts
+  on (in `docs`, in the gutter of its rendered block): its code's first
+  line, so a sub's mark is on its `sub foo {` rather than on the POD above
+  it (a deleted section's on its old first line, in the diff only). The
+  file's own notes (its `what`) show always on its card, under its head and
+  above its facts and flags: the owner found a mark for them in the code not
+  ideal. Clicking a mark opens a note right above that line: the section's
+  name and package, counts and flag badge, its feedback and request buttons
+  and form, the agent's `what` with read-aloud buttons, and its feedback and
+  requests (not its documentation, which the `docs` tab and the code show:
+  the owner found it noise there). Notes start closed; any number can be
+  open, and clicking the mark again closes one. The marked line stays where
+  it is on screen, the note growing above it, and nothing is drawn again.
+  The open notes are the file's sections in the URL (`cN=f138,s40`), the
+  same on either tab. A tree section node goes to the section's first line
+  on the file's tab (`diff` for a deleted section) and leaves its note
+  closed; a `section` or section `diff` guide step shows the file's `diff`
+  with the note open; feedback on a section opens its note.
 - **A section's first line in the diff.** A section's changes always read
   under its first line: when no hunk shows it, the diff puts it in as one
   context row, set apart, right before the hunk that follows it, whose

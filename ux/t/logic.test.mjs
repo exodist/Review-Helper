@@ -175,14 +175,14 @@ test('state round trip', () => {
                 panel: '',
                 files: {
                     13: { panel: '', sections: {} },
-                    12: { panel: 'v', sections: { 46: '', 45: '', 0: '' } },
+                    12: { panel: 'v', sections: { 46: '', 45: '' } },
                 },
             },
             5: { panel: '', files: {} },
         },
     };
     const hash = encodeState(state);
-    assert.equal(hash, 'i=2&at=s45&g=3&w=f&c3=n&c4=f12~v,s0,s45,s46,f13');
+    assert.equal(hash, 'i=2&at=s45&g=3&w=f&c3=n&c4=f12~v,s45,s46,f13');
     const back = decodeState('#' + hash);
     assert.equal(encodeState(back), hash);
     assert.equal(back.w, 'f', 'the flag walk');
@@ -192,7 +192,7 @@ test('state round trip', () => {
     assert.equal(decodeState('#w=f4').w, null, 'no severity');
     assert.equal(encodeState(decodeState('#w=ay')), 'w=ay', 'round trip');
     assert.equal(back.commits[4].files[12].sections[46], '', 'an open note');
-    assert.equal(back.commits[4].files[12].sections[0], '', "the file's own note");
+    assert.deepEqual(decodeState('#c4=f12,s0,s46').commits[4].files[12].sections, { 46: '' }, "the file's own note, from before it showed on the card, is dropped");
     assert.deepEqual(decodeState('#c4=f12,s46~v').commits[4].files[12].sections, {}, 'a section panel from before inline notes is dropped');
     assert.equal(decodeState('#c4=f12~o,s46').commits[4].files[12].panel, 'o', "a file's docs tab");
     assert.equal(encodeState(decodeState('#c4=f12~o,s46')), 'c4=f12~o,s46');

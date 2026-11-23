@@ -743,7 +743,8 @@ PERL
         [[1, 4], [7, 8]],
         'the POD of a file not split: each run to its =cut or the end',
     );
-    is(Review::Helper::Server::_pod_runs(['my $x = <<END;', '=head1 not pod', 'END']), [], 'a command opens POD only at a paragraph start');
+    is(Review::Helper::Server::_pod_runs(['1;', '__END__', '=head1 NAME', '', 'Foo', '', '=cut']), [[3, 7]], 'a command right after __END__ or code opens POD too');
+    is(Review::Helper::Server::_pod_runs(['=cut', 'sub foo { 1 }', '=head1 A', '=cut']), [[3, 4]], 'a stray =cut opens no POD');
     my $bdir  = make_repo();
     my $bbase = commit_file($bdir, 'Start', 'README' => "x\n");
     commit_file($bdir, 'Add Bar', 'lib/Bar.pm' => "package Bar;\n1;\n\n=head1 NAME\n\nBar\n\n=cut\n");

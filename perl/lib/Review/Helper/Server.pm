@@ -584,13 +584,14 @@ sub _docs($self, $file, $commit) {
     my $db    = $self->{+DB};
     my $pod   = _pod_runs($lines);
 
-    my %is_pod = map { ($_ => 1) } map { $_->[0] .. $_->[1] } @$pod;
+    my %is_pod   = map { ($_ => 1) } map { $_->[0] .. $_->[1] } @$pod;
+    my $sections = $db->sections($file->{id});
     my @parts;
-    for my $section (grep { !$_->{deleted} } @{$db->sections($file->{id})}) {
+    for my $section (grep { !$_->{deleted} } @$sections) {
         my @mine = grep { $is_pod{$_} } sort { $a <=> $b } map { $_->[0] .. $_->[1] } map { @{$COLUMN_JSON->decode($section->{$_})} } qw/ranges doc_ranges/;
         push @parts => {section => $db->section_touched($section) ? $section->{id} : undef, lines => _line_ranges(@mine)};
     }
-    @parts = ({section => undef, lines => $pod}) unless @{$db->sections($file->{id})};
+    @parts = ({section => undef, lines => $pod}) unless @$sections;
 
     my @docs;
     for my $part (sort { $a->{lines}[0][0] <=> $b->{lines}[0][0] } grep { @{$_->{lines}} } @parts) {
@@ -615,15 +616,15 @@ sub _line_ranges(@lines) {
     return \@ranges;
 }
 
-# The line ranges of a file's POD: from a command paragraph where code would
-# be (at the top of the file or after a blank line) to its =cut, or the end
-# of the file.
+# The line ranges of a file's POD: from a command line outside POD (as POD
+# parsers read it, so right after __END__ or a line of code too, but not a
+# stray =cut) to its =cut, or the end of the file.
 sub _pod_runs($lines) {
     my (@runs, $start);
     for my $n (1 .. @$lines) {
         my $line = $lines->[$n - 1];
         if (!defined $start) {
-            $start = $n if $line =~ m/\A=[a-zA-Z]/ && ($n == 1 || $lines->[$n - 2] !~ m/\S/);
+            $start = $n if $line =~ m/\A=(?!cut\b)[a-zA-Z]/;
             next;
         }
         next unless $line =~ m/\A=cut\b/;

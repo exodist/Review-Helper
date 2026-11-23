@@ -87,7 +87,7 @@ agent when you need it. Nothing leaves your machine unless you ask.
 
 Opening a merge, one of its commits and a file:
 
-![A merge opened down to one method](docs/screenshots/cascade.png)
+![A merge opened down to one of its files](docs/screenshots/cascade.png)
 
 Walking the flags:
 

@@ -155,7 +155,8 @@ step right after the view that shows a flag's lines. A step about one sub,
 method, function, or heading targets that `section` instead, with its
 `highlight` inside it, so the page opens the file with the section's notes
 open above its first line: an added file opens on its source, where the
-whole unit shows. The section's commit must have changed
+whole unit shows; a changed file (with `--base`) opens on its diff, so
+highlight lines the diff shows. The section's commit must have changed
 that file (without `--base` the squash changes every file, so it has)
 and the highlight must be on lines the section owns. Keep `view` for a whole
 file or a span across sections. Without `--base`, skip `diff` steps: from the

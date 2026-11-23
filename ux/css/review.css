@@ -835,11 +835,6 @@ section.commit {
     overflow: auto;
 }
 
-.docs {
-    overflow-x: auto;
-    min-width: 0;
-}
-
 .pod h1, .pod h2, .pod h3, .pod h4 {
     font-size: 1em;
     margin: 0.5em 0 0.25em;
@@ -1034,11 +1029,6 @@ tr.note-row > td {
 
 .inline-note .title {
     font-weight: bold;
-}
-
-table.code-view tr.gap td {
-    height: 6px;
-    border-top: 1px dashed #c0c0c0;
 }
 
 .images {

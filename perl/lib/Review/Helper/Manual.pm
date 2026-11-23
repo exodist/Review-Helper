@@ -190,12 +190,11 @@ first line of each section the commit changed, and a B<notes> mark on the
 file's first line shown, in B<diff>, B<source> and B<docs> alike; click one
 to open the agent's notes there, in a block above that line, and again to
 close them. They start closed. A section's notes give its name, line counts
-and flags, what changed in it, and its documentation, and take its feedback
-and requests; the file's give what changed in the file, or say the agent
-has not split it yet. In B<diff>, a section's first line the hunks leave
-out is put in above its changes, set apart, so each change shows under the
-C<sub> it is in. A deleted section's mark is on its old first line, in
-B<diff> only.
+and flags and what changed in it, and take its feedback and requests; the
+file's give what changed in the file, or say the agent has not split it yet.
+In B<diff>, a section's first line the hunks leave out is put in above its
+changes, set apart, so each change shows under the C<sub> it is in. A
+deleted section's mark is on its old first line, in B<diff> only.
 
 The agent that built the review chose the sections while reading the code:
 subs, methods, functions and other named blocks (such as

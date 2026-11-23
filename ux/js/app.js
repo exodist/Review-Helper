@@ -1,6 +1,6 @@
 import hljs from './languages.js';
 import {
-    escapeHtml, highlightLines, sizeClass, orderFiles, inRanges, emptyState, encodeCommit,
+    escapeHtml, highlightLines, sizeClass, orderFiles, emptyState, encodeCommit,
     encodeState, decodeState, unifiedRows, splitRows, textBlocks, inlineCode, sameSection,
     commitTree, subtree, stepChanges, mergePath, firstLine, flagSide, webUrl, isSvg, identityLine, staleReview,
     commitPanels, filePanels, shownPanel, panelSlot, needsSplit, fileLabel, renameBadge, renameFact, entryLabel, journalPlan,
@@ -1041,7 +1041,8 @@ function syncNotes(host) {
 }
 
 // A note: the file's what (and that it is not split yet), or a section's
-// name, flags, what and documentation, with its feedback and requests.
+// name, flags and what, with its feedback and requests. Its documentation
+// is on the docs tab and in the code, not repeated here.
 function noteView(fid, sid) {
     const { file: f, commit: c } = fileIndex.get(fid);
     if (!sid) {
@@ -1051,8 +1052,6 @@ function noteView(fid, sid) {
     }
     const s = fileData.get(fid).sections.find(x => x.id === sid);
     const item = { type: 'section', commit: c, file: f, section: s };
-    const docs = el('div', { class: 'docs' });
-    if (s.doc_ranges.length) track(docs, fillDocs(docs, f, s).catch(showError));
     return el('div', { class: 'inline-note' },
         el('div', { class: 'head' },
             el('div', { class: 'row' }, el('span', { class: 'title' + (s.deleted ? ' deleted' : '') }, s.name), s.package ? el('span', { class: 'meta' }, s.package) : null,
@@ -1060,7 +1059,6 @@ function noteView(fid, sid) {
             widgetBar(item)),
         formSlot(item),
         proseBlock('What changed', s.what),
-        docs,
         notesSlot(item));
 }
 
@@ -1081,17 +1079,6 @@ function noteClick(e) {
         else open[sid] = '';
     }, 'f' + fid, null, hold);
     return true;
-}
-
-// Documentation the backend rendered arrives in the file's docs
-// (standards/API.md, GET /api/file/ID); other documentation shows as
-// highlighted lines.
-async function fillDocs(box, f, s) {
-    const html = fileData.get(f.id).docs?.find(d => d.section === s.id)?.html;
-    if (html != null) return box.append(el('h3', {}, 'Documentation'), el('div', { class: 'pod', html }));
-    const lines = await newLines(f);
-    if (!lines) return;
-    box.append(el('h3', {}, 'Documentation'), codeTable({}, lines, l => inRanges(l, s.doc_ranges)));
 }
 
 // ---- diff and source panels ----
@@ -1203,20 +1190,11 @@ async function fillDocsView(box, item) {
     decorateIn(box);
 }
 
-// Lines as a numbered table; attrs say whose lines they are (see decorateIn),
-// `only` filters which lines appear. A table inside a note (only given) is
-// read, not a line table: its rows carry no line numbers to place flags,
-// feedback or a reveal on.
-function codeTable(attrs, lines, only) {
+// Lines as a numbered table; attrs say whose lines they are (see decorateIn).
+function codeTable(attrs, lines) {
     let html = '';
-    let last = 0;
     lines.forEach((line, i) => {
-        const n = i + 1;
-        if (only && !only(n)) return;
-        if (only && last && n !== last + 1) html += '<tr class="gap"><td colspan="2"></td></tr>';
-        last = n;
-        html += only ? `<tr><td class="ln">${n}</td><td class="code">${line}</td></tr>`
-            : `<tr data-new="${n}"><td class="ln" data-side="new">${n}</td><td class="code">${line}</td></tr>`;
+        html += `<tr data-new="${i + 1}"><td class="ln" data-side="new">${i + 1}</td><td class="code">${line}</td></tr>`;
     });
     return el('table', { class: 'code-view', ...attrs, html: '<tbody>' + html + '</tbody>' });
 }

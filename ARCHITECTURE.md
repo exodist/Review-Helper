@@ -445,9 +445,9 @@ inline (below).
   file, no line changes, above the panel's text). Clicking a mark opens a
   note right above that line: the section's name and package, counts and
   flag badge, its feedback and request buttons and form, the agent's
-  `what` with read-aloud buttons, its documentation (rendered POD when the
-  backend sends it, else its lines, which take no line feedback), and its
-  feedback and requests; the file's own note holds its `what`, or says the
+  `what` with read-aloud buttons, and its feedback and requests (not its
+  documentation, which the `docs` tab and the code show: the owner found it
+  noise there); the file's own note holds its `what`, or says the
   agent has not split it yet. Notes start closed; any number can be open,
   and clicking the mark again closes one. The marked line stays where it
   is on screen, the note growing above it, and nothing is drawn again. The

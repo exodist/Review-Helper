@@ -1688,19 +1688,11 @@ try {
     await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: trimmed });
     await load(`#at=f${f4}&c${c2}=f${f4}`);
     await waitFor(`!!${q(`#f${f4} .panel table.diff`)}`);
-    // docs is optional (standards/API.md, GET /api/file/ID): rendered
-    // documentation when the backend sends it, else the documentation's
-    // lines.
-    const f4Docs = (await js(`fetch('api/file/${f4}').then(r => r.json())`)).docs;
+    // A section's note holds the agent's notes, not its documentation,
+    // which the docs tab and the code show.
     await click(`#f${f4} .panel .note-mark[data-note="${s22}"]`);
     await waitFor(`!!${q(`#s${s22} .inline-note`)}`);
-    if (f4Docs?.some(d => d.section === s22)) {
-        check("a section's note shows its documentation as rendered POD", await waitFor(`${q(`#s${s22} .docs .pod h2`)}?.textContent === 'name' && ${q(`#s${s22} .docs .pod code`)}?.textContent === 'anon' && !${q(`#s${s22} .docs table`)}`));
-    }
-    else {
-        check("a section's note shows its documentation's lines", await waitFor(`!${q(`#s${s22} .docs .pod`)} && !!${q(`#s${s22} .docs table`)} && ${q(`#s${s22} .docs table`)}.textContent.includes('Returns the name, or C<anon>.')`));
-    }
-    check("the documentation's lines take no line feedback, flags or reveal", await js(`!${q(`#s${s22} .docs tr[data-new], #s${s22} .docs td[data-side]`)}`));
+    check("a section's note shows no documentation", await js(`!${q(`#s${s22} .pod, #s${s22} table`)} && !${q(`#s${s22} .inline-note`)}.textContent.includes('Returns the name')`));
     await shot('11-section-note');
 
     // A section's note mark takes the color of the worst flag on its lines,
@@ -1731,6 +1723,7 @@ try {
     await waitFor(`!!${q(`#f${f4} .panel table.diff`)}`);
 
     // ---- the docs tab: the file's whole documentation, touched sections marked ----
+    const f4Docs = (await js(`fetch('api/file/${f4}').then(r => r.json())`)).docs;
     const docsButton = q(`#f${f4} > .head .tabs button[data-panel="o"]`);
     if (!f4Docs?.length) check('no rendered documentation, no docs tab', await js(`!${docsButton}`));
     else {

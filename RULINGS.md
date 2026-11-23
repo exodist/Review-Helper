@@ -54,6 +54,9 @@ distracting and combersome, so we will ditch it."
   section's on its old first line, in the diff only), the file's own on
   its first line shown. The mark opens the agent's notes in a block above
   that line, closed by default. Section feedback and requests live there.
+  The section's documentation does not: "Docs do not need to be included in
+  the new notes expansion like it did in the previous list tab, thats extra
+  and unnecessary noise in the new layout."
 - In the diff, a section's first line the hunks leave out is put in before
   its changes, set apart: "can we inject the lines where the sub/block/
   method definition starts, so we always have a `sub foo {` ... `lines of

@@ -927,3 +927,22 @@ function shortSpeech(s, sep) {
     }
     return out;
 }
+
+// The lines of a docs entry's POD (its ranges, in texts, the file's lines as
+// plain text) that start a heading or a list item, in order: each renders as
+// one heading, dt or li, so the page pairs them with those elements.
+export function docAnchors(texts, ranges) {
+    const out = [];
+    for (const [a, b] of ranges) {
+        for (let n = a; n <= b; n++) if (/^=(head\d|item)\b/.test(texts[n - 1] ?? '')) out.push(n);
+    }
+    return out;
+}
+
+// The run a line falls in, among runs starting at the ascending lines
+// starts: the index of the last at or before it, -1 when it is before all.
+export function runAt(starts, line) {
+    let at = -1;
+    starts.forEach((n, i) => { if (n <= line) at = i });
+    return at;
+}

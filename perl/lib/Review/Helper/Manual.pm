@@ -402,9 +402,13 @@ browser needs speech-dispatcher for voices.
 
 The summary and every commit, file, and section have a B<feedback> button
 for a comment on that item. Its form, and a B<request> button's, opens right
-under the header you clicked, which stays where it is. To comment on one line, click its line number in
-a diff or file view; in a side-by-side diff, click the old or the new side's
-number.
+under the header you clicked, which stays where it is. To comment on one
+line, click its line number in a diff or file view; in a side-by-side diff,
+click the old or the new side's number. On the B<docs> tab, each heading and
+list item has a speech-mark button that comments on its line; that feedback
+shows at the end of the heading's or item's part of the documentation, and
+at its line on B<source>. Only feedback on documentation lines shows on
+B<docs>.
 
 Feedback shows inline where you left it, with who wrote it. After the agent
 responds, each item shows its status (open, addressed, or declined) and the

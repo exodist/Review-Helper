@@ -67,6 +67,13 @@ distracting and combersome, so we will ditch it."
   it is needed and what uses it, not that it was added: "This looks like it
   is because it is new, so what changed is it was written. Instead it should
   get details of why it was needed, what uses it, etc."
+- Feedback can be given and read on the `docs` tab, on the line of a
+  heading or list item, shown at the end of its part of the documentation;
+  feedback on code does not show there: "I also want to be able to add/view
+  feedback in the documentation tab, the feedback can attach to the document
+  section or rough line (may not be 1:1 match, just close enough). Only
+  feedback to documentation lines show up, comments on regular code does not
+  need to show on docs tab."
 - In the diff, a section's first line the hunks leave out is put in before
   its changes, set apart: "can we inject the lines where the sub/block/
   method definition starts, so we always have a `sub foo {` ... `lines of

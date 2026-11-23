@@ -1854,6 +1854,31 @@ try {
         await click(`#f${f4} .docs-view .doc-block .flag-icon[data-flag="${docFlag.id}"]`);
         check('its icon closes it again', await waitFor(`!${q(`#f${f4} .docs-view > .flag-row`)}`));
         await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: stubbed });
+
+        // Line feedback on documentation lines shows on the docs tab, at the
+        // end of the heading's or item's run its line falls in; feedback on
+        // code does not.
+        await load(`#at=f${f4}&c${c2}=f${f4}~o`);
+        await waitFor(`!!${q(`#f${f4} .docs-view .doc-fb`)}`);
+        const inDocs = fb => fb.target === 'line' && fb.side === 'new' && fb.commit === C2.revision && fb.path === 'lib/Foo.pm'
+            && f4Docs.some(d => d.lines.some(([a, b]) => fb.line >= a && fb.line <= b));
+        const fbsNow = (await js(`fetch('api/review').then(r => r.json())`)).feedback;
+        const codeFb = fbsNow.filter(fb => fb.target === 'line' && fb.commit === C2.revision && fb.path === 'lib/Foo.pm' && !inDocs(fb));
+        check('feedback on code lines does not show on the docs tab', codeFb.length > 0
+            && await js(`document.querySelectorAll('#f${f4} .docs-view .fb-row').length === ${fbsNow.filter(inDocs).length}`)
+            && await js(`!${JSON.stringify(codeFb.map(fb => fb.id))}.some(id => document.querySelector('#f${f4} .docs-view .fb[data-fb="' + id + '"]'))`), codeFb.map(fb => fb.line));
+        const greet = `[...document.querySelectorAll('#f${f4} .docs-view h2')].find(h => h.textContent.includes('greet'))`;
+        const greetLine = await js(`${greet}.querySelector('.doc-fb').dataset.line`);
+        const fooText = await js(`fetch('api/content/${C2.revision}/lib/Foo.pm').then(r => r.text())`);
+        check("a docs heading's button gives feedback on its POD line", fooText.split('\n')[greetLine - 1] === '=head2 greet', greetLine);
+        await js(`${greet}.querySelector('.doc-fb').click()`);
+        await waitFor(`!!${q(`#f${f4} .docs-view .fb-form textarea`)}`);
+        check('its box opens at the end of the heading\'s run', await js(`(b => b.previousElementSibling?.textContent.includes('Returns a greeting.'))(${q(`#f${f4} .docs-view .fb-form`)})`));
+        await js(`${q(`#f${f4} .docs-view .fb-form textarea`)}.value = 'Say what greeting.'; ${q(`#f${f4} .docs-view .fb-form form`)}.requestSubmit()`);
+        check('the feedback shows there once sent', await waitFor(`(r => !!r && r.previousElementSibling?.textContent.includes('Returns a greeting.'))([...document.querySelectorAll('#f${f4} .docs-view .fb-row')].find(r => r.textContent.includes('Say what greeting.')))`), await hash());
+        await shot('11c-docs-feedback');
+        await click(`#f${f4} > .head .tabs button[data-panel="v"]`);
+        check('and on the source tab at its line', await waitFor(`(r => !!r && r.previousElementSibling?.dataset.new === '${greetLine}')([...document.querySelectorAll('#f${f4} .panel table.code-view tr.fb-row')].find(r => r.textContent.includes('Say what greeting.')))`), await hash());
     }
 
     // ---- each level's header sticks while its level is on screen ----

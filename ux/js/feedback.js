@@ -3,7 +3,7 @@
 import {
     el, prose, $, review, tree, loadedIt, open, keepHead, showHead, getJSON, loadFile, loadDiff, fileIndex, fileData, navigate, renderHeader, showError,
 } from './app.js';
-import { belongsTo, diffLineSection, isAway, requestKinds, wasOn, mergePath, sameSection, lineInHunks, filePanels } from './logic.js';
+import { belongsTo, diffLineSection, isAway, requestKinds, wasOn, mergePath, sameSection, lineInHunks, filePanels, inRanges, runAt } from './logic.js';
 import { refreshFlags, markIcon } from './flags.js';
 
 const REQUEST_KIND = { debate: 'Debate', split: 'Split' };
@@ -36,11 +36,16 @@ function boxKey(table, tr) {
     return tableKey(table) + tr.dataset.side + tr.dataset.line;
 }
 
+function docKey(view) {
+    return `d${view.dataset.fid}:`;
+}
+
 // Take the open forms out of a part of the page about to be redrawn; the
 // redrawn notes and line tables put them back.
 export function holdForms(box) {
     for (const f of box.querySelectorAll('.form-slot[data-key] > .form')) held.set('n' + f.parentElement.dataset.key, f);
     for (const tr of box.querySelectorAll('table[data-fid] tr.fb-form')) held.set(boxKey(tr.closest('table'), tr), tr);
+    for (const d of box.querySelectorAll('.docs-view[data-fid] .fb-form')) held.set(docKey(d.closest('.docs-view')) + d.dataset.side + d.dataset.line, d);
 }
 
 export async function post(url, body) {
@@ -66,6 +71,7 @@ export async function refresh() {
     }
     fillNotes();
     for (const t of $('main').querySelectorAll('table[data-fid]')) placeLineFeedback(t);
+    for (const v of $('main').querySelectorAll('.docs-view[data-fid]')) placeDocFeedback(v);
     syncCommentBadges();
     refreshFlags();
 }
@@ -195,7 +201,7 @@ function form(label, fields, send, done) {
         el('div', { class: 'buttons' },
             el('button', { type: 'submit' }, label),
             el('button', { type: 'button', onclick: () => finish() }, 'Cancel')));
-    const finish = done || (() => (box.closest('tr.fb-form') || box).remove());
+    const finish = done || (() => (box.closest('.fb-form') || box).remove());
     const submit = box.querySelector('button[type="submit"]');
     box.addEventListener('submit', async e => {
         e.preventDefault();
@@ -296,9 +302,12 @@ export function placeLineFeedback(table) {
     }
 }
 
-// A click on a line number opens a feedback box under that row. Returns
-// whether the click was one.
+// A click on a line number opens a feedback box under that row, one on a
+// docs run's button a box at the end of the run. Returns whether the click
+// was one.
 export function lineClick(e) {
+    const btn = e.target.closest('.doc-fb');
+    if (btn) return docClick(btn);
     const td = e.target.closest('td.ln[data-side]');
     const table = td?.closest('table[data-fid]');
     if (!table) return false;
@@ -316,7 +325,14 @@ export function lineClick(e) {
     }
     for (const tr of boxes) if (!tr.querySelector('textarea')?.value.trim()) tr.remove();
 
-    const fid = Number(table.dataset.fid);
+    const { f, body } = lineForm(Number(table.dataset.fid), side, line);
+    afterRow(row, el('tr', { class: 'fb-form', 'data-side': side, 'data-line': line }, el('td', { colspan: row.cells.length }, f)));
+    body.focus();
+    return true;
+}
+
+// The form for feedback on a line of file change fid.
+function lineForm(fid, side, line) {
     const { file, commit } = fileIndex.get(fid);
     const body = el('textarea', { rows: 3, required: true, placeholder: `Feedback on line ${line} (${side})` });
     const f = form('Add feedback', [body], async () => {
@@ -327,7 +343,79 @@ export function lineClick(e) {
             section: diffLineSection(hunks, data.sections, line, side),
         });
     });
-    afterRow(row, el('tr', { class: 'fb-form', 'data-side': side, 'data-line': line }, el('td', { colspan: row.cells.length }, f)));
+    return { f, body };
+}
+
+// ---- line feedback on the docs tab ----
+
+// The button that opens a feedback box on a docs run, on its POD's first
+// line.
+export function docFeedbackButton(line) {
+    const title = `Add feedback on line ${line}`;
+    return el('button', { class: 'doc-fb', type: 'button', 'data-line': line, title, 'aria-label': title }, markIcon('talk'));
+}
+
+// Where feedback on line of a docs block goes, as [parent, node to insert
+// before]: at the end of the run the line falls in (app.js docBlock). A list
+// item's run ends with the item; a heading's or a term's with the last
+// sibling before the next element holding a run's start.
+function docSpot(block, line) {
+    const runs = block.runs;
+    const i = Math.max(0, runAt(runs.map(r => r.line), line));
+    const at = runs[i].el;
+    const pod = block.querySelector(':scope > .pod');
+    if (!at) {
+        // Before the first heading or item, or the whole block.
+        let next = runs[i + 1]?.el ?? null;
+        while (next && next.parentElement !== pod) next = next.parentElement;
+        return [pod, next];
+    }
+    if (at.matches('li')) return [at, null];
+    const starts = runs.map(r => r.el).filter(Boolean);
+    let end = at;
+    while (end.nextElementSibling && !starts.some(s => end.nextElementSibling.contains(s))) end = end.nextElementSibling;
+    return [at.parentElement, end.nextElementSibling];
+}
+
+function insertAt([parent, before], node) {
+    parent.insertBefore(node, before);
+}
+
+// Show the line feedback on a docs view's documentation lines at the end of
+// their runs; feedback on other lines (code) does not show here.
+export function placeDocFeedback(view) {
+    for (const x of view.querySelectorAll('.fb-row')) x.remove();
+    const { file, commit } = fileIndex.get(Number(view.dataset.fid));
+    const blocks = [...view.querySelectorAll('.doc-block')];
+    const blockOf = line => blocks.find(b => b.runs && inRanges(line, JSON.parse(b.dataset.lines)));
+    for (const fb of review.feedback) {
+        if (fb.target !== 'line' || fb.side !== 'new' || fb.commit !== commit.revision || fb.path !== file.path) continue;
+        const block = blockOf(fb.line);
+        if (block) insertAt(docSpot(block, fb.line), el('div', { class: 'fb-row' }, feedbackView(fb, '')));
+    }
+    for (const [key, kept] of held) {
+        if (!key.startsWith(docKey(view))) continue;
+        const block = blockOf(Number(kept.dataset.line));
+        if (!block) continue;
+        held.delete(key);
+        insertAt(docSpot(block, Number(kept.dataset.line)), kept);
+    }
+}
+
+// A docs run's button opens a box at the end of its run, as a line number
+// does under its row.
+function docClick(btn) {
+    const view = btn.closest('.docs-view[data-fid]');
+    const line = Number(btn.dataset.line);
+    const boxes = [...view.querySelectorAll('.fb-form')];
+    const here = boxes.find(x => Number(x.dataset.line) === line);
+    if (here) {
+        here.querySelector('textarea')?.focus();
+        return true;
+    }
+    for (const x of boxes) if (!x.querySelector('textarea')?.value.trim()) x.remove();
+    const { f, body } = lineForm(Number(view.dataset.fid), 'new', line);
+    insertAt(docSpot(btn.closest('.doc-block'), line), el('div', { class: 'fb-form', 'data-side': 'new', 'data-line': line }, f));
     body.focus();
     return true;
 }
@@ -401,7 +489,7 @@ export function syncCommentBadges() {
     const main = $('main');
     const at = new Map();
     if (review) {
-        const drawn = new Set([...main.querySelectorAll('tr.fb-row .fb[data-fb], .notes .fb[data-fb]')].map(x => x.dataset.fb));
+        const drawn = new Set([...main.querySelectorAll('.fb-row .fb[data-fb], .notes .fb[data-fb]')].map(x => x.dataset.fb));
         for (const fb of review.feedback) {
             if (drawn.has(String(fb.id))) continue;
             const row = hiddenAt(fb);

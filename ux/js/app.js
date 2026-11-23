@@ -4,12 +4,12 @@ import {
     encodeState, decodeState, unifiedRows, splitRows, textBlocks, inlineCode, sameSection,
     commitTree, subtree, stepChanges, mergePath, firstLine, flagSide, webUrl, isSvg, identityLine, staleReview,
     commitPanels, filePanels, shownPanel, panelSlot, needsSplit, fileLabel, renameBadge, renameFact, entryLabel, journalPlan,
-    noteLine, withDefinitions, flagsOf, badgeOf, badgeTitle,
+    noteLine, withDefinitions, flagsOf, badgeOf, badgeTitle, docAnchors,
 } from './logic.js';
 // These modules import from this one. None of them uses its imports while
 // loading, so the cycle is safe.
 import {
-    notesSlot, formSlot, feedbackButton, hasFeedback, requestButton, placeLineFeedback, lineClick, downloadFeedback, closeReview, holdForms,
+    notesSlot, formSlot, feedbackButton, hasFeedback, requestButton, placeLineFeedback, placeDocFeedback, docFeedbackButton, lineClick, downloadFeedback, closeReview, holdForms,
     syncCommentBadges,
 } from './feedback.js';
 import { flagBadge, cardFlagList, decorateFlags, decorateDocFlags, flagClick, flagList, showFlagFocus, syncWalkButtons } from './flags.js';
@@ -1178,11 +1178,32 @@ async function fillView(box, item) {
 // each block's gutter.
 async function fillDocsView(box, item) {
     const f = item.file;
-    const { docs } = await loadFile(f.id);
-    box.replaceChildren(el('div', { class: 'docs-view', 'data-fid': f.id }, docs.map(d =>
-        el('div', { class: 'doc-block' + (d.section != null ? ' changed' : ''), 'data-section': d.section, 'data-lines': JSON.stringify(d.lines) },
-            el('div', { class: 'doc-gutter' }), el('div', { class: 'pod', html: d.html })))));
+    const [{ docs }, lines] = await Promise.all([loadFile(f.id), newLines(f)]);
+    const texts = (lines ?? []).map(l => l.replace(/<[^>]*>/g, ''));
+    box.replaceChildren(el('div', { class: 'docs-view', 'data-fid': f.id }, docs.map(d => docBlock(d, texts))));
     decorateIn(box);
+}
+
+// A docs entry's block. Line feedback on it goes by runs: each heading or
+// list item its POD starts (logic.js docAnchors) pairs, in order, with the
+// heading, dt or li it renders as, and its run is that element and what
+// follows up to the next. What comes before the first is a run from the
+// block's first line, and so is the whole block when the counts differ.
+// Each run has a button to give feedback on its first line.
+function docBlock(d, texts) {
+    const gutter = el('div', { class: 'doc-gutter' });
+    const pod = el('div', { class: 'pod', html: d.html });
+    const block = el('div', { class: 'doc-block' + (d.section != null ? ' changed' : ''), 'data-section': d.section, 'data-lines': JSON.stringify(d.lines) }, gutter, pod);
+    const starts = docAnchors(texts, d.lines);
+    const marks = [...pod.querySelectorAll('h1, h2, h3, h4, h5, h6, dt, li')];
+    const runs = starts.length && starts.length === marks.length ? starts.map((line, i) => ({ line, el: marks[i] })) : [];
+    if (!runs.length || runs[0].line > d.lines[0][0]) runs.unshift({ line: d.lines[0][0], el: null });
+    block.runs = runs;
+    for (const r of runs) {
+        if (r.el) r.el.prepend(docFeedbackButton(r.line));
+        else gutter.append(docFeedbackButton(r.line));
+    }
+    return block;
 }
 
 // Lines as a numbered table; attrs say whose lines they are (see decorateIn).
@@ -1207,7 +1228,7 @@ export function lineSource(table) {
 }
 
 // Flags, line feedback, guide highlights and inline notes on the line
-// tables in box. Line feedback and notes need a file entry, so whole files
+// tables and docs views in box. Line feedback and notes need a file entry, so whole files
 // at other commits take none.
 function decorateIn(box) {
     for (const t of box.querySelectorAll(LINE_TABLES)) {
@@ -1215,7 +1236,10 @@ function decorateIn(box) {
         if (t.dataset.fid) placeLineFeedback(t);
         applyHighlights(t);
     }
-    for (const view of box.querySelectorAll('.docs-view')) decorateDocFlags(view);
+    for (const view of box.querySelectorAll('.docs-view')) {
+        decorateDocFlags(view);
+        placeDocFeedback(view);
+    }
     for (const host of box.querySelectorAll(NOTE_HOSTS)) placeNotes(host);
     syncCommentBadges();
     tryReveal();

@@ -977,6 +977,44 @@ table.diff tr.def td {
     text-align: right;
 }
 
+/* A docs run's button for feedback on its first line, at the right of its
+   heading or item (in the gutter for the block's start), and the feedback
+   given there, at the end of the run. */
+.doc-fb {
+    float: right;
+    margin-left: 6px;
+    padding: 0 4px;
+    font: 0.75rem system-ui, sans-serif;
+    color: var(--link);
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    cursor: pointer;
+    opacity: 0.7;
+}
+
+.doc-gutter > .doc-fb {
+    float: none;
+}
+
+.doc-fb > .flag-mark {
+    width: 1em;
+    height: 1em;
+    fill: currentColor;
+    vertical-align: middle;
+}
+
+.doc-fb:hover, .doc-fb:focus-visible {
+    opacity: 1;
+    border-color: currentColor;
+}
+
+.docs-view .fb-row, .docs-view .fb-form {
+    margin: 4px 0;
+    font-size: 1rem;
+    list-style: none;
+}
+
 .doc-block > .pod {
     padding: 0 8px;
     overflow-x: auto;

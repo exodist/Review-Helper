@@ -540,7 +540,7 @@ export function cardFlags(flags, commit, file, sections = []) {
 }
 
 // The flag colors, worst first, each with what it says, for hover titles,
-// the popup and the summary's groups.
+// the flag panel and the summary's groups.
 export const FLAG_COLORS = [['red', 'probably a problem'], ['yellow', 'a reviewer may object']];
 
 // A reviewer's seen mark on a flag ({ reviewer, at }), or undefined.

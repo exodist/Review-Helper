@@ -155,7 +155,9 @@ const exportData = () => js(`fetch('api/feedback').then(r => r.json())`);
 const focused = (sels, color, text, where) => js(`(() => {
     const marks = [...document.querySelectorAll('[data-flag-focus]')];
     const want = ${JSON.stringify(sels)}.map(s => document.querySelector(s));
-    const calls = document.querySelectorAll('.flag-row .flag-panel');
+    // Panels links opened before stay open: this flag's is the one right
+    // above its marked lines.
+    const calls = [...document.querySelectorAll('.flag-row .flag-panel')].filter(p => (r => r && (r.matches('[data-flag-focus]') || !!r.querySelector('[data-flag-focus]')))(p.closest('tr').nextElementSibling));
     const c = calls[0];
     const r = c?.getBoundingClientRect();
     const hit = r && document.elementFromPoint(r.left + 20, r.top + 4);
@@ -177,7 +179,7 @@ const focusedLine = (sel, color, text) => js(`(() => {
     const hit = r && document.elementFromPoint(r.left + 20, r.top + 4);
     const out = {
         marks: marks.length === 1 && marks[0] === li && li.dataset.flagFocus === ${JSON.stringify(color)},
-        text: !!li?.textContent.includes(${JSON.stringify(text)}) && !document.querySelector('.flag-row'),
+        text: !!li?.textContent.includes(${JSON.stringify(text)}) && !document.querySelector('.flag-row [data-flag-panel="l' + li?.dataset.cardFlag + '"]'),
         shown: !!(hit && li.contains(hit)) && r.top < innerHeight / 2,
         pulse: !!li?.classList.contains('flag-arrive'),
     };
@@ -185,7 +187,7 @@ const focusedLine = (sel, color, text) => js(`(() => {
 })()`);
 // A card's own line for flag id.
 const cardFlag = (card, id) => `${card} > .flag-slot > ul.card-flags > li[data-card-flag="${id}"]`;
-const unfocusedExpr = `!document.querySelector('[data-flag-focus], .flag-row, .card-flags .flag-panel')`;
+const unfocusedExpr = `!document.querySelector('[data-flag-focus]')`;
 const flagLink = start => js(`[...document.querySelectorAll('#summary .flag-list li')].find(li => li.querySelector('button.link[data-flag]').textContent.startsWith(${JSON.stringify(start)})).querySelector('.where').click()`);
 // The panel of lines sits in a row just above the first.
 const aboveRow = sel => `c => c.closest('tr').nextElementSibling === ${q(sel)}`;
@@ -569,6 +571,24 @@ try {
     check('a click elsewhere leaves it open', await js(`!!${q('.flag-panel')}`));
     await click(greetIcon);
     check('its icon clicked again closes it', await waitFor(`!${q('.flag-panel')}`));
+    // A flag is open in one place at a time: opened elsewhere, it moves.
+    await click(greetIcon);
+    await waitFor(`!!${q(`[data-flag-panel="l${flag1}"]`)}`);
+    const greetListed = `#summary li[data-list-flag="${flag1}"] button.link[data-flag]`;
+    await js(`(b => { b.closest('details').open = true; b.click() })(${q(greetListed)})`);
+    check('a flag opened in a second place closes in the first', await waitFor(`!!${q(`[data-flag-panel="s${flag1}"]`)} && !${q(`[data-flag-panel="l${flag1}"]`)}`)
+        && await js(`${q(greetIcon)}.getAttribute('aria-expanded')`) === 'false');
+    await click(greetListed);
+    await waitFor(`!${q('.flag-panel')}`);
+    // A note opened on a line where a flag is open goes above the flag.
+    await click(greetIcon);
+    await waitFor(`!!${q(`[data-flag-panel="l${flag1}"]`)}`);
+    const greetMark = `.panel table.code-view[data-fid="${f4}"] tr[data-new="10"] .note-mark`;
+    await click(greetMark);
+    check("a note opened after a flag on its line sits above the flag's panel", await waitFor(`${q(`.panel table.code-view[data-fid="${f4}"] tr.note-row`)}?.nextElementSibling?.matches('tr.flag-row')`));
+    await click(greetMark);
+    await click(greetIcon);
+    await waitFor(`!${q('.flag-panel')} && !${q(`.panel table.code-view[data-fid="${f4}"] tr.note-row`)}`);
     // An icon left from before its flag went away opens nothing, and throws
     // nothing.
     const errorsBefore = errors.length;
@@ -772,7 +792,14 @@ try {
     await click(`.panel table[data-fid="${f4}"] .flag-icon[data-flag="${walk[0].flag}"]`);
     await waitFor(`!${q(`[data-flag-panel="l${walk[0].flag}"]`)}`);
     await click('#guide_back');
-    await waitFor(`${param('g')} === '${gOf(0)}' && !!${q('.flag-row .flag-panel')}`);
+    check("back opens the step's panel again", await waitFor(`${param('g')} === '${gOf(0)}' && !!${q('.flag-row .flag-panel')}`), await hash());
+    // The browser's Back and Forward open a step's panel as the bar does,
+    // and close the one the walk leaves.
+    const stepPanel = id => `[...document.querySelectorAll('[data-flag-panel]')].some(p => p.dataset.flagPanel.slice(1) === '${id}')`;
+    await js('history.back()');
+    check("the browser's Back onto a step opens its flag's panel", await waitFor(`${param('g')} === '${String(readme.flag)}' && ${stepPanel(readme.flag)} && !${stepPanel(walk[0].flag)}`), await hash());
+    await js('history.forward()');
+    check('and Forward too, closing the one it leaves', await waitFor(`${param('g')} === '${gOf(0)}' && ${stepPanel(walk[0].flag)} && !${stepPanel(readme.flag)}`), await hash());
     await shot('13-flag-walk');
     check('after a reload the walk stays on the flag shown, though seen; the other seen one is left out', await load(await hash())
         && await waitFor(`${q('#guide_text')}.textContent === ${JSON.stringify(walk[0].commentary)} && ${q('#guide_count')}.textContent === '1 / ${walk.length - 1}' && ${q('#walk_mark')}.textContent === 'Mark unseen' && ${shows0}`), await bar());
@@ -1785,6 +1812,32 @@ try {
         await click(`li[data-node="s${touched.section}"] > .node > .link`);
         check('a tree section on the docs tab goes to its block there', await waitFor(`${param('at')} === 'n${f4}.${touched.section}' && !!${q(`#f${f4} .panel .docs-view`)}
             && (r => r.top >= 0 && r.top < innerHeight)(${q(`#n${f4}\\.${touched.section}`)}.getBoundingClientRect())`), await hash());
+        // A flag on the documentation of two sections opens one panel, above
+        // the first block it covers. The fixture has none, so one is added
+        // to the review the page loads.
+        // Seen already, so opening it posts no seen mark for a flag the
+        // server does not have.
+        const docFlag = { ...R.flags.find(f => f.id === flag1), id: 990001, note_id: 'docflag', line_start: 26, line_end: 29, sentence: 'Docs of two subs.', seen: [{ reviewer: R.identity?.reviewer, at: 0 }] };
+        const { identifier: stubbed } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
+            const real = window.fetch;
+            window.fetch = async (url, opts) => {
+                const res = await real(url, opts);
+                if (!/^api\\/review(\\?|$)/.test(String(url))) return res;
+                const d = await res.json();
+                d.flags.push(${JSON.stringify(docFlag)});
+                return new Response(JSON.stringify(d), { headers: { 'Content-Type': 'application/json' } });
+            };
+        }` });
+        await load(`#at=f${f4}&c${c2}=f${f4}~o`);
+        await waitFor(`!!${q(`#f${f4} .docs-view .flag-icon[data-flag="${docFlag.id}"]`)}`);
+        const docIcons = await js(`document.querySelectorAll('#f${f4} .docs-view .flag-icon[data-flag="${docFlag.id}"]').length`);
+        await click(`#f${f4} .docs-view .flag-icon[data-flag="${docFlag.id}"]`);
+        check("a flag over two blocks' documentation marks both and opens one panel, above the first",
+            await waitFor(`document.querySelectorAll('#f${f4} .docs-view > .flag-row').length === 1`) && docIcons === 2
+            && await js(`(r => r.nextElementSibling === [...document.querySelectorAll('#f${f4} .doc-block')].find(b => b.querySelector('.flag-icon[data-flag="${docFlag.id}"]')))(${q(`#f${f4} .docs-view > .flag-row`)})`), docIcons);
+        await click(`#f${f4} .docs-view .doc-block .flag-icon[data-flag="${docFlag.id}"]`);
+        check('its icon closes it again', await waitFor(`!${q(`#f${f4} .docs-view > .flag-row`)}`));
+        await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: stubbed });
     }
 
     // ---- each level's header sticks while its level is on screen ----

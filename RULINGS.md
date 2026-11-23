@@ -73,11 +73,15 @@ distracting and combersome, so we will ditch it."
   consistency in line widget behavior." Its gutter icon opens its panel
   in a row above its first shown line, under any notes open there; a
   card's or the summary's flag line opens it under the line. Panels start
-  closed; which are open the page holds, not the URL.
+  closed; which are open the page holds, not the URL. A flag is open in one
+  place at a time, the last opened, so what is typed in it has one home; a
+  link opens it where it lands, and it stays open as one opened by hand
+  does.
 - The flag walk keeps its bar, counts and order, and each step opens its
   flag's panel where it lands: "Yes, open during walking." Moving off the
   flag closes the panel the step opened, not one the reader had open or
-  opened or closed by hand. The panel replaces the walk's callout, which
+  opened or closed by hand. A step reached by the browser's Back or Forward
+  opens its panel too. The panel replaces the walk's callout, which
   only repeated the flag's sentence.
 - `docs` shows only when the backend renders the file's documentation
   (Go renders none, so has no `docs` tab): all of it, "the docs tab should
@@ -440,7 +444,7 @@ past it. Revisit if guides gain explicit chapters.
 replaced): no panel action or redraw (the seen toggle, closing and
 reopening) discards an unsent comment; drafts stay until sent or cleared
 by hand.** This rules out clearing the box on a
-redraw. Drafts (and comment edits left open) live in the page, so a reload
+redraw. A flag is open in one place at a time, so a draft has one box. Drafts (and comment edits left open) live in the page, so a reload
 still loses them.
 
 Evidence: a redraw of the flag's popup, as it then was, erased a typed

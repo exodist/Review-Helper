@@ -554,7 +554,7 @@ test('isAway', () => {
     assert.ok(isAway({ target: 'section', commit: 'h', path: 'p', section: { name: 'sub g', package: 'Foo' } }, shown), 'section feedback on a section not shown');
     assert.ok(isAway({ target: 'section', commit: 'h', path: 'p', section: { name: 'sub f', package: 'Bar' } }, shown), 'its package counts');
     assert.ok(!isAway({ target: 'line', commit: 'h', path: 'p', section: { name: 'sub g' } }, shown), 'line feedback shows on its file whatever its section');
-    // Feedback on a flag shows in its popup while the page shows the flag.
+    // Feedback on a flag shows in its panel while the page shows the flag.
     const onFlag = { target: 'flag', commit: 'h', path: 'p', flag: { note: 'n1', sentence: 'S.' } };
     assert.ok(!isAway(onFlag, one, [{ note_id: 'n1' }]), 'on a flag shown');
     assert.ok(isAway(onFlag, one, [{ note_id: 'n2' }]), 'on a flag the iteration lacks, or the viewer hides');

@@ -271,7 +271,8 @@ color on the rest of its lines. Hover over it for what its color means and its
 sentence; click it (or press Enter or Space on it) to open the flag right
 above its line, as a section's notes open: color, kind, sentence, detail, the
 reason for its last color change, and its comments. Click the icon again, its
-B<×>, or press Escape in it to close it. A small eye on the icon means you
+B<×>, or press Escape in it to close it. A flag is open in one place at a time:
+opening it elsewhere (its card's line, the summary's list) moves it there. A small eye on the icon means you
 have seen the flag, and a speech mark that it has comments. Opening a flag,
 following a link to it, or commenting on it counts as seeing it; the flag's
 B<Mark unseen> undoes that, to come back to it later.
@@ -300,10 +301,12 @@ A link to a flag, or a step of the flag walker, takes you to the flag, opens
 it and marks it there: its lines stand out in the flag's color, the flag open
 right above them. A flag on the whole file or commit, or one whose lines
 cannot be shown (on a binary file or an image), opens and marks its line on
-the card instead. The flag or line pulses briefly as you arrive. The mark goes
-away when you go anywhere else, and so does a flag a link opened; one a walk
-step opened closes as the walk moves on, unless you opened or closed it
-yourself.
+the card instead; one on a whole file shown at a commit that did not change
+it marks that file's head. The flag, line or head pulses briefly as you
+arrive. The mark goes away when you go anywhere else; a flag a link opened
+stays open until you close it. One a walk step opened, however you reached
+the step (the bar's buttons or the browser's Back and Forward), closes as
+the walk moves on, unless you opened or closed it yourself.
 
 =head2 The flag walker
 

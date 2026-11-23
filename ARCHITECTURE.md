@@ -658,9 +658,9 @@ and its rules are in `standards/FORMAT.md`; the page shows them as follows.
   lines) the same way. One line per flag: the gutter's icon, kind and
   sentence, and its read-aloud buttons; clicking it opens the same panel
   under the line.
-- The review summary lists the flags, grouped by color; a flag's sentence
-  opens its panel under it, and where it is links to it, red first, each
-  group in commit, path and line order. Groups start collapsed to their name
+- The review summary lists the flags, grouped by color, red first, each
+  group in commit, path and line order; a flag's sentence opens its panel
+  under it, and where it is links to it. Groups start collapsed to their name
   and their own **Walk new (N)** and **Walk all (M)** buttons (Flag walker),
   whose counts say how many flags are unseen and in all; whether each is
   expanded is remembered per browser in `localStorage`. Each flag says who
@@ -671,16 +671,23 @@ and its rules are in `standards/FORMAT.md`; the page shows them as follows.
   flag's color, stronger than a guide highlight, its panel right above them.
   A flag listed on its card (a whole-file or commit flag, or lines its tab
   does not show) gets the tint and bar on that line, its panel under it; one
-  on a whole-file view with no line to show gets them on the card's head. On
-  arrival the page scrolls it into the upper part of the screen below the
-  stuck heads (a whole file at another commit scrolls its own box too) and
-  the panel or line pulses, unless the reader prefers reduced motion. The
-  mark lives only in the page, not the URL: it lasts while the URL is the
-  one the jump made, so any other navigation, the walker's next step
-  included, removes it, and a link's panel with it; a walk step's panel
-  closes as the walk moves off the flag (the owner: "Yes, open during
-  walking."), unless the reader opened or closed it by hand. A panel open
-  before the jump stays open. A reload drops the mark.
+  on a whole-file view with no line to show gets them on the card's head,
+  and opens no panel. On arrival the page scrolls it into the upper part of
+  the screen below the stuck heads (a whole file at another commit scrolls
+  its own box too) and the panel, line or head pulses, unless the reader
+  prefers reduced motion. The mark lives only in the page, not the URL: it
+  lasts while the URL is the one the jump made, so any other navigation,
+  the walker's next step included, removes it. A link's panel stays open,
+  as one opened by hand does. A walk step's panel, the step reached by the
+  bar or by the browser's Back or Forward, closes as the walk moves off the
+  flag (the owner: "Yes, open during walking."), unless it was open before
+  the walk or the reader opened or closed it by hand. A reload drops the
+  mark.
+- **One place per flag.** A flag's panel is open in at most one place, the
+  one last opened (its lines, its card's line, the summary's list): opening
+  it elsewhere, by hand, a link or a walk step, moves it there. So what is
+  typed in it (drafts and comment edits, kept by feedback id) has one
+  home.
 
 ### Flag walker
 

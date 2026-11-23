@@ -18,7 +18,7 @@
 // (flags.js's jumpToFlag); moving off it closes the panel the step opened.
 import { $, el, review, tree, state, go, navigate, LINE_TABLES, lineSource, pref, showError } from './app.js';
 import { stepPlan, inRanges, undoChanges, walkSteps, seenMark, topicJumps } from './logic.js';
-import { markSeen, jumpToFlag, closeWalked, flagText } from './flags.js';
+import { markSeen, jumpToFlag, closeWalked, openWalked, flagText } from './flags.js';
 import { playFromStart, stop, speakControls, hasVoices, speechHint } from './speech.js';
 
 let shownStep = null;
@@ -189,6 +189,9 @@ export function showGuide() {
         passed(walkShown);
         closeWalked(walkShown);
     }
+    // Reached by the browser's Back or Forward, or a reload, the step opens
+    // its flag's panel as the bar's buttons do.
+    if (now != null && now !== walkShown) openWalked(now);
     walkShown = now;
     if (!state.w) chosen.clear();
     $('guide_bar').hidden = !n;

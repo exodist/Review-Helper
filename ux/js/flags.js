@@ -7,10 +7,13 @@ import { post, feedbackView, refresh } from './feedback.js';
 import { playWalk, showGuide, keepMark } from './guide.js';
 import { speakControls } from './speech.js';
 
-// The flags open inline, each by where it opens: 'l' + id at its lines (in
-// whichever tab shows them), 'c' + id on a card's flag list, 's' + id in the
-// summary's. Held by the page, not the URL; every redraw puts them back.
-const open = new Set();
+// The flags open inline, each in one place, the one last opened there: 'l'
+// at its lines (in whichever tab shows them), 'c' on a card's flag list, 's'
+// in the summary's. Opening it in another place moves it there, so what is
+// typed in it has one home. By flag id; held by the page, not the URL;
+// every redraw puts them back.
+const open = new Map();
+const isOpen = (place, id) => open.get(id) === place;
 // The comment typed in a flag's panel and not sent, by flag id. Redraws,
 // and closing and reopening the panel, put it back; sending clears it.
 const drafts = new Map();
@@ -114,7 +117,7 @@ function icon(fl, place = null) {
     const talk = flagComments(review.feedback, fl).length > 0;
     const title = capital(colorText(fl)) + ': ' + fl.sentence
         + [seen ? ' (seen)' : '', talk ? ' (comments)' : ''].join('');
-    const attrs = place ? { 'data-flag': fl.id, 'data-place': place, role: 'button', tabindex: 0, 'aria-expanded': String(open.has(place + fl.id)) } : {};
+    const attrs = place ? { 'data-flag': fl.id, 'data-place': place, role: 'button', tabindex: 0, 'aria-expanded': String(isOpen(place, fl.id)) } : {};
     return el('span', { class: `flag-icon ${colorClass(fl)}${seen ? ' seen' : ''}`, title, ...attrs },
         '⚑', seen ? markIcon('eye') : null, talk ? markIcon('talk') : null);
 }
@@ -141,7 +144,7 @@ export function decorateFlags(table) {
                 td.prepend(icon(fl, 'l'));
                 // Open, its panel sits right above its first shown line,
                 // under any notes opened there.
-                if (open.has('l' + fl.id)) tr.before(el('tr', { class: 'flag-row', 'data-flag-row': fl.id }, el('td', { colspan: tr.cells.length }, flagPanel(fl, 'l'))));
+                if (isOpen('l', fl.id)) tr.before(el('tr', { class: 'flag-row', 'data-flag-row': fl.id }, el('td', { colspan: tr.cells.length }, flagPanel(fl, 'l'))));
             }
             first = false;
         }
@@ -150,10 +153,12 @@ export function decorateFlags(table) {
 }
 
 // Flags on a file's rendered documentation: each line flag on a block whose
-// lines it falls in, by the block's gutter, the block tinted its color.
+// lines it falls in, by the block's gutter, the block tinted its color; its
+// panel, open, above the first such block.
 export function decorateDocFlags(view) {
     const { file, commit } = fileIndex.get(Number(view.dataset.fid));
     for (const row of view.querySelectorAll(':scope > .flag-row')) row.remove();
+    const placed = new Set();
     for (const block of view.querySelectorAll('.doc-block')) {
         const gutter = block.querySelector(':scope > .doc-gutter');
         delete block.dataset.flagged;
@@ -165,7 +170,9 @@ export function decorateDocFlags(view) {
             if (!lines.some(([a, b]) => fl.line_start <= b && end >= a)) continue;
             block.dataset.flagged = colorClass(fl);
             gutter.append(icon(fl, 'l'));
-            if (open.has('l' + fl.id)) block.before(el('div', { class: 'flag-row', 'data-flag-row': fl.id }, flagPanel(fl, 'l')));
+            if (placed.has(fl.id)) continue;
+            placed.add(fl.id);
+            if (isOpen('l', fl.id)) block.before(el('div', { class: 'flag-row', 'data-flag-row': fl.id }, flagPanel(fl, 'l')));
         }
     }
     showFlagFocus();
@@ -194,13 +201,13 @@ export function cardFlagList(item, sections) {
             const plan = where && flagPlan(fl, review);
             return el('li', { 'data-card-flag': fl.id },
                 icon(fl, 'c'), ' ',
-                el('button', { class: 'link', 'data-flag': fl.id, 'data-place': 'c', title: 'Show this flag', 'aria-expanded': String(open.has('c' + fl.id)) }, el('strong', {}, fl.kind + ':'), ' ', fl.sentence),
+                el('button', { class: 'link', 'data-flag': fl.id, 'data-place': 'c', title: 'Show this flag', 'aria-expanded': String(isOpen('c', fl.id)) }, el('strong', {}, fl.kind + ':'), ' ', fl.sentence),
                 plan ? [' ', el('button', {
                     class: 'link where', title: 'Show the flagged lines',
                     onclick: () => goToFlag(fl, plan),
                 }, where)] : null,
                 ' ', speakControls(flagText(fl)),
-                open.has('c' + fl.id) ? flagPanel(fl, 'c') : null);
+                isOpen('c', fl.id) ? flagPanel(fl, 'c') : null);
         }));
     });
 }
@@ -282,16 +289,17 @@ function openerOf(place, id) {
     return document.querySelector(sel) ?? document.querySelector(`[data-flag="${id}"][data-place="${place}"]`);
 }
 
-// Open or close a flag's panel. Opening it counts as seeing it, and moves
-// the focus into it, so its controls are the next Tab away; closing it from
-// the keyboard puts the focus back on its opener.
+// Open or close a flag's panel in a place; opening it there closes it
+// wherever else it was. Opening it counts as seeing it, and moves the focus
+// into it, so its controls are the next Tab away; closing it from the
+// keyboard puts the focus back on its opener.
 function toggleFlag(place, fl, refocus = false) {
     const key = place + fl.id;
-    const opening = !open.has(key);
+    const opening = !isOpen(place, fl.id);
     // The reader's own choice: a walk step leaving the flag leaves it be.
-    if (walkOpened.get(fl.id) === key) walkOpened.delete(fl.id);
-    if (opening) open.add(key);
-    else open.delete(key);
+    walkOpened.delete(fl.id);
+    if (opening) open.set(fl.id, place);
+    else open.delete(fl.id);
     redrawFlags();
     if (opening) {
         const panel = document.querySelector(`[data-flag-panel="${key}"]`);
@@ -348,10 +356,10 @@ function flagItem(fl) {
     const plan = flagPlan(fl, review);
     return el('li', { 'data-list-flag': fl.id },
         icon(fl, 's'), ' ',
-        el('button', { class: 'link', 'data-flag': fl.id, 'data-place': 's', title: 'Show this flag', 'aria-expanded': String(open.has('s' + fl.id)) }, fl.sentence),
+        el('button', { class: 'link', 'data-flag': fl.id, 'data-place': 's', title: 'Show this flag', 'aria-expanded': String(isOpen('s', fl.id)) }, fl.sentence),
         ' ', el('span', { class: 'meta' }, `${fl.kind}, `, plan ? el('button', { class: 'link where', title: 'Go to the flag', onclick: () => goToFlag(fl, plan) }, flagWhere(fl)) : flagWhere(fl)),
         flagMarks(fl),
-        open.has('s' + fl.id) ? flagPanel(fl, 's') : null);
+        isOpen('s', fl.id) ? flagPanel(fl, 's') : null);
 }
 
 // How many flags a walk would step through: mode 'f' those not seen, 'a'
@@ -457,29 +465,43 @@ export function syncWalkButtons() {
 // the flagged lines or under its line on a card, and marks it there: the
 // lines, or the card's line, tinted in the flag's color with a thick bar.
 // The mark lasts while the URL is the one the jump made, so any other
-// navigation, the walker's next step included, drops it; a panel a walk
-// step opened closes as the walk moves off the flag (closeWalked), one open
-// before stays. On arrival the page scrolls the target below the stuck
-// heads, into the upper part of the screen, and the panel or line pulses.
+// navigation, the walker's next step included, drops it. A panel a link
+// opened stays open, as one opened by hand does; one a walk step opened
+// closes as the walk moves off the flag (closeWalked), unless it was open
+// before or the reader opened or closed it since. On arrival the page
+// scrolls the target below the stuck heads, into the upper part of the
+// screen, and the panel, line or head pulses.
 let focus = null;
 // The arrival pulse's length (review.css: four half-second swings).
 const PULSE_MS = 2000;
 let pulseEnd = 0;
-// The panels walk steps opened, by flag id.
+// The places walk steps opened flags in, by flag id.
 const walkOpened = new Map();
+
+// Where a jump to a flag opens its panel: at its lines when its plan shows
+// them, else on its card's line; nowhere for a whole file shown at a commit
+// that did not change it (its head pulses instead).
+function landing(fl) {
+    const plan = flagPlan(fl, review);
+    if (!plan) return null;
+    return plan.reveal ? 'l' : plan.type === 'blob' ? null : 'c';
+}
+
+// Open flag fl's panel where a jump lands, unless it is open there already;
+// walk records it for closeWalked.
+function openAt(fl, walk) {
+    const place = landing(fl);
+    if (!place || isOpen(place, fl.id)) return;
+    if (walk && !open.has(fl.id)) walkOpened.set(fl.id, place);
+    open.set(fl.id, place);
+}
 
 // Jump to flag id by calling nav, which navigates to it; walk says a walk
 // step jumps, whose panel closes again as the walk leaves it.
 export async function jumpToFlag(id, nav, walk = false) {
     const fl = review.flags.find(x => x.id === id);
-    const key = fl && (flagPlan(fl, review)?.reveal ? 'l' : 'c') + id;
-    // The panel the last link opened closes as this jump goes elsewhere.
-    if (focus?.opened && focus.opened !== key) dropPanel(focus.opened);
-    const opening = fl && !open.has(key);
-    if (opening) open.add(key);
-    if (opening && walk) walkOpened.set(id, key);
-    // A link's panel closes with its mark, as the reader goes elsewhere.
-    focus = { id, hash: null, arrive: true, opened: opening && !walk ? key : null };
+    if (fl) openAt(fl, walk);
+    focus = { id, hash: null, arrive: true };
     try {
         // A flag's plan sets the URL before navigating awaits anything, so
         // the jump's URL is known now, before the reader can go elsewhere.
@@ -489,23 +511,26 @@ export async function jumpToFlag(id, nav, walk = false) {
     }
     catch (err) {
         focus = null;
+        if (walk && walkOpened.has(id)) closeWalked(id);
         throw err;
     }
 }
 
-// Close the panel open under key where it is, drawing nothing else again.
-function dropPanel(key) {
-    if (!key || !open.delete(key)) return;
-    for (const p of document.querySelectorAll(`[data-flag-panel="${key}"]`)) (p.closest('.flag-row') ?? p).remove();
-    for (const o of document.querySelectorAll(`[data-flag="${key.slice(1)}"][data-place="${key[0]}"]`)) o.setAttribute('aria-expanded', 'false');
+// A walk shows flag id, which it may have reached by the browser's Back or
+// Forward rather than its own buttons: its panel opens there all the same.
+export function openWalked(id) {
+    const fl = review.flags.find(x => x.id === id);
+    if (!fl || open.has(id)) return;
+    openAt(fl, true);
+    redrawFlags();
 }
 
 // The walk has moved off flag id: close the panel its step opened.
 export function closeWalked(id) {
-    const key = walkOpened.get(id);
-    if (!key) return;
+    const place = walkOpened.get(id);
+    if (!place) return;
     walkOpened.delete(id);
-    open.delete(key);
+    if (isOpen(place, id)) open.delete(id);
     redrawFlags();
 }
 
@@ -515,18 +540,24 @@ export function closeWalked(id) {
 export function showFlagFocus(settled = false, still = true) {
     for (const x of document.querySelectorAll('[data-flag-focus]')) x.removeAttribute('data-flag-focus');
     for (const x of document.querySelectorAll('.flag-arrive')) x.classList.remove('flag-arrive');
-    if (focus && focus.hash !== location.hash) {
-        dropPanel(focus.opened);
-        focus = null;
-    }
+    if (focus && focus.hash !== location.hash) focus = null;
     const fl = focus && review.flags.find(x => x.id === focus.id);
-    const at = fl && focusTarget(fl);
+    let at = fl && focusTarget(fl);
     if (at) for (const x of at.marks) x.dataset.flagFocus = colorClass(fl);
     // Drawn again (a flag's state changed) while it pulses: it pulses on.
     if (at && performance.now() < pulseEnd) at.pulse.classList.add('flag-arrive');
     if (!settled || !focus?.arrive) return;
     focus.arrive = false;
     if (!at) return;
+    // Lines its tab does not show after all (no line changes, a binary
+    // file, an error): its panel opens on the card's line it landed on.
+    if (at.line && isOpen('l', fl.id)) {
+        open.set(fl.id, 'c');
+        if (walkOpened.has(fl.id)) walkOpened.set(fl.id, 'c');
+        redrawFlags();
+        at = focusTarget(fl);
+        if (!at) return;
+    }
     at.pulse.classList.add('flag-arrive');
     pulseEnd = performance.now() + PULSE_MS;
     if (still) bringIntoView(at.top);
@@ -555,7 +586,7 @@ function focusTarget(fl) {
     // changes, a binary file, an error): its line on the card, or, on a card
     // with none (a file its commit did not change), the card's head.
     const line = card.querySelector(`:scope > .flag-slot > .card-flags [data-card-flag="${fl.id}"]`);
-    if (line) return { marks: [line], pulse: line, top: line };
+    if (line) return { marks: [line], pulse: line, top: line, line: true };
     const head = card.querySelector(':scope > .head');
     return head && { marks: [head], pulse: head, top: card };
 }

@@ -72,13 +72,15 @@ in each field that uses it, since readers jump around the page.
 - **commit** — `what`/`why`/`how` for that commit's part of the change.
 - **topics** — only in a squashed review, `--squash`; the review-project
   skill says how to fill it.
-- **file** — `what` changed in the file. `object_system`: how its objects are
+- **file** — `what` changed in the file; for a file the commit adds, why it
+  is needed and what uses it, not that it was added. `object_system`: how its objects are
   built (`Object::HashBase`, `Moose`, plain package, ES class, ...).
   `paradigms`: `OOP`, `exporter`, `functional`, `procedural`, ... Leave either
   null where it does not apply, as for Markdown or images.
 - **section** — `what` changed in that sub, block statement, CSS rule, POD
-  `=head1` or heading. One or two sentences. Facts that differ from the file
-  go here, not repeats. Section items appear once the file is split, one
+  `=head1` or heading; for one the commit adds whole, why it is needed and
+  what uses it, not that it was added. One or two sentences. Facts that
+  differ from the file go here, not repeats. Section items appear once the file is split, one
   for each section the commit changed.
 - **order** — `paths`: every path of the commit, once each, in reading order.
   A file comes after the files needed to understand it. Put a test first when

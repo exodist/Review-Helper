@@ -484,7 +484,7 @@ const walkOpened = new Map();
 function landing(fl) {
     const plan = flagPlan(fl, review);
     if (!plan) return null;
-    return plan.reveal ? 'l' : plan.type === 'blob' ? null : 'c';
+    return plan.reveal ? 'l' : 'c';
 }
 
 // Open flag fl's panel where a jump lands, unless it is open there already;
@@ -520,7 +520,7 @@ export async function jumpToFlag(id, nav, walk = false) {
 // Forward rather than its own buttons: its panel opens there all the same.
 export function openWalked(id) {
     const fl = review.flags.find(x => x.id === id);
-    if (!fl || open.has(id)) return;
+    if (!fl) return;
     openAt(fl, true);
     redrawFlags();
 }

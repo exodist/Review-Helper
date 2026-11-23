@@ -267,15 +267,16 @@ yellow one you accept is settled once you have seen it; comment on it
 otherwise.
 
 A flag icon sits in the gutter of diffs and file views, with a bar of its
-color on the rest of its lines. Hover over it for what its color means and its
-sentence; click it (or press Enter or Space on it) to open the flag right
-above its line, as a section's notes open: color, kind, sentence, detail, the
-reason for its last color change, and its comments. Click the icon again, its
-B<×>, or press Escape in it to close it. A flag is open in one place at a time:
-opening it elsewhere (its card's line, the summary's list) moves it there. A small eye on the icon means you
-have seen the flag, and a speech mark that it has comments. Opening a flag,
-following a link to it, or commenting on it counts as seeing it; the flag's
-B<Mark unseen> undoes that, to come back to it later.
+color on the rest of its lines. Hover over it for what its color means and
+its sentence; click it (or press Enter or Space on it) to open the flag
+right above its line, as a section's notes open: color, kind, sentence,
+detail, the reason for its last color change, and its comments. Click the
+icon again, its B<×>, or press Escape in it to close it. A flag is open in
+one place at a time: opening it elsewhere (its card's line, the summary's
+list) moves it there. A small eye on the icon means you have seen the flag,
+and a speech mark that it has comments. Opening a flag, following a link to
+it, or commenting on it counts as seeing it; the flag's B<Mark unseen>
+undoes that, to come back to it later.
 
 Tree nodes, file rows and section notes show a count of the flags inside them,
 red when any of them is, with a small dot when you have not seen some of

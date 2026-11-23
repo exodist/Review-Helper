@@ -157,7 +157,7 @@ const focused = (sels, color, text, where) => js(`(() => {
     const want = ${JSON.stringify(sels)}.map(s => document.querySelector(s));
     // Panels links opened before stay open: this flag's is the one right
     // above its marked lines.
-    const calls = [...document.querySelectorAll('.flag-row .flag-panel')].filter(p => (r => r && (r.matches('[data-flag-focus]') || !!r.querySelector('[data-flag-focus]')))(p.closest('tr').nextElementSibling));
+    const calls = [...document.querySelectorAll('.flag-row .flag-panel')].filter(p => (r => r && (r.matches('[data-flag-focus]') || !!r.querySelector('[data-flag-focus]')))(p.closest('tr')?.nextElementSibling));
     const c = calls[0];
     const r = c?.getBoundingClientRect();
     const hit = r && document.elementFromPoint(r.left + 20, r.top + 4);
@@ -179,7 +179,8 @@ const focusedLine = (sel, color, text) => js(`(() => {
     const hit = r && document.elementFromPoint(r.left + 20, r.top + 4);
     const out = {
         marks: marks.length === 1 && marks[0] === li && li.dataset.flagFocus === ${JSON.stringify(color)},
-        text: !!li?.textContent.includes(${JSON.stringify(text)}) && !document.querySelector('.flag-row [data-flag-panel="l' + li?.dataset.cardFlag + '"]'),
+        text: !!li?.textContent.includes(${JSON.stringify(text)}) && !document.querySelector('.flag-row [data-flag-panel="l' + li?.dataset.cardFlag + '"]')
+            && !!li?.querySelector('[data-flag-panel="c' + li?.dataset.cardFlag + '"]'),
         shown: !!(hit && li.contains(hit)) && r.top < innerHeight / 2,
         pulse: !!li?.classList.contains('flag-arrive'),
     };

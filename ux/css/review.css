@@ -1161,9 +1161,9 @@ td.ln[data-flagged] { box-shadow: inset 3px 0 0 var(--flag); }
 }
 
 /* A flag opened in place: above its line, as a note opens, or under its
-   line on a card's or the summary's list. */
-/* Like a note, it keeps to the screen's width in a wide line table, and
-   stays in view as the table scrolls sideways. */
+   line on a card's or the summary's list. Like a note, it keeps to the
+   screen's width in a wide line table, and stays in view as the table
+   scrolls sideways. */
 .flag-panel {
     overflow-wrap: anywhere;
     box-sizing: border-box;

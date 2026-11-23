@@ -672,7 +672,7 @@ and its rules are in `standards/FORMAT.md`; the page shows them as follows.
   A flag listed on its card (a whole-file or commit flag, or lines its tab
   does not show) gets the tint and bar on that line, its panel under it; one
   on a whole-file view with no line to show gets them on the card's head,
-  and opens no panel. On arrival the page scrolls it into the upper part of
+  its panel on the commit card's line for it. On arrival the page scrolls it into the upper part of
   the screen below the stuck heads (a whole file at another commit scrolls
   its own box too) and the panel, line or head pulses, unless the reader
   prefers reduced motion. The mark lives only in the page, not the URL: it
@@ -686,8 +686,8 @@ and its rules are in `standards/FORMAT.md`; the page shows them as follows.
 - **One place per flag.** A flag's panel is open in at most one place, the
   one last opened (its lines, its card's line, the summary's list): opening
   it elsewhere, by hand, a link or a walk step, moves it there. So what is
-  typed in it (drafts and comment edits, kept by feedback id) has one
-  home.
+  typed in it (its draft, kept by flag id, and comment edits, kept by
+  feedback id) has one home.
 
 ### Flag walker
 

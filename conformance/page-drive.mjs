@@ -1714,6 +1714,19 @@ try {
     });
     const got = await js(`${JSON.stringify(want.map(w => w[0]))}.map(id => [id, document.querySelector('#f${f4} .panel .note-mark[data-note="' + id + '"]')?.dataset.flagged ?? null])`);
     check("a section's note mark is the color of the worst flag on its lines", JSON.stringify(got) === JSON.stringify(want) && want.some(w => w[1]), { got, want });
+    const flaggedId = want.find(w => w[1])[0];
+    const label = await js(`document.querySelector('#f${f4} .panel .note-mark[data-note="${flaggedId}"]').getAttribute('aria-label')`);
+    check('and says so to a screen reader', / \((\d+ (red|yellow) flags?|\d+ flags: \d+ red, \d+ yellow)\)$/.test(label), label);
+    // Open, it is filled; closed, only ringed, so the two stay apart.
+    const markSel = `#f${f4} .panel .note-mark[data-note="${flaggedId}"]`;
+    const fill = () => js(`getComputedStyle(${q(markSel)}).backgroundColor`);
+    const closedFill = await fill();
+    await click(markSel);
+    await waitFor(`${q(markSel)}?.getAttribute('aria-expanded') === 'true'`);
+    const openFill = await fill();
+    check('a flagged mark looks different open and closed', closedFill !== openFill, { closedFill, openFill });
+    await click(markSel);
+    await waitFor(`${q(markSel)}?.getAttribute('aria-expanded') === 'false'`);
     await load(`#at=f${f4}&c${c2}=f${f4},s${s22}`);
     await waitFor(`!!${q(`#f${f4} .panel table.diff`)}`);
 

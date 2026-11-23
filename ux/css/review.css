@@ -942,11 +942,16 @@ table.diff tr.def td {
     background: var(--lv-section-line);
 }
 
-/* A section holding flags: its mark in the worst one's color. */
+/* A section holding flags: its mark ringed in the worst one's color, and
+   filled with it while its note is open. */
 .note-mark[data-flagged] {
+    border-color: var(--flag);
+    box-shadow: 0 0 0 1px var(--flag);
+}
+
+.note-mark[data-flagged][aria-expanded="true"] {
     color: var(--flag-text);
     background: var(--flag);
-    border-color: var(--flag);
 }
 
 .note-mark .label {

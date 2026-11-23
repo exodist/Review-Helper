@@ -640,13 +640,13 @@ and its rules are in `standards/FORMAT.md`; the page shows them as follows.
   some of them are unseen by you. Seen flags are counted and shown like any
   other; there are no view settings that hide flags.
 - Every flag a badge counts can be seen on its card without the walker. A
-  file card lists, in its info block under its facts and above whatever
-  tab is open, the flags no section carries: its whole-file flags and line
-  flags in none of the sections its commit changed, the latter with their
-  lines (`:12–14`), which jump to them; a section's line flags show in the
-  gutter of its lines (every one on the `source` tab), on its note's
-  badge, and on its note mark, in the worst one's color, so a closed note
-  shows it holds flags the tab may not show beside a line. A commit or topic card lists its
+  file card lists, in its info block under its facts and above whatever tab
+  is open, the flags no section carries: its whole-file flags and line flags
+  in none of the sections its commit changed, the latter with their lines
+  (`:12–14`), which jump to them; a section's line flags show in the gutter
+  of its lines (every one on the `source` tab), on its note's badge, and on
+  its note mark, in the worst one's color, so a closed note shows it holds
+  flags the tab may not show beside a line. A commit or topic card lists its
   whole-commit flags and flags on files it did not change (with path and
   lines) the same way. One line per flag: the gutter's icon, kind and
   sentence, and its read-aloud buttons; clicking it opens the gutter popup.

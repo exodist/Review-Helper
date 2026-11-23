@@ -4,7 +4,7 @@ import {
     encodeState, decodeState, unifiedRows, splitRows, textBlocks, inlineCode, sameSection,
     commitTree, subtree, stepChanges, mergePath, firstLine, flagSide, webUrl, isSvg, identityLine, staleReview,
     commitPanels, filePanels, shownPanel, panelSlot, needsSplit, fileLabel, renameBadge, renameFact, entryLabel, journalPlan,
-    noteLine, withDefinitions, flagsOf,
+    noteLine, withDefinitions, flagsOf, badgeOf, badgeTitle,
 } from './logic.js';
 // These modules import from this one. None of them uses its imports while
 // loading, so the cycle is safe.
@@ -1006,9 +1006,8 @@ function placeNotes(host) {
 // closed note shows it holds flags the tab may not show beside a line.
 function noteMark(c, f, s) {
     const flags = s ? flagsOf(review.flags, c, f, s) : [];
-    const worst = flags.some(fl => fl.color === 'red') ? 'red' : flags.length ? 'yellow' : null;
-    const held = flags.length ? `; ${flags.length} flag${flags.length === 1 ? '' : 's'} on its lines, the worst ${worst}` : '';
-    const what = (s ? `the agent's notes on ${s.name}` : "the agent's notes on this file") + held;
+    const worst = badgeOf(flags)?.color;
+    const what = (s ? `the agent's notes on ${s.name}` : "the agent's notes on this file") + (worst ? ` (${badgeTitle(flags)})` : '');
     return el('button', { class: 'note-mark', type: 'button', 'data-note': s ? s.id : 0, 'data-flagged': worst && `flag-${worst}`, title: `Show ${what}`, 'aria-label': `Show ${what}`, 'aria-expanded': 'false' },
         el('span', { 'aria-hidden': 'true' }, 'i'), s ? null : el('span', { class: 'label' }, 'notes'));
 }

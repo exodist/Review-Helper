@@ -513,22 +513,23 @@ inline (below).
   the gutter of each block its lines fall in. Line feedback on documentation
   lines shows there too (feedback on code does not): each `=headN` or
   `=item` line of a block pairs, in order, with the heading, `dt` or `li` it
-  renders as (the whole block from its first line when the counts differ,
-  and what comes before the first), and a run of that element and what
-  follows to the next holds the feedback whose line falls in it, at its end;
-  a speech-mark button on each run opens the line box for its first line, an
-  ordinary `side: new` line comment. The file's data loads before the URL's
-  tab is checked against its tabs, since `docs` depends on it. An added file
-  has its source alone, a deleted file its diff alone, and a binary file or
-  an image its source alone (its picture, or that it is binary); one tab
-  shows no tabs. The tab is the file's panel slot in the URL (`cN=f138~v`,
-  `~o` for `docs`); the file's first tab, its default, writes nothing, so an
-  empty slot (a guide or flag plan's `''` too) always shows the default, and
-  a panel the file has no tab for shows the default as well. A `diff` guide
-  step on the file switches it to `diff`, a `view` step to `source`. A line
-  flag lands on `source` (`diff` for a deleted file, on its old lines); on a
-  file with no lines there it marks the flag's line on the card (Flags).
-  Leaving a step puts the reader's tab back.
+  renders as (the whole block from its first line when the counts differ or
+  the file's lines cannot be fetched, and what comes before the first), and
+  a run of that element and what follows to the next holds the feedback
+  whose line falls in it, at its end (a list item's before any list nested
+  in it); a speech-mark button on each run opens the line box for its first
+  line, an ordinary `side: new` line comment. The file's data loads before
+  the URL's tab is checked against its tabs, since `docs` depends on it. An
+  added file has its source alone, a deleted file its diff alone, and a
+  binary file or an image its source alone (its picture, or that it is
+  binary); one tab shows no tabs. The tab is the file's panel slot in the
+  URL (`cN=f138~v`, `~o` for `docs`); the file's first tab, its default,
+  writes nothing, so an empty slot (a guide or flag plan's `''` too) always
+  shows the default, and a panel the file has no tab for shows the default
+  as well. A `diff` guide step on the file switches it to `diff`, a `view`
+  step to `source`. A line flag lands on `source` (`diff` for a deleted
+  file, on its old lines); on a file with no lines there it marks the flag's
+  line on the card (Flags). Leaving a step puts the reader's tab back.
 - Each level's header (merge heads, then the commit's head, then the
   file's head) sticks under the page header and the levels above it while
   its level is on screen, and leaves with it, so the reader always sees

@@ -1178,7 +1178,8 @@ async function fillView(box, item) {
 // each block's gutter.
 async function fillDocsView(box, item) {
     const f = item.file;
-    const [{ docs }, lines] = await Promise.all([loadFile(f.id), newLines(f)]);
+    // Without the file's lines (their fetch failed) each block is one run.
+    const [{ docs }, lines] = await Promise.all([loadFile(f.id), newLines(f).catch(() => null)]);
     const texts = (lines ?? []).map(l => l.replace(/<[^>]*>/g, ''));
     box.replaceChildren(el('div', { class: 'docs-view', 'data-fid': f.id }, docs.map(d => docBlock(d, texts))));
     decorateIn(box);
@@ -1199,8 +1200,10 @@ function docBlock(d, texts) {
     const runs = starts.length && starts.length === marks.length ? starts.map((line, i) => ({ line, el: marks[i] })) : [];
     if (!runs.length || runs[0].line > d.lines[0][0]) runs.unshift({ line: d.lines[0][0], el: null });
     block.runs = runs;
+    // A run's button follows its element's own text (before a nested list),
+    // so a heading's accessible name starts with the heading.
     for (const r of runs) {
-        if (r.el) r.el.prepend(docFeedbackButton(r.line));
+        if (r.el) r.el.insertBefore(docFeedbackButton(r.line), r.el.querySelector(':scope > ul, :scope > ol, :scope > dl'));
         else gutter.append(docFeedbackButton(r.line));
     }
     return block;

@@ -978,8 +978,9 @@ table.diff tr.def td {
 }
 
 /* A docs run's button for feedback on its first line, at the right of its
-   heading or item (in the gutter for the block's start), and the feedback
-   given there, at the end of the run. */
+   heading or item (in the gutter for the block's start, or for the whole
+   block where the page cannot match its headings), and the feedback given
+   there, at the end of the run. */
 .doc-fb {
     float: right;
     margin-left: 6px;
@@ -1012,7 +1013,6 @@ table.diff tr.def td {
 .docs-view .fb-row, .docs-view .fb-form {
     margin: 4px 0;
     font-size: 1rem;
-    list-style: none;
 }
 
 .doc-block > .pod {

@@ -12,7 +12,8 @@ const REQUEST_KIND = { debate: 'Debate', split: 'Split' };
 let pendingForm = null;
 // Open forms, with what was typed in them, carried across a redraw: 'n' plus
 // an item's key holds the form under its head, a line table key plus its
-// side and line a line box.
+// side and line a line box, and a docs view's key (docKey) plus side and
+// line a box on the docs tab.
 const held = new Map();
 
 function keyOf(item) {
@@ -357,8 +358,9 @@ export function docFeedbackButton(line) {
 
 // Where feedback on line of a docs block goes, as [parent, node to insert
 // before]: at the end of the run the line falls in (app.js docBlock). A list
-// item's run ends with the item; a heading's or a term's with the last
-// sibling before the next element holding a run's start.
+// item's run ends with its own text, before any list nested in it; a
+// heading's or a term's with the last sibling before the next element
+// holding a run's start.
 function docSpot(block, line) {
     const runs = block.runs;
     const i = Math.max(0, runAt(runs.map(r => r.line), line));
@@ -370,7 +372,7 @@ function docSpot(block, line) {
         while (next && next.parentElement !== pod) next = next.parentElement;
         return [pod, next];
     }
-    if (at.matches('li')) return [at, null];
+    if (at.matches('li')) return [at, at.querySelector(':scope > ul, :scope > ol, :scope > dl')];
     const starts = runs.map(r => r.el).filter(Boolean);
     let end = at;
     while (end.nextElementSibling && !starts.some(s => end.nextElementSibling.contains(s))) end = end.nextElementSibling;

@@ -1873,6 +1873,12 @@ try {
         check("a docs heading's button gives feedback on its POD line", fooText.split('\n')[greetLine - 1] === '=head2 greet', greetLine);
         await js(`${greet}.querySelector('.doc-fb').click()`);
         await waitFor(`!!${q(`#f${f4} .docs-view .fb-form textarea`)}`);
+        // What is typed in a docs box stays through a switch of tab.
+        await js(`${q(`#f${f4} .docs-view .fb-form textarea`)}.value = 'Half typed.'`);
+        await click(`#f${f4} > .head .tabs button[data-panel="v"]`);
+        await waitFor(`!!${q(`#f${f4} .panel table.code-view`)}`);
+        await click(`#f${f4} > .head .tabs button[data-panel="o"]`);
+        check('an unsent docs box keeps what was typed through a switch to source and back', await waitFor(`${q(`#f${f4} .docs-view .fb-form textarea`)}?.value === 'Half typed.'`), await hash());
         check('its box opens at the end of the heading\'s run', await js(`(b => b.previousElementSibling?.textContent.includes('Returns a greeting.'))(${q(`#f${f4} .docs-view .fb-form`)})`));
         await js(`${q(`#f${f4} .docs-view .fb-form textarea`)}.value = 'Say what greeting.'; ${q(`#f${f4} .docs-view .fb-form form`)}.requestSubmit()`);
         check('the feedback shows there once sent', await waitFor(`(r => !!r && r.previousElementSibling?.textContent.includes('Returns a greeting.'))([...document.querySelectorAll('#f${f4} .docs-view .fb-row')].find(r => r.textContent.includes('Say what greeting.')))`), await hash());

@@ -89,23 +89,3 @@ func TestMapAndMove(t *testing.T) {
 		t.Fatalf("move %v %v", moved, changed)
 	}
 }
-
-func TestSectionHunks(t *testing.T) {
-	d, _ := ParseDiff(sampleDiff)
-	newLines := []string{"one", "TWO", "extra", "three", ""}
-	// Code and documentation runs with nothing between them read as one hunk.
-	a := &Span{Ranges: [][2]int{{1, 3}}, DocRanges: [][2]int{{4, 4}}}
-	hs := SectionHunks(d.Hunks, newLines, []*Span{a}, 0)
-	if len(hs) != 1 || hs[0].Part != "code" || len(hs[0].Lines) != 5 {
-		t.Fatalf("joined %+v", hs)
-	}
-	if hs[0].OldStart != 1 || hs[0].OldCount != 3 || hs[0].NewStart != 1 || hs[0].NewCount != 4 {
-		t.Fatalf("hunk %+v", hs[0])
-	}
-	// Apart by a line with text, they stay two hunks.
-	b := &Span{Ranges: [][2]int{{1, 2}}, DocRanges: [][2]int{{4, 4}}}
-	hs = SectionHunks(d.Hunks, newLines, []*Span{b}, 0)
-	if len(hs) != 2 || hs[0].Part != "code" || hs[1].Part != "docs" {
-		t.Fatalf("parts %+v", hs)
-	}
-}

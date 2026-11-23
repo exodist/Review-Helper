@@ -45,9 +45,9 @@ when a second implementation exists.
   Windows (file locking uses `flock`), and the `review-helper` command is a
   POSIX `sh` script that would not run a `.exe` (`PLANNED_TODO.md`, "More
   backends").
-- `doc_html` (rendered documentation beside a section) is not implemented;
-  it is optional (`standards/API.md`, `GET /api/file/ID`), and the page then
-  shows the documentation's lines.
+- `docs` (rendered documentation, `standards/API.md`, `GET /api/file/ID`)
+  is not implemented; it is optional, and the page then offers no
+  documentation view.
 
 ---
 

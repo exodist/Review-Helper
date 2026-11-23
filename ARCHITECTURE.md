@@ -951,14 +951,10 @@ Agent prose read aloud by the browser's Web Speech API (`speechSynthesis`,
   git reports none) are computed live, once per server per revision
   (revisions are immutable), limited to the iteration's path specs. Each
   commit in `/api/review` has `resolution`, true for a merge with any. Nothing is stored in the review file.
-- A section's diff is built by one function from the file after the commit
-  and the fixed-option hunks: every line of the section's `ranges` and
-  `doc_ranges` (unchanged ones as context), the `-` lines Diff's attribution
-  gives it, in file order, as hunks labelled `part` `code` or `docs`; runs
-  of either apart only by blank lines are one hunk. A section with
-  no added or removed line has none.
-- Perl documentation is rendered with Pod::Simple::XHTML: no raw `html`
-  targets, links reduced to their text, no element ids.
+- Perl documentation is rendered with Pod::Simple::XHTML, one piece per
+  section still in the file (or the whole POD of a file with no sections),
+  in file order: no raw `html` targets, links reduced to their text, no
+  element ids.
 - Git reads run through list-form pipes, never a shell.
 
 ### Routes
@@ -973,11 +969,9 @@ GET  /api/review          review, iterations, summary, commits with files
                           that did not change it (content_kinds, kept
                           per revision:path; plain text when it cannot be read); the page
                           keeps no kind table of its own
-GET  /api/file/:id        file change detail and the sections its commit
-                          touched; a Perl unit's documented sections carry
-                          doc_html
-GET  /api/diff/:id        hunks JSON; ?section=<id> limits to its lines, or
-                          for a unit gives its code and docs parts
+GET  /api/file/:id        file change detail, the sections its commit
+                          touched, and a Perl file's rendered docs
+GET  /api/diff/:id        hunks JSON
 GET  /api/resolution/:id  a merge's resolutions, hunks JSON per file
 GET  /api/content/:rev/*path raw file content (text, image)
 GET  /api/feedback        feedback export JSON
@@ -1156,7 +1150,7 @@ lib/Review/Helper/DB.pm              connection, schema, txn helper
 lib/Review/Helper/Registry.pm        common-dir registry; prune
 lib/Review/Helper/Journal.pm         note recording; flag notes for the sheet, entries for build/iterate
 lib/Review/Helper/Builder.pm         build and iterate
-lib/Review/Helper/Diff.pm            diff text -> hunks; line counts; section diffs
+lib/Review/Helper/Diff.pm            diff text -> hunks; line counts; attribution
 lib/Review/Helper/Split.pm           file kind; lays out an agent split
 lib/Review/Helper/Sheet.pm           sheet export; fill validation and import
 lib/Review/Helper/Export.pm          review export and import for sharing

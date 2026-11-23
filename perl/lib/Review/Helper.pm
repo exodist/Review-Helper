@@ -3,7 +3,7 @@ use v5.36;
 
 our $VERSION = '0.003';
 
-use constant STANDARD_VERSION => 1;
+use constant STANDARD_VERSION => 2;
 
 1;
 

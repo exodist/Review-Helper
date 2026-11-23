@@ -479,8 +479,8 @@ let pulseEnd = 0;
 const walkOpened = new Map();
 
 // Where a jump to a flag opens its panel: at its lines when its plan shows
-// them, else on its card's line; nowhere for a whole file shown at a commit
-// that did not change it (its head pulses instead).
+// them, else on its card's line (for a whole file shown at a commit that did
+// not change it, the commit card's line, while the file's head pulses).
 function landing(fl) {
     const plan = flagPlan(fl, review);
     if (!plan) return null;

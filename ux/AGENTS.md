@@ -20,4 +20,5 @@ tests and these notes). Read the top-level `AGENTS.md` first.
   `t/logic.test.mjs`: `node --test ux/t/` from the top of the repository.
   `package.json` only tells node that `js/` holds ES modules; older node
   reads them as CommonJS without it.
-  Interactions are checked by `conformance/page-drive.mjs`.
+  Interactions were checked by `conformance/page-drive.mjs`, which still
+  drives the previous page; it is rewritten once the new page settles.

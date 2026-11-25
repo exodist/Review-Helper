@@ -1,6 +1,7 @@
 {{$NEXT}}
 
     - A review is now a directory of JSON files under reviews/, and the note, comment and check commands replace build, iterate, sheet, fill and the rest.
+    - The page is a browser of the review's commits: a tree of files and their blocks, and each file as it is with its changes tinted, each able to show its diff in place, or as its diff.
     - The docs tab takes and shows feedback on the documentation, by heading or list item.
     - The page drops the section list: commits have details and notes tabs, files diff, source and docs tabs, and the agent's notes and flags open inline above the lines they explain.
     - Standard version 2: /api/file gives a file's whole rendered POD as docs, and /api/diff no longer takes ?section.

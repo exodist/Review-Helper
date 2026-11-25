@@ -167,572 +167,79 @@ sides.
 
 ## 5. The page
 
-> Being replaced: the page becomes a browser of the repository (see
-> `RULINGS.md`, 2026-11-25). What follows describes the page as it was.
-
 One static HTML shell plus vanilla JavaScript over a JSON API. No template
 engine, no jQuery, no JS framework or build step (`RULINGS.md`). Look and
 theme follow Test2-Harness-UI (`~/projects/Test2/Test2-Harness-UI/share/css/`).
 
-### Layout
+The page is a browser of the repository at the review's commits. Everything
+shown is in the URL fragment (`logic.js` `encodeState`): which commits, the
+mode, the view, the file and the block; back, forward and reload restore it.
 
-- **Main column** — one long page. First the review summary: short paragraphs
-  and bullet lists, little redundancy. Then a page break and one section per
-  commit, in order. Each section is meant to fit a tablet or monitor without
-  scrolling; that is guidance for the agent writing it, not an enforced limit.
-- **Left tree** — `summary`, then the mainline: plain commits and merges. A
-  merge expands to the commits it brought in (nested merges nest), and each
-  commit to its files. Resizable, collapsible, and restorable. Closed by
-  default: a tall `›` tab on the page's left edge, beside the main column
-  and centred between the header and the guide bar, opens it, and a `‹` tab
-  on its right edge closes it
-  (buttons labelled "Show navigation" / "Hide navigation", with
-  `aria-controls` and `aria-expanded`). Whether it is open is remembered per
-  browser in `localStorage`; at phone width it is an overlay that always
-  starts closed and closes when a node is clicked. As the page scrolls
-  (`IntersectionObserver`), the current section's node expands and the tree
-  scrolls to keep it in view, and opening it shows that node. Clicking a node
-  jumps to its section.
-- **Merges** — the main column has one section per mainline entry. A merge's
-  section shows its summary and its commits; each level (merge, commit,
-  file, section) expands in place under the one above. Merges have no diff
-  tab (they carry no file changes). A merge whose `/api/review` entry has
-  `resolution: true` carries a **resolved conflicts** badge on its card and
-  tree node and a **resolution** tab: a panel showing `GET
-  /api/resolution/<commit id>` (the merge's resolution hunks per file; git:
-  `git show --remerge-diff`) in the usual diff tables. A guide step or flag on a file its commit did not
-  change opens a whole-file card inside that commit's section.
+### Header
 
-### Drilling right
+- **Commits:** all of the review's commits (the default), any one of them,
+  or a range from one to another. The revisions shown are the last commit
+  picked and, to compare with, the parent of the first (the review's start
+  for its first commit).
+- **Mode:** **delta** (the default) shows what changed between those
+  revisions; **as is** shows the files at the last one, nothing about
+  changes.
+- **Tree order:** A–Z, or changed first (delta only); remembered per
+  browser.
+- **Diff layout:** unified or side by side; remembered per browser.
+- The title, and whose review it is (`identity`).
 
-Each open level hangs under its parent's head like a mirrored L: the
-parent's head reads across the top, a guide line runs down the left, and
-nothing frames the right or bottom. Each deeper level indents by one more
-guide line.
+### Tree
 
-Every level (a commit or topic, a merge, a file, a whole-file view) is one
-level node (`levelNode` in `app.js`): closed, a one-line row outlined in its
-level's strip; open, a card whose head carries the same title and parts,
-then its tabs and widgets, with the feedback form slot and the level's body
-under it. A level supplies only its kind (its color), its title, the parts
-its row shows (counts, badges, a commit's summary line), its tabs and its
-body. One path opens and closes every level, holds the clicked head where
-it was, and sticks the heads (`RULINGS.md`). Each kind has its own color
-(merge, commit, file and whole-file view), on its row, its card, its stuck
-head and, for merges and commits, its tree node; every title, row or head,
-has one size. Sections are not levels: the agent's notes on them open
-inline (below).
+On the left, under a **Summary** node that goes back to the commits shown:
+directories, then files, each A–Z at every level, or in
+changed-first order what changed first. In delta mode files are colored by
+what the commits did (added green, deleted red, changed or renamed blue,
+unchanged black), deleted files are listed, and a directory holding any
+change is blue and starts open. Directories open and close by hand. The file
+shown lists its breakdown's blocks under it, one level, colored the same way
+by `logic.js` `blockStatuses` (a block not in the old breakdown is added; one
+a change touches, its code or its documentation, is changed); deleted blocks
+show only in the diff view. Clicking a file shows it; clicking a block shows
+its file scrolled to it, its lines marked.
 
-- An open commit shows its tab, then the flags no file carries, then all
-  its files, in the current file order, as compact rows: path (its color
-  tells the status; its tooltip gives path and status), counts and flag
-  badge. A renamed file shows `old/path → new/path` with a badge, `renamed`
-  when its content is the same and `renamed + changed` otherwise, in its
-  row and its tree node, and a commit that renamed files says how many
-  among its details ("Renamed: 3 files (2 changed)"). A collapsed row is the
-  file level's strip outlined in its line with every corner rounded;
-  expanded, the file returns to the strip and left guide line. Clicking a
-  row (or a tree file node, a guide step, a flag link) expands that file in
-  place into its facts and its tab, and expands the tree to its sections;
-  the other files stay listed. Any number of files can be expanded at
-  once. The fragment keeps its shape: `cN=f138` means file 138 is expanded
-  in commit N.
-- A merge lists the commits it brought in instead of files, as rows the
-  same way: a collapsed row is its level's strip (commit or merge),
-  outlined, with the commit's label, its badges and the first line of its
-  summary. Clicking a row (or a tree node, a guide step, a flag link)
-  expands that commit in place into its card; the merge keeps its tab, its
-  other commits stay listed, and the clicked row's head stays where the
-  row was. Any number can be expanded at once, nested merges alike (`cN=c5` means commit 5 is
-  expanded in merge N).
-- **Inline notes.** The agent's notes on a file's sections are read where
-  the code is, on demand. In the file's `diff` and `source` tabs, a small
-  mark sits in the gutter of the line each section the commit changed (and
-  whose note says something: a `what`, a flag, feedback or a request, or is
-  open: the tree's feedback or request button, a guide step or a link opens
-  it, and closing an empty one's note takes its mark away again) starts on
-  (in `docs`, in the gutter of its rendered block): its code's first line,
-  so a sub's mark is on its `sub foo {` rather than on the POD above it (a
-  deleted section's on its old first line, in the diff only). The file's own
-  notes (its `what`) show always on its card, under its head and above its
-  facts and flags: the owner found a mark for them in the code not ideal.
-  Clicking a mark opens a note right above that line: the section's name and
-  package, counts and flag badge, its feedback and request buttons and form,
-  the agent's `what` with read-aloud buttons, and its feedback and requests
-  (not its documentation, which the `docs` tab and the code show: the owner
-  found it noise there). Notes start closed; any number can be open, and
-  clicking the mark again closes one. The marked line stays where it is on
-  screen, the note growing above it, and nothing is drawn again. The open
-  notes are the file's sections in the URL (`cN=f138,s40`), the same on
-  either tab. A tree section node goes to the section's first line on the
-  file's tab (`diff` for a deleted section) and leaves its note closed; a
-  `section` or section `diff` guide step shows the file's `diff` with the
-  note open; feedback on a section opens its note.
-- **A section's first line in the diff.** A section's changes always read
-  under its first line: when no hunk shows it, the diff puts it in as one
-  context row, set apart, right before the hunk that follows it, whose
-  header then marks the lines left out (logic.js `withDefinitions`).
-- An expanded file's, merged-in commit's or whole-file view's head
-  collapses it when clicked anywhere but its buttons (tabs, feedback,
-  request), unless a mouse click ends a drag selecting text in it (the path
-  is the toggle button's label, which browsers do not drag-select); its
-  toggle button carries keyboard focus, kept across the redraw, and
-  `aria-expanded`. Nothing has a separate close button. A click on a head
-  (its toggle, tabs or buttons) keeps that head where it is on screen,
-  under the mouse, however much what it shows grows or shrinks, and again
-  once panels still filling above it land, unless the reader scrolls
-  meanwhile (the browser's scroll anchoring is off while the page waits,
-  so a scroll then is the reader's; the page's own scroll to keep a head
-  for a later click is not, and that head is the one kept). A head stuck
-  over its card scrolled above stays where it is stuck, its card's content
-  (collapsed, its row) starting under it; one its card's end pushes up
-  from there holds where it sticks if its card then reaches past it, and
-  where it is if not (a collapsed row, or a card left short, its end placed
-  so the head, which stops short of it by the card's bottom padding and
-  border and its own bottom margin, is where it was). Closing a whole-file
-  view puts the commit's card where the clicked head was. Near the end of
-  the page, room grows under it so the head need not drop; a later hold
-  gives back what it no longer needs, it shrinks to what still shows as the
-  reader scrolls back up, and it goes when the page next scrolls to a target. Near the top
-  of the page nothing is added: a replacement that sits above the clicked
-  head (closing a whole-file view barely scrolled) can
-  land higher than the head was, by up to the scroll left.
-- Each commit's head carries tabs styled like the header's Unified | Side
-  by side switch: `details | notes`, plus `resolution` on a merge with
-  `resolution: true`. `details`, the default, shows who wrote it and when,
-  what it renamed, and its message; `notes` the agent's what, why and how;
-  `resolution` the merge's conflict resolutions. A topic has no message, so
-  its notes are its one tab and it shows no tabs. Its files, or a merge's
-  commits, show under whichever tab. Switching is a mode, not open and
-  close: the tabs are a radio group, the tab shown checked (`active`,
-  `aria-checked`, the one in the tab order; arrow keys move it, and the
-  focus stays on the tab across the redraw), and pressing it again does
-  nothing. A panel the commit has no tab for (a hand-made URL) shows its
-  first tab. The header's Unified | Side by side switch is a radio group
-  the same way. The tab is the commit's panel slot in the URL (`details`
-  writes nothing, `cN=n`, `cN=r`). A `diff` guide step on a commit opens
-  all its files on their default tabs; on a merge it shows its
-  resolution, if it has one. Leaving the step puts back what the reader
-  had.
-- An expanded file's head carries tabs the same way, by the same code: `diff
-  | source | docs`, `diff` the default. `diff` shows the file's diff,
-  `source` the whole file after the commit, syntax highlighted, under the
-  file's facts, and `docs`, only when `GET /api/file` sends `docs`, the
-  file's rendered documentation: a block per entry in file order, those
-  naming a section (one the commit touched) tinted, a line flag's icon in
-  the gutter of each block its lines fall in. Line feedback on documentation
-  lines shows there too (feedback on code does not): each `=headN` or
-  `=item` line of a block pairs, in order, with the heading, `dt` or `li` it
-  renders as (the whole block from its first line when the counts differ or
-  the file's lines cannot be fetched, and what comes before the first), and
-  a run of that element and what follows to the next holds the feedback
-  whose line falls in it, at its end (a list item's before any list nested
-  in it); a speech-mark button on each run opens the line box for its first
-  line, an ordinary `side: new` line comment. The file's data loads before
-  the URL's tab is checked against its tabs, since `docs` depends on it. An
-  added file has its source alone, a deleted file its diff alone, and a
-  binary file or an image its source alone (its picture, or that it is
-  binary); one tab shows no tabs. The tab is the file's panel slot in the
-  URL (`cN=f138~v`, `~o` for `docs`); the file's first tab, its default,
-  writes nothing, so an empty slot (a guide or flag plan's `''` too) always
-  shows the default, and a panel the file has no tab for shows the default
-  as well. A `diff` guide step on the file switches it to `diff`, a `view`
-  step to `source`. A line flag lands on `source` (`diff` for a deleted
-  file, on its old lines); on a file with no lines there it marks the flag's
-  line on the card (Flags). Leaving a step puts the reader's tab back.
-- Each level's header (merge heads, then the commit's head, then the
-  file's head) sticks under the page header and the levels above it while
-  its level is on screen, and leaves with it, so the reader always sees
-  where they are. Heads are one line of fixed height, and anything scrolled
-  to lands below them.
-- Clicking a parent's tree node collapses back to it.
-  The browser back button undoes the last expand or collapse, or the last
-  note opened or closed.
-- Each commit section remembers its own open path and open notes. The
-  full view state lives in the URL fragment, so back, forward and reload
-  restore it.
+### The file
 
-### Per-item widgets
+On the right, under a head that sticks: the path, what happened to it, and,
+for a changed text file in delta mode, a **File | Diff** switch.
 
-Every tree node, every open card and every open section note carries:
+- **File** (the default): the file at the last revision, syntax highlighted.
+  Each change (a run of removed then added lines, `logic.js` `changeRuns`)
+  is tinted with a bar, and has its own toggle showing its diff in its place
+  (the removed lines, then the added) or the code as it is now; each toggles
+  alone. A change that only removes lines shows as one line saying how many
+  were removed, which toggles to show them.
+- **Diff:** the diff from the base to the last revision, unified or side by
+  side. A deleted file shows only this.
+- **As is:** the file, no tint, no toggles.
+- An image shows as the picture; a binary file says so.
+- With no file picked, the view lists the commits shown, with their
+  messages.
 
-- **feedback** — add a comment at that level;
-- **request** — flag a debate (and, for files, a new split).
-
-Their forms open right under the head whose button was clicked, above the
-card's content, with no scrolling; the head stays where it is, stuck or not,
-as the form opens, is sent, or is cancelled. Posted feedback and requests
-show in the card's notes, after its content. From the index, the page goes to
-the item instead, as a click on it there does, the form under its head and
-below the heads stuck over it; it does not move when both already show.
-
-An SVG file (by its `.svg` extension) is text: diffed and taking line
-feedback like any other. Its `source` tab also shows the picture above the
-source, before (from the parent commit) and after, side by side when
-modified. An image's `source` tab shows the picture after the commit.
-
-Unified and side-by-side diff are a global toggle, remembered per browser in
-`localStorage`.
-
-### Colors
-
-New files green, deleted red, and an existing file whose content changed
-blue, whatever its size did; a rename alone is uncolored. The `~` changed
-line counts stay purple, apart from the file blue. Flags have a scale of
-their own (Flags).
+Diffs and code scroll sideways inside their box, so the mouse wheel always
+scrolls the page.
 
 ### Highlighting and diffs
 
-- highlight.js (BSD-3), vendored in `ux/js/` with its license, languages
-  limited to Perl, JavaScript, CSS, HTML/XML and Markdown.
+- highlight.js (BSD-3), vendored in `ux/js/` with its license.
 - Whole files are highlighted once, then split into lines, so heredocs, POD
-  and template literals highlight correctly. Diff rows pick lines by number.
+  and template literals highlight correctly. Diff rows pick lines by number,
+  from the old side's content or the new.
 - Diff rendering is ours: two table layouts (unified, side-by-side) over the
-  server's hunk JSON. Each line is its own row, so line feedback can attach to
-  any of them.
-- Diffs always show documentation raw. The documentation in a section's
-  note is Perl POD rendered to HTML by the server, when it is POD; other
-  documentation shows as highlighted lines.
-- Diffs, sources and notes grow with the page and scroll only sideways
-  (a note stays in view as its table scrolls), so the mouse wheel always
-  scrolls the page. Only a whole file at a commit that did not change it
-  is a window with its own scroll.
+  server's hunk JSON.
 
-### Reading order
+### Still to come in the rework
 
-The agent orders each commit's files so a file comes after the files needed to
-understand it. A global **Reading order | A–Z** toggle (default reading order,
-remembered in `localStorage`) orders tree nodes and stacked file views. Until
-the agent fills it, reading order falls back to A–Z and the toggle shows it as
-pending. Commits stay in commit order; sections stay in file order.
-
-### Flags
-
-A flag is the agent asking for the reviewer's judgment. Only agents create
-flags (journal notes with a color, placed through the sheet, §7). The data
-and its rules are in `standards/FORMAT.md`; the page shows them as follows.
-
-- **Color** is **yellow** (a reviewer may object: a decision, a deviation,
-  a problem solved in a way the reviewer may not accept) or **red**
-  (probably a problem, still unsolved; nothing solved is red). It drives a
-  flag's icon, line bars, badges and walk order. Only the agent sets it,
-  and recolors it with a short reason; humans comment instead. No history
-  is kept: the reason for the last change is all. There is no unflagging: a
-  red flag needs action, and a yellow one is settled by seeing it, or
-  commented on.
-- **Kind** is a label from a fixed list: `deviation`, `assumption`,
-  `self-review`, `test-revealed`, `note`, `other` (the default).
-- A flag has a one-line **sentence** and an optional **detail**.
-- **Seen** is each reviewer's own (`flag_seen`, not exported): set when the
-  walker moves off the flag (the last one when the walk is left), when the
-  reader opens the flag (its icon or card or list line, opening its panel,
-  or a link to it), and when they comment on it; the panel's toggle clears
-  it to revisit the flag later. A yellow flag the agent turns red is unseen
-  for everyone again.
-- **Icons.** The two colors are CSS tokens. A gutter icon opens and closes
-  its panel with Enter or Space as with a click (`aria-expanded` says
-  which), the focus moves into the panel and stays there while its controls
-  redraw it, and Escape in it closes it, the focus back on the icon that
-  opened it. No number is shown on or beside a flag icon (it would read as a
-  count). A small eye on the icon marks a flag you have seen; a speech mark,
-  a flag with comments.
-- Diff and file views show the icon in the gutter of a flag's first shown
-  line and a bar of its color on the rest. Hovering gives what the color
-  means and the sentence; clicking opens the flag in place, as an inline
-  note opens (the owner: "The flags should also move to an expanding section
-  like the 'i' widget does, instead of the popover/modal it uses now. That
-  is a better interface, and good for consistency in line widget
-  behavior."): a panel in a row right above its first shown line (under any
-  notes open there; above its block on the `docs` tab), with the color,
-  kind, sentence, detail, the reason for the last color change, a note while
-  the flag is pending (its code changed and the agent has not decided on it
-  yet), a **Mark unseen** / **Mark seen** toggle, the flag's comments with a
-  box to add one, and buttons to read the flag aloud (Speech). Panels start
-  closed and close from their icon, their × or Escape; which are open is
-  held by the page, not the URL, by place (at lines, on a card's list, on
-  the summary's list), and every redraw puts them back.
-- **Nothing typed in a panel is lost.** Its comment box and any comment edit
-  left open are kept per flag (per comment) in the page while it lives:
-  redraws (marking seen, a comment added) and closing and reopening the
-  panel put them back; only sending them or clearing them by hand drops
-  them.
-- **Comments.** A flag is a feedback target. Its feedback has a status, is
-  edited only by its author, gets the agent's response through the sheet, is
-  exported, and belongs to the flag's note id, so it shows on the flag in
-  every iteration that has it. When the agent retires a flag, its comments
-  move to its file (its commit, for a whole-commit flag), shown as "was on
-  flag: <sentence>". Flag feedback whose flag the shown iteration lacks is
-  listed in the summary, never hidden.
-- **Badges.** Tree nodes, rows (commit, file) and section notes carry a count of
-  their flags, red when any of them is, else yellow, and a small dot says
-  some of them are unseen by you. Seen flags are counted and shown like any
-  other; there are no view settings that hide flags.
-- Every flag a badge counts can be seen on its card without the walker. A
-  file card lists, in its info block under its facts and above whatever tab
-  is open, the flags no section carries: its whole-file flags and line flags
-  in none of the sections its commit changed, the latter with their lines
-  (`:12–14`), which jump to them; a section's line flags show in the gutter
-  of its lines (every one on the `source` tab), on its note's badge, and on
-  its note mark, in the worst one's color, so a closed note shows it holds
-  flags the tab may not show beside a line. A commit or topic card lists its
-  whole-commit flags and flags on files it did not change (with path and
-  lines) the same way. One line per flag: the gutter's icon, kind and
-  sentence, and its read-aloud buttons; clicking it opens the same panel
-  under the line.
-- The review summary lists the flags, grouped by color, red first, each
-  group in commit, path and line order; a flag's sentence opens its panel
-  under it, and where it is links to it. Groups start collapsed to their name
-  and their own **Walk new (N)** and **Walk all (M)** buttons (Flag walker),
-  whose counts say how many flags are unseen and in all; whether each is
-  expanded is remembered per browser in `localStorage`. Each flag says who
-  has seen it ("seen by you, Bob").
-- **The flag jumped to.** A flag link or a flag walker step marks its flag
-  where it lands and opens its panel there (`flags.js`): a line flag's
-  lines, in the tab the jump opened, get a tint and a thick bar in the
-  flag's color, stronger than a guide highlight, its panel right above them.
-  A flag listed on its card (a whole-file or commit flag, or lines its tab
-  does not show) gets the tint and bar on that line, its panel under it; one
-  on a whole-file view with no line to show gets them on the card's head,
-  its panel on the commit card's line for it. On arrival the page scrolls it
-  into the upper part of the screen below the stuck heads (a whole file at
-  another commit scrolls its own box too) and the panel, line or head
-  pulses, unless the reader prefers reduced motion. The mark lives only in
-  the page, not the URL: it lasts while the URL is the one the jump made, so
-  any other navigation, the walker's next step included, removes it. A
-  link's panel stays open, as one opened by hand does. A walk step's panel,
-  the step reached by the bar or by the browser's Back or Forward, closes as
-  the walk moves off the flag (the owner: "Yes, open during walking."),
-  unless it was open before the walk or the reader opened or closed it by
-  hand. A reload drops the mark.
-- **One place per flag.** A flag's panel is open in at most one place, the
-  one last opened (its lines, its card's line, the summary's list): opening
-  it elsewhere, by hand, a link or a walk step, moves it there. So what is
-  typed in it (its draft, kept by flag id, and comment edits, kept by
-  feedback id) has one home.
-
-### Flag walker
-
-Steps through the flags, marking each seen as the reader moves on. It is not
-a second step engine: the guide bar plays a list of generated `flag` steps
-instead of the guide (`logic.js` `walkSteps`), with the same navigation,
-highlights, panel closing and `g` step in the URL; `w` in the URL selects the
-list. While walking, `g` is the flag's id rather than its place in the list,
-so a reload stays on the flag even when the list has changed; a walk whose
-flag is not in its list is left.
-
-- **Order:** red first, then commit, path and line. Each
-  step's commentary is the flag's sentence.
-- **Which flags:** `w` is `f` (walk new: the flags you have not seen) or
-  `a` (walk all: seen ones too), followed by `r` or `y` for one color
-  group's walk (`w=fr`). Seen and unseen is the only difference between
-  the two.
-- **Seen.** Moving off a flag (next, back, exit, the browser's Back,
-  another walk) marks it seen for the current reviewer, unless the reader
-  set its mark by hand (**Mark unseen** / **Mark seen** in the bar or the
-  panel) while the walk showed it: that choice holds for the rest of the
-  walk, however often the walk passes the flag again. Switching the
-  iteration mid-walk leaves the walk without marking its flag, which is
-  another iteration's.
-  Other reviewers' marks show as "Seen by …". The list is made when the walk starts or the
-  page loads, so a flag just marked stays in place until then; a list made
-  on load keeps the flag `g` names, seen or not.
-- **Seen marks carry with unchanged flags.** When the builder carries a flag
-  into a new iteration, every reviewer's mark (with its time) comes along
-  unless the flag is carried pending (its code changed).
-- Entry: **Walk new (N)** and **Walk all (M)** buttons in the header
-  and above the summary's flag list walk every flag; each color group's
-  pair walks that group. N and M are the lengths of the two lists. Each
-  walk starts at its list's first flag: walk new at the first unseen one,
-  so starting it again picks up where the last walk stopped; walk all at
-  the first, red first. Walk new is disabled while nothing is unseen; the
-  header's pair hides when the iteration has no flags.
-
-### Journal
-
-The iteration's journal entries (`journal_entry`): what the agent recorded
-for the reviewer's information that probably needs no attention, anything
-worth knowing that is not a flag. `build` and `iterate` take every journal
-note without a color into the new iteration as it is and remove it from
-the worktree's journal: no sheet item, no placement, no lines. An entry
-belongs to that iteration; it is not carried, takes no comments, has no
-seen marks or badge, and is not walked.
-
-The page lists them in a **Journal** section at the very end, said to be
-for information that probably needs no attention: an entry per line, its
-sentence behind a disclosure arrow (no list bullet); clicking one opens its kind, its path (a link to the file in the
-last entry of the iteration that changed it, plain text when none did) and
-unit, read-aloud buttons and its detail. A closed entry drops its details,
-so a reading of it pauses as a collapsed card's does.
-
-### Guide
-
-The agent's presentation of the iteration: an ordered list of steps.
-
-- **Step target:** the review summary, a commit, a file, a section, a flag, a
-  diff (commit, file or section), or "view file" at a line range. Optional
-  **highlight** ranges mark the exact lines the step talks about.
-- **Commentary:** up to three short sentences, at most 400 characters, written
-  to be read aloud — it says "the highlighted loop" or "the Builder module",
-  never code tokens. The guide may skip commit overviews it already covers and
-  goes into diffs and source only at points of interest. It need not follow
-  the history at all: for a long or merge-heavy range it can tour the code as
-  it finally lands, with `view` steps at the head commit, which the page opens
-  as a standalone file view with its highlights; a flag lives on a file its
-  commit changed, so such a view shows none, and flags are reached with
-  `flag` steps.
-- A step may name only a section the page shows. When a later re-split
-  removes such a section or leaves it untouched, the sheet asks for the guide
-  again (`RULINGS.md`); until then the page plays that step as one whose
-  target is missing, showing its commentary only.
-- **Playing drives the real page.** A step sets the same view state a click
-  would (tree, expanded levels, tabs, open notes), then scrolls to the
-  target and marks highlighted lines with a strong warm tint, laid over the
-  line's own diff color so added and removed lines stay distinct, and a thick
-  gutter bar.
-  Steps change the URL, so the browser's back button follows them too.
-- **Leaving a step undoes exactly what entering it changed.** Entering step n
-  records in the URL (`u=`) each piece of view state it changed and its value
-  before: the tabs it switched, the files it expanded and notes it opened,
-  the merged-in commits it expanded, and its whole-file card. Moving to another step, or exiting guide mode, puts those back
-  (a file the step expanded collapses, a commit it switched to another tab
-  goes back to the reader's tab, a merged-in commit it opened closes with
-  everything under it); what the reader had open before the step stays as
-  it was, and so does anything the reader opened during it elsewhere.
-  Exploring by hand keeps the step and its record. A step that changed
-  nothing undoes nothing.
-- **Guide bar** pinned at the bottom of the main column: commentary, its
-  read-aloud buttons, step `n / N`, previous topic, back, replay, next,
-  next topic, speech toggle, exit. It is large, with an accent
-  border, tint and shadow, so it is not missed. The controls stack in a
-  compact block right of the commentary, which takes the rest of the
-  width: the read-aloud buttons and the count, then previous and next
-  topic, then back and next, then replay, speech and exit (in the flag
-  walker, its seen mark in the topics' row). A bar too narrow for the block
-  beside the text (a phone, a folded phone) flows the controls in wrapped
-  rows under it. Play enters guide mode at
-  step 1; from then on only next and back move. Nothing advances on its own.
-  Exploring the page by hand does not leave guide mode; next resumes from the
-  current step. Reading order does not affect the guide.
-- **Next topic / previous topic** (named "commit" in a review not split
-  into topics) skip a run of steps on one topic or commit, for guides that
-  dwell or jump around (`logic.js` `topicJumps`). A step's group is the
-  entry its target is on: a file, section, diff or view step's commit and
-  its path's topic, a flag step's flag's; summary steps have none and are
-  passed over. Next goes to the first later step of another group;
-  previous to the first step of the run of steps before the current
-  step's run. Each hides when there is nowhere to go, and both hide in the
-  flag walker. At phone width they show only their arrows (« »). A flag step passed over is not marked seen.
-- Entry: a **Play guide** button in the header, the only one; hidden when
-  the iteration has no guide.
-
-### Speech
-
-Agent prose read aloud by the browser's Web Speech API (`speechSynthesis`,
-`speech.js`). No server work, no stored audio, no agent tokens.
-
-- **Read-aloud buttons** on every block of agent prose: the summary's and
-  each commit's or topic's what, why and how, the iteration note, a file's
-  and a section's what changed, a flag (sentence, then detail) in its panel
-  and on its card line, and the guide bar's step. Short fields (status,
-  kind, object system, paradigms, sizes) have none. Each block has a
-  play/pause toggle (▶ stopped or paused, two bars playing) and a stop, a
-  black square; the bars and the square are drawn in CSS (the pause and
-  stop characters show as colored emoji on phones). Play
-  starts at the beginning, or resumes where the block was paused; pause
-  keeps the place; stop, or reaching the end, goes back to the beginning.
-  One reading plays at a time: playing another block pauses the one
-  playing, which keeps its place. A reading whose buttons leave the page
-  (its panel closed, its card collapsed) pauses at once, keeping its
-  place, so nothing reads on with no way to stop it; a click in the speech
-  menu does not close a flag's panel, so its reading goes on: a new voice
-  restarts the sentence playing, a new speed applies from the next one.
-  The buttons sit beside a block's heading, not in it.
-- **Per sentence.** A reading is spoken one sentence per utterance, keeping
-  the index of the sentence it is on, so a pause and a resume restart that
-  sentence; the API's own pause and resume are unreliable (Chrome cuts long
-  utterances off, and cancel loses the place).
-- **Text cleanup** (`logic.js` `speechSentences`) for every reading:
-  paragraphs and bullets lose Markdown's markers (backticks, emphasis,
-  headings, quotes, a link's target), and `::` and `->` read as a pause
-  (a comma: `Foo::Bar->new` is "Foo, Bar, new"; none next to punctuation
-  already there, and the author's own commas stay). A sentence longer than
-  140 characters is cut at `;`, `:` or `,`, else between words: Chrome's
-  online voices stop an utterance at about 15 seconds, and 140 characters
-  take about 13 at the slowest speed offered. Guide commentary still may not
-  hold code (the fill checks); other prose may.
-- **Auto-play** only in the guide bar, each mode with its own toggle, off
-  by default: with the guide's on, each step's commentary is read when the
-  step shows; with the walker's on, each flag's sentence and detail. Moving
-  off a step stops its reading. Nothing else plays by itself.
-- **Speech menu** in the header (a speaker icon), one place for every
-  reading: the voice picker and the speed. Its voices list on-device voices
-  (`localService`) first. The default is an on-device voice, the first
-  matching the page language if any. An online voice is never the default:
-  with only online voices, the picker starts at "Pick a voice", and a play
-  (or turning a toggle on) opens the menu and waits; picking a voice starts
-  it. A play pressed before the browser has listed its voices starts when
-  they arrive. Either way a wait ends when its block leaves the page.
-  Speech only ever uses the picked or default voice, never the browser's
-  own; a picked voice the browser drops falls back to the default, and
-  with none the reading pauses. Online voices are labeled "(online: text
-  leaves this machine)". When the browser reports no voices, the menu says
-  why (on Linux the browser needs speech-dispatcher), a play button opens
-  it, and the bar's toggle stays in view, disabled, with the same hint.
-- Speed 0.75–1.5x. Toggles, voice and speed are remembered in
-  `localStorage`.
-
-### Summaries shown
-
-- Review, commit: what, why, how.
-- File: what changed, object system (Moose, Object::HashBase, …), paradigms
-  (OOP, exporter, functional, …), added/removed/changed lines.
-- Section: what changed, plus the same facts where they differ from the file,
-  and its counts.
-
-### Iterations, feedback, requests
-
-- The header shows `user@host · repo · title` (`identity {user, host, repo}`
-  from `/api/review`; the identity part is left out when absent) and, when
-  the review has a `source`, a link to that pull/merge request. Hovering the
-  identity also shows who is reviewing (`identity.reviewer`). The controls
-  follow on the same line when everything fits, else on a second line, so
-  the identity and title keep their width; the page under the header is
-  offset by its real height (`--header-h`). They are grouped by purpose, a
-  line between groups: going through the review (Play guide, the walks),
-  then how it shows (iteration, speech menu, file order, diff layout), and
-  **Close review** last, at the far end. The line shows only between two
-  groups on one row: a group with nothing to show is hidden, and the second
-  group wrapped to a row of its own has none. Every control has one height
-  and outline; the guide and walk buttons are tinted to stand out without
-  shouting, and Close review is a plain button. Both switches are radio
-  groups.
-- **Stale tab check.** The tab keeps the id of the review it loaded in
-  `sessionStorage`. When a later load (reload, iteration change) returns
-  another review id, a banner says "This tab was showing review X; this
-  server is now serving review Y" with a button that accepts it and starts
-  the new review from the top.
-- An iteration selector at the top; the latest is the default.
-- Feedback shows inline where it anchors, with status, who wrote it, and the
-  agent's response; requests show who asked. Line feedback shows only at
-  its line, under the row of every line table showing it, never under a
-  card. Feedback on a flag shows in the flag's panel (Flags).
-- **Comments out of sight.** Where the page stops short of a comment (a
-  closed commit or file row over it, a tab that does not show it, or a
-  section's closed note), a badge, a speech mark and a count, sits on that
-  row or on the head of the open card that leaves it out. Clicking it opens the page down to the first comment it counts:
-  a line comment on the tab that shows its line (the file's diff, or its
-  source for a new line the diff leaves out), a section's with its note
-  open, any other with its card. Feedback the iteration has no
-  entry for is listed in the summary, so every comment is findable.
-- A line number click opens a feedback box under its row. A box with text
-  stays open when another line is clicked, so a draft is never dropped; an
-  empty one gives way to the new box. Feedback from earlier iterations shows its
-  status and, when addressed, the iteration that resolved it.
-- Debate results show under the item they target: the case for and the case
-  against, side by side.
-- **Download feedback** returns the same JSON as `review-helper feedback`.
-- **Close review** sets the review closed and notes that old iterations may
-  lose their diffs after `prune`.
+Documentation beside the code it documents (with collapsed, inline, diff,
+raw and rendered modes per block), flags and comments, the journal, the
+guide, the flag walker, speech, and the explanation request. The previous
+page's designs for flags, the walker, the guide and speech are in git
+history and are brought back as each lands.
 
 ---
 

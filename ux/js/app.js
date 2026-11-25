@@ -1,20 +1,10 @@
-import hljs from './languages.js';
-import {
-    escapeHtml, highlightLines, sizeClass, orderFiles, emptyState, encodeCommit,
-    encodeState, decodeState, unifiedRows, splitRows, textBlocks, inlineCode, sameSection,
-    commitTree, subtree, stepChanges, mergePath, firstLine, flagSide, webUrl, isSvg, identityLine, staleReview,
-    commitPanels, filePanels, shownPanel, panelSlot, needsSplit, fileLabel, renameBadge, renameFact, entryLabel, journalPlan,
-    noteLine, withDefinitions, flagsOf, badgeOf, badgeTitle, docAnchors,
-} from './logic.js';
-// These modules import from this one. None of them uses its imports while
-// loading, so the cycle is safe.
-import {
-    notesSlot, formSlot, feedbackButton, hasFeedback, requestButton, placeLineFeedback, placeDocFeedback, docFeedbackButton, lineClick, downloadFeedback, closeReview, holdForms,
-    syncCommentBadges,
-} from './feedback.js';
-import { flagBadge, cardFlagList, decorateFlags, decorateDocFlags, flagClick, flagList, showFlagFocus, syncWalkButtons } from './flags.js';
-import { setupGuide, showGuide, playGuide, applyHighlights } from './guide.js';
-import { setupSpeech, speakControls } from './speech.js';
+// The page: a browser of the repository at a review's commits. The header
+// picks the commits and the mode, the tree on the left the file and block,
+// and the view on the right shows the file. Everything shown is in the URL
+// fragment (logic.js encodeState), so back, forward and reload restore it.
+import { buildTree, decodeState, encodeState, identityLine, rangeOf, inlineCode, textBlocks } from './logic.js';
+import { renderTree } from './tree.js';
+import { renderView } from './view.js';
 
 // Per-browser conveniences. Storage can be unavailable (private mode, blocked
 // site data); the page must still work, so failures fall back to defaults.
@@ -29,132 +19,7 @@ export const pref = {
     },
 };
 
-// The review this tab showed, kept for the tab's life (sessionStorage) to
-// notice a server now serving another review on the same port.
-const tabReview = {
-    get() {
-        try { return sessionStorage.getItem('review-helper.review') }
-        catch { return null }
-    },
-    set(r) {
-        try { sessionStorage.setItem('review-helper.review', JSON.stringify({ id: r.id, title: r.title })) }
-        catch { /* not checked */ }
-    },
-};
-
-export let review = null;
-// logic.js's commitTree of the loaded review.
-export let tree = null;
-export let loadedIt;
-export let state = emptyState();
-let diffMode = pref.get('diff', 'unified');
-let orderMode = pref.get('order', 'reading');
-let currentNode = 'summary';
-let observer = null;
-// Sections in the band the observer watches, and the section last navigated
-// to. A short last section cannot scroll to the top, so the one above it
-// stays in the band; the navigated one wins while it is there.
-const visible = new Set();
-let pinned = null;
-let pendingReveal = null;
-let held = null;
-// The applies waiting to place the page again once fills land, and the
-// page's own last placement ({ hold, y }): a scroll since is the reader's.
-let placing = 0;
-let placed = null;
-// Every panel or docs fill still in flight, by its box, whoever drew it (an
-// earlier apply, a redraw on a toggle). Drawing shows each panel as
-// "Loading…" until its fill lands, even from the cache, so apply() places
-// the page again once those that can move its target have.
-const inflight = new Map();
-const rendered = {};
-export const fileIndex = new Map();
-export const fileData = new Map();
-const cache = new Map();
-
 export const $ = id => document.getElementById(id);
-
-// ---- data ----
-
-export async function getJSON(url) {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`${url}: ${res.status} ${res.statusText}`);
-    return res.json();
-}
-
-function cached(key, make) {
-    if (!cache.has(key)) cache.set(key, make());
-    return cache.get(key);
-}
-
-function contentUrl(revision, path) {
-    return `api/content/${revision}/${path.split('/').map(encodeURIComponent).join('/')}`;
-}
-
-// Highlighted lines of a whole file at a commit, or null when it has none.
-function contentLines(revision, path, kind) {
-    return cached(`content:${revision}:${path}`, async () => {
-        const res = await fetch(contentUrl(revision, path));
-        if (res.status === 404) return null;
-        if (!res.ok) throw new Error(`${path}: ${res.status} ${res.statusText}`);
-        return highlightLines(hljs, await res.text(), kind);
-    });
-}
-
-function oldLines(f) {
-    const c = fileIndex.get(f.id).commit;
-    return f.status === 'A' || !c.parent ? Promise.resolve(null) : contentLines(c.parent, f.old_path || f.path, f.kind);
-}
-
-function newLines(f) {
-    const c = fileIndex.get(f.id).commit;
-    return f.status === 'D' ? Promise.resolve(null) : contentLines(c.revision, f.path, f.kind);
-}
-
-export function loadFile(id) {
-    return cached(`file:${id}`, async () => {
-        const data = await getJSON(`api/file/${id}`);
-        fileData.set(Number(id), data);
-        return data;
-    });
-}
-
-export function loadDiff(fid) {
-    return cached(`diff:${fid}`, () => getJSON(`api/diff/${fid}`));
-}
-
-async function loadReview(it) {
-    review = await getJSON('api/review' + (it != null ? `?iteration=${it}` : ''));
-    loadedIt = it;
-    tree = commitTree(review.commits);
-    fileIndex.clear();
-    for (const c of review.commits) for (const f of c.files) fileIndex.set(f.id, { file: f, commit: c });
-    for (const k of Object.keys(rendered)) delete rendered[k];
-    checkTab();
-    renderHeader();
-    renderSummary();
-    renderJournal();
-    $('commits').replaceChildren(...tree.mainline.map(c => el('section', { class: 'commit', id: 'c' + c.id })));
-    observeSections();
-}
-
-// Warn when this tab showed another review: the port may now be another
-// server's. Accepting starts this review from the top.
-function checkTab() {
-    const stale = staleReview(tabReview.get(), review.review);
-    $('stale').hidden = !stale;
-    if (stale) $('stale_text').textContent = stale.text;
-    else tabReview.set(review.review);
-}
-
-function acceptReview() {
-    tabReview.set(review.review);
-    $('stale').hidden = true;
-    history.pushState(null, '', location.pathname);
-    apply();
-}
-
-// ---- DOM helpers ----
 
 export function el(tag, attrs, ...kids) {
     const node = document.createElement(tag);
@@ -172,1273 +37,202 @@ export function inline(text) {
     return inlineCode(text).map(p => (p.code ? el('code', {}, p.text) : p.text));
 }
 
-export function prose(text, missing, cls) {
-    if (text == null || text === '') return el('p', { class: 'missing' }, missing);
-    return el('div', { class: cls ? `prose ${cls}` : 'prose' }, textBlocks(text).map(b =>
+export function prose(text) {
+    return el('div', { class: 'prose' }, textBlocks(text).map(b =>
         b.type === 'p' ? el('p', {}, inline(b.text)) : el('ul', {}, b.items.map(i => el('li', {}, inline(i))))));
 }
 
-// Agent prose under its heading, with buttons beside the heading (not in
-// it, so the heading reads as just its name) to read it aloud.
-function proseBlock(heading, text) {
-    return [el('div', { class: 'prose-head' }, el('h3', {}, heading), speakControls(text)), prose(text, 'Not written yet.')];
-}
-
-function facts(pairs) {
-    const dl = el('dl', { class: 'facts' });
-    for (const [k, v] of pairs) if (v != null && v !== '') dl.append(el('dt', {}, k), el('dd', {}, v));
-    return dl;
-}
-
-function counts(x) {
-    return el('span', { class: 'counts', title: 'lines added / removed / changed' },
-        el('span', { class: 'n-add' }, '+' + x.added), ' ',
-        el('span', { class: 'n-del' }, '−' + x.removed), ' ',
-        el('span', { class: 'n-chg' }, '~' + x.changed));
-}
-
-export function showError(err) {
-    console.error(err);
-    const box = $('error');
-    box.hidden = false;
-    box.textContent = String(err.message || err);
-}
-
-// ---- view state ----
-
-function cstate(s, cid) {
-    return (s.commits[cid] ??= { panel: '', commits: {}, files: {} });
-}
-
-// Open the merges a commit sits in, down to it. A merge's commits show
-// under whichever tab it shows, so its tab stays.
-function openPath(s, c) {
-    let child = c;
-    for (const m of mergePath(tree, c).reverse()) {
-        const ms = cstate(s, m.id);
-        ms.commits[child.id] = true;
-        child = m;
-    }
-}
-
-function dropBelow(s, c) {
-    for (const k of subtree(tree, c).slice(1)) delete s.commits[k.id];
-}
-
-// The panels a commit's or a file's tabs show (commitPanels, filePanels).
-function tabsOf(item) {
-    return item.type === 'commit' ? commitPanels(item.commit) : filePanels(item.file, !!fileData.get(item.file.id)?.docs?.length);
-}
-
-// The panel of an item shown as a card (a commit's or file's slot resolved
-// to the tab it shows, shownPanel), or undefined when the item is a
-// collapsed row.
-function panelOf(item) {
-    const cs = state.commits[item.commit.id];
-    const c = item.commit;
-    if (item.type === 'commit') return mergePath(tree, c).length && !state.commits[c.merge_id]?.commits[c.id] ? undefined : shownPanel(tabsOf(item), cs?.panel ?? '');
-    const fs = cs?.files[item.file.id];
-    return fs && shownPanel(tabsOf({ type: 'file', file: item.file }), fs.panel);
-}
-
-// reveal ({ sel, side, line }) names a line to scroll to once a panel's line
-// table matching sel shows it; hold ({ id, top }) an element to keep where it
-// is on screen instead of scrolling to at. replace changes the current history
-// entry instead of adding one.
-export function go(mutate, at, reveal, hold, replace = false) {
-    pendingReveal = reveal || null;
-    held = hold || null;
-    const next = decodeState(encodeState(state));
-    mutate(next);
-    next.at = at;
-    const hash = '#' + encodeState(next);
-    if (hash === location.hash) apply();
-    else if (replace) {
-        history.replaceState(history.state, '', hash);
-        apply();
-    }
-    else location.hash = hash;
-}
-
-// Opening a commit collapses anything under it, or, for a guide's diff step
-// on it (item.files), opens every file of it on its default tab. Opening a
-// file keeps the notes it has open and the commit's other files; opening a
-// section opens its file and the section's inline note. Panel undefined
-// keeps the tab the item (a section's file) already shows. `also` changes
-// the state first (the guide step, and undoing what the step left changed);
-// a function it returns is called with the state once the item is open.
-// `reveal` and `hold` are passed to go().
-export function open(item, panel, also, reveal, hold) {
-    const cid = item.commit.id;
-    const fid = item.file?.id;
-    const sid = item.section?.id;
-    const mutate = s => {
-        openPath(s, item.commit);
-        if (item.type === 'commit') {
-            dropBelow(s, item.commit);
-            const files = item.files ? Object.fromEntries(item.commit.files.map(f => [f.id, { panel: '', sections: {} }])) : {};
-            s.commits[cid] = { panel: panelSlot(tabsOf(item), panel ?? panelOf(item) ?? ''), commits: {}, files };
-            return;
-        }
-        const cs = cstate(s, cid);
-        if (item.type === 'blob') {
-            cs.view = item.path;
-            return;
-        }
-        const fs = (cs.files[fid] ??= { panel: '', sections: {} });
-        fs.panel = panelSlot(tabsOf({ type: 'file', file: item.file }), panel ?? panelOf(item) ?? '');
-        if (item.type === 'section') fs.sections[sid] = '';
-    };
-    const at = { commit: 'c' + cid, blob: 'b' + cid, file: 'f' + fid, section: 's' + sid }[item.type];
-    go(s => {
-        const done = also?.(s);
-        mutate(s);
-        done?.(s);
-    }, at, reveal, hold);
-}
-
-// Show a plan from logic.js's stepPlan or flagPlan; g sets the guide step,
-// and first changes the state before the plan opens. A step records in u
-// what it changed, for leaving it to undo. A guide step's section the page
-// does not show (a later re-split took it away or left it untouched) gives
-// false: its target is missing.
-export async function navigate(plan, g, first) {
-    const also = s => {
-        first?.(s);
-        if (g === undefined) return null;
-        s.g = g;
-        const before = decodeState(encodeState(s));
-        return after => { after.u = stepChanges(before, after) };
-    };
-    if (plan.type === 'summary') return go(also, 'summary');
-    const item = { type: plan.type, commit: plan.commit, file: plan.file, path: plan.path, files: plan.files };
-    if (plan.section) {
-        const data = await loadFile(plan.file.id);
-        item.section = data.sections.find(s => sameSection(s, plan.section));
-        if (!item.section && g !== undefined) return false;
-        if (!item.section) throw new Error(`No section ${plan.section.name} in ${plan.file.path}`);
-    }
-    const r = plan.reveal;
-    const f = r && plan.commit.files.find(x => x.path === r.path);
-    const sel = f ? panelSel(plan.panel, f) : r && plan.type === 'blob' ? blobSel(plan.commit.revision, r.path) : null;
-    open(item, plan.panel, also, sel && { sel, side: r.side, line: r.line });
-}
-
-// The line table of the tab a plan opens. Panel '' is the file's default.
-function panelSel(panel, f) {
-    const fid = `[data-fid="${f.id}"]`;
-    return ((panel || filePanels(f)[0]) === 'v' ? 'table.code-view' : 'table.diff') + fid;
-}
-
-function blobSel(revision, path) {
-    return `table[data-revision="${revision}"][data-path="${CSS.escape(path)}"]`;
-}
-
-// Scroll to the pending reveal line if a panel shows it.
-function tryReveal() {
-    if (!pendingReveal) return;
-    const { sel, side, line } = pendingReveal;
-    for (const t of $('main').querySelectorAll('.panel ' + sel)) {
-        const row = t.querySelector(`tr[data-${side}="${line}"]`);
-        if (!row) continue;
-        pendingReveal = null;
-        row.scrollIntoView({ block: 'center' });
-        // The page's own scroll, not the reader's.
-        placed = { hold: placed?.hold ?? null, y: scrollY };
-        return;
-    }
-}
-
-// Closing a whole-file view from its head puts the commit's card where
-// that head was.
-function closeView(item) {
-    const cid = item.commit.id;
-    const was = holdOf(item);
-    go(s => { delete cstate(s, cid).view }, 'c' + cid, null, was && { ...was, id: 'c' + cid });
-}
-
-// An item's card, or its element when it has none (a collapsed row); its
-// header sits at its top when in flow.
-function inFlow(node) {
-    return node.matches('.card') ? node : node.querySelector(':scope > .card') ?? node;
-}
-
-// The id of an item's element.
-function idOf(item) {
-    return { review: 'summary', commit: 'c' + item.commit?.id, blob: 'b' + item.commit?.id, file: 'f' + item.file?.id, section: 's' + item.section?.id }[item.type];
-}
-
-// Where an item's header is on screen, to keep it there after a click
-// redraws the item, or null when the item is off screen: its top, and where
-// it sticks. A header stuck over its card scrolled above stays where it is
-// stuck, its card's content starting under it again; one its card's end
-// pushes up from there holds where it sticks if its card then reaches past
-// it, and where it is if not (a collapsed row, or a card left short).
-function holdOf(item) {
-    const id = idOf(item);
-    const node = $(id);
-    const r = node?.getBoundingClientRect();
-    if (!r || r.bottom <= 0 || r.top >= innerHeight) return null;
-    const box = inFlow(node);
-    const head = box.querySelector(':scope > .head') ?? box;
-    const sticks = parseFloat(getComputedStyle(head).top);
-    return { id, top: head.getBoundingClientRect().top, sticks: Number.isNaN(sticks) ? -Infinity : sticks };
-}
-
-// Scroll so the item hold names has its header where hold says. The page's
-// own scroll is recorded, so a page still waiting to place itself does not
-// take it for the reader's. The top of the page can stop the scroll short.
-function placeAt(hold) {
-    const box = inFlow($(hold.id));
-    const head = box.querySelector(':scope > .head') ?? box;
-    // A head pushed up from where it sticks: its card now reaching past
-    // there, it sticks there; else its card's end keeps it where it was. A
-    // sticky head stops short of its card's end by the card's bottom padding
-    // and border and its own bottom margin.
-    const pushed = hold.top < hold.sticks;
-    const css = n => getComputedStyle(n);
-    const gap = box === head ? 0 : parseFloat(css(box).paddingBottom) + parseFloat(css(box).borderBottomWidth) + parseFloat(css(head).marginBottom);
-    const reaches = box.offsetHeight - gap - head.offsetHeight >= hold.sticks - hold.top;
-    const r = box.getBoundingClientRect();
-    const y = scrollY + (!pushed ? r.top - hold.top : reaches ? r.top - hold.sticks : r.bottom - gap - head.offsetHeight - hold.top);
-    const room = $('room');
-    room.style.height = Math.max(0, Math.ceil(room.offsetHeight + y + innerHeight - document.documentElement.scrollHeight)) + 'px';
-    window.scrollTo(0, y);
-    placed = { hold, y: scrollY };
-}
-
-// Change what an item shows in place, its header staying where it is.
-export function keepHead(item, change) {
-    const hold = holdOf(item);
-    change();
-    if (hold && $(hold.id)) placeAt(hold);
-}
-
-// Bring an item's header, with what opens under it, into view below the
-// headers stuck over it, as going to the item does; nothing moves when both
-// already show there.
-export function showHead(item, under) {
-    const node = $(idOf(item));
-    const below = parseFloat(getComputedStyle(node).scrollMarginTop) || 0;
-    if (inFlow(node).getBoundingClientRect().top >= below - 1 && under.getBoundingClientRect().bottom <= innerHeight) return;
-    $('room').style.height = '0px';
-    node.scrollIntoView({ block: 'start' });
-}
-
-// Room grown under the page so a header held near its end need not drop
-// (placeAt sizes it), cut back to what still shows as the reader scrolls up.
-function trimRoom() {
-    const room = $('room');
-    const shown = Math.ceil(innerHeight - room.getBoundingClientRect().top);
-    if (room.offsetHeight > shown) room.style.height = Math.max(0, shown) + 'px';
-}
-
-// Draw box now and fill it by promise p, which never rejects.
-function track(box, p) {
-    inflight.set(p, box);
-    p.finally(() => inflight.delete(p));
-}
-
-// The fills in flight that can still move target: those of boxes still drawn
-// above it and, when inside counts (a target to show, not a header to hold),
-// in it. No target waits on every one still drawn.
-function movers(target, inside) {
-    const ahead = box => {
-        const at = box.compareDocumentPosition(target);
-        return (at & Node.DOCUMENT_POSITION_FOLLOWING && !(at & Node.DOCUMENT_POSITION_CONTAINED_BY)) || (inside && target.contains(box));
-    };
-    return [...inflight].filter(([, box]) => box.isConnected && (!target || ahead(box))).map(([p]) => p);
-}
-
-// Node once its pictures have their size, so a panel does not grow after
-// its fill lands.
-async function pictured(node) {
-    const imgs = node.matches('img') ? [node] : [...node.querySelectorAll('img')];
-    await Promise.all(imgs.map(i => i.decode().catch(() => {})));
-    return node;
-}
-
-// A commit's or file's tab shows in place too, keeping what is expanded
-// under it.
-function showTab(item, panel) {
-    if (panelOf(item) === panel) return;
-    if (item.type === 'file') return open(item, panel, null, null, holdOf(item));
-    go(s => {
-        openPath(s, item.commit);
-        cstate(s, item.commit.id).panel = panelSlot(tabsOf(item), panel);
-    }, 'c' + item.commit.id, null, holdOf(item));
-}
-
-// A merged-in commit's or file's row expands and collapses in place,
-// collapsed from its head stuck over a card scrolled above too. Collapsing a
-// commit drops everything under it.
-function toggleRow(item) {
-    const hold = holdOf(item);
-    if (panelOf(item) === undefined) return open(item, undefined, null, null, hold);
-    const c = item.commit;
-    if (item.type === 'commit') {
-        return go(s => {
-            delete cstate(s, c.merge_id).commits[c.id];
-            for (const k of subtree(tree, c)) delete s.commits[k.id];
-        }, 'c' + c.id, null, hold);
-    }
-    const fid = item.file.id;
-    go(s => { delete cstate(s, item.commit.id).files[fid] }, 'f' + fid, null, hold);
-}
-
-// Drop anything in the URL that does not belong to the loaded iteration.
-function sanitize(s) {
-    for (const cid of Object.keys(s.commits)) {
-        if (!review.commits.some(c => String(c.id) === cid)) {
-            delete s.commits[cid];
-            continue;
-        }
-        const kids = tree.kids.get(Number(cid)) || [];
-        for (const k of Object.keys(s.commits[cid].commits)) {
-            if (!kids.some(x => String(x.id) === k)) delete s.commits[cid].commits[k];
-        }
-        // A panel the commit or file has no tab for shows its default tab,
-        // and so does its slot written as that tab.
-        for (const [fid, fs] of Object.entries(s.commits[cid].files)) {
-            const x = fileIndex.get(Number(fid));
-            if (String(x?.commit.id) !== cid) delete s.commits[cid].files[fid];
-            else fs.panel = panelSlot(tabsOf({ type: 'file', file: x.file }), fs.panel);
-        }
-        s.commits[cid].panel = panelSlot(tabsOf({ type: 'commit', commit: tree.byId.get(Number(cid)) }), s.commits[cid].panel);
-    }
-}
-
-let applySeq = 0;
-
-async function apply() {
-    const seq = ++applySeq;
-    try {
-        const next = decodeState(location.hash);
-        if (!review || next.it !== loadedIt) await loadReview(next.it);
-        if (seq !== applySeq) return;
-        // A file's tabs depend on its data (its documentation), so it loads
-        // before sanitize checks the tab its slot names.
-        const fids = Object.values(next.commits).flatMap(cs => Object.keys(cs.files)).filter(fid => fileIndex.has(Number(fid)));
-        await Promise.all(fids.map(loadFile));
-        if (seq !== applySeq) return;
-        sanitize(next);
-        state = next;
-        // A toggle or tab redrawn under the keyboard focus takes it back.
-        const focused = document.activeElement?.matches('.toggle, .tabs button') ? document.activeElement : null;
-        const focusId = focused?.closest('[id]')?.id;
-        const focusSel = focused?.matches('.tabs button') ? `.tabs button[data-panel="${focused.dataset.panel}"]` : '.toggle';
-        for (const c of tree.mainline) {
-            if (rendered[c.id]?.spec !== sectionSpec(c) && !redrawFiles(c)) renderCommit(c);
-        }
-        for (const host of $('main').querySelectorAll(NOTE_HOSTS)) placeNotes(host);
-        renderTree();
-        syncCommentBadges();
-        if (focusId && !focused.isConnected) $(focusId)?.querySelector(focusSel)?.focus({ preventScroll: true });
-        // A reveal places the page itself, once its line shows.
-        const hold = held;
-        const reveal = pendingReveal;
-        let at = reveal ? null : state.at;
-        held = null;
-        const place = () => {
-            if (hold && $(hold.id)) placeAt(hold);
-            else if (at && $(at)) {
-                $('room').style.height = '0px';
-                $(at).scrollIntoView({ block: 'start' });
-            }
-        };
-        place();
-        placed = { hold: hold && $(hold.id) ? hold : null, y: scrollY };
-        // While the page waits to place itself again, the browser does not
-        // anchor the scroll to what is on screen, so a scroll means the reader
-        // scrolled. A header kept since by a click is placed instead, and the
-        // page does not then go on to a flag jumped to.
-        const wait = movers(hold ? $(hold.id) : state.at && $(state.at), !hold);
-        if (wait.length && !placing++) $('main').classList.add('placing');
-        Promise.all(wait).finally(() => {
-            if (wait.length && !--placing) $('main').classList.remove('placing');
-        }).then(() => {
-            if (seq !== applySeq) return;
-            const still = scrollY === placed.y;
-            const kept = placed.hold !== hold && placed.hold;
-            // A line no panel shows (outside the diff's hunks) never
-            // reveals; the page goes to the target instead.
-            if (reveal && pendingReveal === reveal) {
-                pendingReveal = null;
-                at = state.at;
-                place();
-            }
-            // Unless the reader has scrolled meanwhile.
-            else if (still && kept) {
-                if ($(kept.id)) placeAt(kept);
-            }
-            else if (still) place();
-            showFlagFocus(true, still && !kept);
-        }).catch(showError);
-        pinned = (state.at && $(state.at)?.closest('section.commit, #summary')?.id) || null;
-        if (visible.has(pinned) && pinned !== currentNode) {
-            currentNode = pinned;
-            markCurrent();
-        }
-        showGuide();
-        tryReveal();
-    }
-    catch (err) {
-        showError(err);
-    }
-}
-
-function rerenderAll() {
-    for (const k of Object.keys(rendered)) delete rendered[k];
-    for (const c of tree.mainline) renderCommit(c);
-    renderTree();
-    syncCommentBadges();
-}
-
-// ---- widgets ----
-
-// Each maker returns a widget element for an item, or null.
-export const widgetMakers = [feedbackButton, requestButton];
-
-export function widgetBar(item) {
-    return el('span', { class: 'widgets' }, widgetMakers.map(make => make(item)));
-}
-
-// A commit's or file's tabs (tabsOf). A commit's: details (its message),
-// notes (the agent's what, why and how) and, for a merge that resolved
-// conflicts, resolution; its files, or a merge's commits, show under
-// whichever. A file's: diff, source (the whole file after the commit) and
-// docs (its rendered documentation, when the backend sends it).
-// Fewer than two choices show no tabs at all. One choice of a few, so a
-// radio group, the tab shown checked.
-const TABS = {
-    m: ['details', 'Show the commit message'],
-    n: ['notes', "Show the agent's notes: what, why and how"],
-    r: ['resolution', 'Show how the merge resolved its conflicts'],
-    d: ['diff', 'Show the diff'],
-    v: ['source', 'Show the whole file after this commit'],
-    o: ['docs', 'Show the documentation after this commit, what it changed marked'],
+// The review as /api/review gives it, and what is shown now.
+export let review = null;
+export let state = null;
+export const ui = {
+    order: pref.get('order', 'az'),
+    layout: pref.get('layout', 'unified'),
 };
 
-function tabsBar(item) {
-    const panels = tabsOf(item);
-    if (panels.length < 2) return null;
-    const shown = panelOf(item);
-    const tab = panel => {
-        const [label, title] = TABS[panel];
-        return el('button', {
-            class: shown === panel ? 'active' : null,
-            title,
-            role: 'radio',
-            'aria-checked': String(shown === panel),
-            tabindex: shown === panel ? '0' : '-1',
-            'data-panel': panel,
-            onclick: e => {
-                e.stopPropagation();
-                showTab(item, panel);
-            },
-        }, label);
-    };
-    return el('span', { class: 'switch tabs', role: 'radiogroup', 'aria-label': 'Show', onkeydown: radioKeys }, panels.map(tab));
+const cache = new Map();
+
+export async function getJSON(url) {
+    if (!cache.has(url)) {
+        cache.set(url, fetch(url).then(async res => {
+            if (!res.ok) throw new Error(`${url}: ${res.status} ${(await res.json().catch(() => ({}))).error ?? res.statusText}`);
+            return res.json();
+        }));
+    }
+    return cache.get(url).catch(e => {
+        cache.delete(url);
+        throw e;
+    });
 }
 
-// Arrow keys move a radio group's choice to the next or previous radio.
-function radioKeys(e) {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-    const radios = [...e.currentTarget.querySelectorAll('[role=radio]')];
-    const at = radios.indexOf(document.activeElement);
-    if (!step || at < 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const next = radios[(at + step + radios.length) % radios.length];
-    next.focus();
-    next.click();
+// The revisions shown: the commits picked, and in delta mode the base to
+// compare with.
+export function shown() {
+    const { base, rev } = rangeOf(review.target, state.from, state.to);
+    return { rev, base: state.mode === 'delta' ? base : null };
 }
 
-function resolvedBadge(c) {
-    return c.resolution ? el('span', { class: 'resolved', title: 'This merge resolved conflicts' }, 'resolved conflicts') : null;
+function query(params) {
+    return new URLSearchParams(Object.entries(params).filter(([, v]) => v != null)).toString();
 }
 
-// A head or row that a click anywhere but on its widgets and flags toggles.
-// Its toggle button carries the keyboard focus and aria-expanded.
-function clickable(attrs, onclick, ...kids) {
-    return el('div', {
-        ...attrs,
-        onclick: e => {
-            // A mouse drag selecting text in it (a file row's counts;
-            // the path is a button label, which browsers do not
-            // drag-select) is not a toggle. A keyboard click (detail 0)
-            // always toggles, whatever selection is left over.
-            const sel = getSelection();
-            if (e.detail !== 0 && !sel.isCollapsed && e.currentTarget.contains(sel.anchorNode)) return;
-            if (!e.target.closest('.widgets, .tabs, .flag-icon, a, input, textarea, select')) onclick();
-        },
-    }, ...kids);
+export function treeData() {
+    return getJSON('api/tree?' + query(shown()));
 }
 
-function toggleButton(label, expanded, cls, title) {
-    return el('button', { class: 'link toggle' + (cls ? ' ' + cls : ''), title, 'aria-expanded': String(expanded) },
-        expanded ? '▾ ' : '▸ ', label);
+export function fileData(path, oldPath = null) {
+    return getJSON('api/file?' + query({ ...shown(), path, old_path: oldPath }));
 }
 
-// One level of the page, whatever its kind (commit, merge, file, blob,
-// which sets its color): closed, a one-line row; open, a card whose
-// head carries the same title and parts, then its tabs and widgets, with
-// the item's form slot and its body under it. The title is a heading of
-// tag, or a span; rowParts show only in the row. onToggle, when given,
-// opens the row and closes the card from its head; a mainline commit has
-// none and is always open.
-function levelNode({ kind, cls, id, open, label, tip = label, labelCls, tag = 'span', parts = [], rowParts = [], tabs, item, onToggle, body = [] }) {
-    const title = el(tag, { class: 'title', title: tip }, onToggle ? toggleButton(label, open, labelCls, tip) : label);
-    const attrs = { class: 'level' + (cls ? ' ' + cls : '') + (open ? ' card' : ''), id, 'data-kind': kind };
-    if (!open) return el('div', attrs, clickable({ class: 'row' }, onToggle, title, parts, rowParts));
-    const row = el('div', { class: 'row' }, title, parts);
-    const widgets = item && kind !== 'blob' ? widgetBar(item) : null;
-    const head = onToggle ? clickable({ class: 'head collapsible' }, onToggle, row, tabs, widgets) : el('div', { class: 'head' }, row, tabs, widgets);
-    return el('div', attrs, head, widgets ? formSlot(item) : null, ...body);
+export function contentUrl(rev, path) {
+    return `api/content/${rev}/${path.split('/').map(encodeURIComponent).join('/')}`;
 }
 
-// ---- header and summary ----
+// Change what is shown: a new history entry, then a redraw.
+export function go(changes) {
+    const next = { ...state, ...changes };
+    const hash = encodeState(next, review.target.commits.length);
+    if (('#' + hash) === location.hash || (!hash && !location.hash)) return apply();
+    location.hash = hash;
+}
 
-export function renderHeader() {
-    const title = review.review.title || 'Review';
-    const closed = review.review.state === 'closed';
-    $('title').textContent = title + (closed ? ' (closed)' : '');
+function showError(e) {
+    const box = $('error');
+    box.textContent = String(e?.message ?? e);
+    box.hidden = false;
+}
+
+async function apply() {
+    state = decodeState(location.hash, review.target.commits.length);
+    $('error').hidden = true;
+    syncHeader();
+    try {
+        const tree = buildTree((await treeData()).files);
+        await Promise.all([renderTree(tree), renderView(tree)]);
+    }
+    catch (e) {
+        showError(e);
+    }
+}
+
+// ---- header ----
+
+function commitLabel(c, i) {
+    return `${i + 1}. ${c.subject}`;
+}
+
+function setupHeader() {
+    const commits = review.target.commits;
+    $('title').textContent = review.review.title || review.review.name;
+    document.title = `${review.review.title || review.review.name} · Review Helper`;
     const who = identityLine(review.identity);
-    $('identity').hidden = !who;
-    $('identity').textContent = who ?? '';
-    $('identity').title = [who, review.identity?.reviewer && `reviewing as ${review.identity.reviewer}`].filter(Boolean).join('\n');
-    document.title = title + ' - Review Helper';
-    const source = webUrl(review.review.source);
-    $('source').hidden = !source;
-    if (source) $('source').href = source;
-    $('close_review').hidden = closed;
-    $('guide_play').hidden = !review.guide?.length;
-    syncWalkButtons();
-
-    const its = review.iterations;
-    $('iteration_wrap').hidden = its.length < 2;
-    $('iteration').replaceChildren(...its.map(i => el('option', {
-        value: i.number,
-        selected: i.number === review.iteration,
-        disabled: i.available === false,
-    }, `${i.number}${i.available === false ? ' (pruned)' : ''}`)));
-
-    const pending = review.commits.some(c => c.files.length && !c.order_set);
-    $('order_toggle').title = pending ? 'File order (reading order still pending for some commits)' : 'File order';
-    syncSwitch('order_toggle', orderMode);
-    syncSwitch('diff_toggle', diffMode);
-    // Now, not at the resize observer's next call: a scroll to a target may
-    // come first, and would land under a header that just grew.
-    syncHeaderHeight();
-}
-
-function syncSwitch(id, value) {
-    for (const b of $(id).querySelectorAll('button')) {
-        b.classList.toggle('active', b.dataset.value === value);
-        if (b.getAttribute('role') !== 'radio') continue;
-        b.setAttribute('aria-checked', String(b.dataset.value === value));
-        b.tabIndex = b.dataset.value === value ? 0 : -1;
+    if (who) {
+        $('identity').textContent = who;
+        $('identity').title = `Whose review, and which repository. Reviewing: ${review.identity.reviewer}`;
+        $('identity').hidden = false;
     }
-}
 
-function renderSummary() {
-    const it = review.iterations.find(i => i.number === review.iteration);
-    const s = review.summary || {};
-    const item = { type: 'review' };
-    // replaceChildren would show a null as the text "null".
-    $('summary').replaceChildren(...[
-        el('div', { class: 'head' }, el('h2', {}, 'Summary'),
-            el('span', { class: 'widgets' },
-                feedbackButton(item),
-                el('button', { class: 'tool', title: 'Save all feedback and requests as a JSON file', onclick: () => downloadFeedback().catch(showError) }, 'download feedback'))),
-        formSlot(item),
-        it?.note ? el('div', { class: 'speak-row' }, speakControls(it.note)) : null,
-        it?.note ? prose(it.note, null, 'note') : null,
-        ...proseBlock('What', s.what),
-        ...proseBlock('Why', s.why),
-        ...proseBlock('How', s.how),
-        flagList(),
-        notesSlot(item),
-    ].filter(x => x != null));
-}
+    const pick = $('commit_pick');
+    pick.replaceChildren(
+        el('option', { value: 'all' }, commits.length === 1 ? 'The one commit' : `All ${commits.length} commits`),
+        ...commits.map((c, i) => el('option', { value: String(i) }, commitLabel(c, i))),
+        el('option', { value: 'range' }, 'A range…'),
+    );
+    $('range_from').replaceChildren(...commits.map((c, i) => el('option', { value: String(i) }, commitLabel(c, i))));
+    $('range_to').replaceChildren(...commits.map((c, i) => el('option', { value: String(i) }, commitLabel(c, i))));
 
-// The iteration's journal, last on the page: what the agent noted for the
-// reviewer's information. Each entry opens to its details; a closed one
-// drops them, so a reading of it pauses as a collapsed card's does.
-function renderJournal() {
-    const entries = review.journal ?? [];
-    $('journal').hidden = !entries.length;
-    $('journal').replaceChildren(...(entries.length ? [
-        el('div', { class: 'head' }, el('h2', {}, 'Journal')),
-        el('p', { class: 'meta' }, 'For your information: what the agent noted while working that probably needs no attention. The flags are what to check.'),
-        el('ul', { class: 'journal-list' }, entries.map(journalEntry)),
-    ] : []));
-}
-
-function journalEntry(e) {
-    const plan = journalPlan(e, review);
-    const body = () => [
-        el('p', { class: 'meta' }, e.kind, ' · ',
-            plan ? el('button', { class: 'link', title: 'Show the file', onclick: () => navigate(plan).catch(showError) }, e.path) : e.path,
-            e.unit ? ` · ${e.unit}` : null,
-            ' ', speakControls([e.sentence, e.detail].filter(Boolean).join('\n\n'))),
-        e.detail ? prose(e.detail) : null,
-    ].filter(Boolean);
-    const box = el('details', { ontoggle: () => box.replaceChildren(box.firstChild, ...(box.open ? body() : [])) }, el('summary', {}, e.sentence));
-    return el('li', { 'data-journal': e.id }, box);
-}
-
-// ---- commit sections ----
-
-function orderedFiles(c) {
-    return orderFiles(c.files, orderMode, c.order_set);
-}
-
-// A commit labelled as entryLabel says, among this iteration's commits.
-function commitLabel(c) {
-    return entryLabel(c, review.commits);
-}
-
-// A commit's state as drawn: open notes are kept in step in place
-// (syncNotes), so they are left out.
-function drawnState(cs) {
-    return cs && { ...cs, files: Object.fromEntries(Object.entries(cs.files ?? {}).map(([fid, fs]) => [fid, { ...fs, sections: {} }])) };
-}
-
-// Everything a mainline section shows, to tell when it must be redrawn.
-function sectionSpec(c) {
-    return subtree(tree, c).map(x => encodeCommit(drawnState(state.commits[x.id]))).join('|');
-}
-
-function renderCommit(c) {
-    holdForms($('c' + c.id));
-    $('c' + c.id).replaceChildren(commitView(c));
-    rendered[c.id] = { spec: sectionSpec(c), parts: drawnParts(c) };
-}
-
-// Each commit's state under a mainline section, split into the files' and
-// the rest, to tell when only some files changed.
-function drawnParts(c) {
-    return new Map(subtree(tree, c).map(x => {
-        const cs = drawnState(state.commits[x.id]);
-        const files = new Map(Object.entries(cs?.files ?? {}).map(([fid, fs]) => [fid, encodeCommit({ files: { [fid]: fs } })]));
-        return [x.id, { rest: encodeCommit(cs && { ...cs, files: {} }), files }];
-    }));
-}
-
-// Redraw only the files whose state changed, when nothing else did, so the
-// commit's other expanded files keep their filled panels. False when the
-// whole section must be drawn.
-function redrawFiles(c) {
-    const was = rendered[c.id]?.parts;
-    if (!was) return false;
-    const now = drawnParts(c);
-    const changed = [];
-    for (const [cid, part] of now) {
-        const old = was.get(cid);
-        if (!old || old.rest !== part.rest) return false;
-        for (const fid of new Set([...old.files.keys(), ...part.files.keys()])) {
-            if (old.files.get(fid) === part.files.get(fid)) continue;
-            const box = $('f' + fid);
-            if (!box) return false;
-            changed.push([cid, fid, box]);
+    pick.addEventListener('change', () => {
+        const v = pick.value;
+        if (v === 'range') {
+            $('custom_range').hidden = false;
+            return;
         }
-    }
-    for (const [cid, fid, box] of changed) {
-        holdForms(box);
-        box.replaceWith(fileView(fileIndex.get(Number(fid)).commit, fileIndex.get(Number(fid)).file, state.commits[cid]?.files[fid]));
-    }
-    rendered[c.id] = { spec: sectionSpec(c), parts: now };
-    return true;
-}
-
-// A commit or merge: a mainline one is always open, its section carrying
-// its id; one a merge brought in is a row in that merge until opened. Its
-// tab (details, notes or resolution) shows right under its head, then the
-// flags no row carries, then its commits or files.
-function commitView(c) {
-    const item = { type: 'commit', commit: c };
-    const cs = state.commits[c.id];
-    const merged = mergePath(tree, c).length > 0;
-    const open = panelOf(item) !== undefined;
-    const kids = tree.kids.get(c.id);
-    const label = commitLabel(c);
-    const node = { kind: kids ? 'merge' : 'commit', id: merged ? 'c' + c.id : null, open, label, tag: 'h2', item,
-        parts: [resolvedBadge(c)], onToggle: merged ? () => toggleRow(item) : null };
-    if (!open) {
-        const gist = firstLine(c.what);
-        return levelNode({ ...node, rowParts: [flagBadge(item), gist ? el('span', { class: 'gist' }, inline(gist)) : null] });
-    }
-    const { files, pending } = orderedFiles(c);
-    const panel = shownPanel(tabsOf(item), cs?.panel ?? '');
-    return levelNode({ ...node, tabs: tabsBar(item), body: [
-        commitPanel(item, panel),
-        cardFlagList(item),
-        kids ? [el('h3', {}, 'Commits'), el('div', { class: 'commit-list' }, kids.map(commitView))] : null,
-        cs?.view ? blobView(c, cs.view) : null,
-        files.length ? el('h3', {}, 'Files', pending ? el('span', { class: 'pending', title: 'The agent has not set a reading order; showing A–Z' }, ' reading order pending') : null) : null,
-        files.length ? el('div', { class: 'files' }, files.map(f => fileView(c, f, cs?.files[f.id]))) : null,
-        notesSlot(item),
-    ] });
-}
-
-// What a commit's tab shows: its details (who, when, what it renamed, and
-// its message), the agent's notes, or a merge's resolution.
-function commitPanel(item, panel) {
-    const c = item.commit;
-    if (panel === 'r') return panelBox(item, panel);
-    if (panel === 'n') return el('div', { class: 'tab-body' }, proseBlock('What', c.what), proseBlock('Why', c.why), proseBlock('How', c.how));
-    const date = c.authored ? new Date(c.authored * 1000).toLocaleString() : null;
-    return el('div', { class: 'tab-body' },
-        el('div', { class: 'meta' }, el('code', {}, c.revision.slice(0, 12)), c.author ? ' ' + c.author : '', date ? ' ' + date : ''),
-        facts([['Renamed', renameFact(c.files)]]),
-        el('pre', { class: 'message' }, c.message));
-}
-
-// A file shown whole as it is at a commit that need not have changed it, as
-// a guide touring the code as it lands shows it. It shows only open; its
-// head closes it.
-function blobView(c, path) {
-    const box = el('div', { class: 'panel view' }, el('p', { class: 'missing loading' }, 'Loading…'));
-    track(box, fillBlob(box, c, path).catch(err => {
-        box.replaceChildren(el('p', { class: 'error' }, String(err.message || err)));
-    }));
-    return levelNode({ kind: 'blob', cls: 'blob', id: 'b' + c.id, open: true, label: path, tag: 'h2',
-        onToggle: () => closeView({ type: 'blob', commit: c, path }), body: [
-            el('div', { class: 'meta' }, 'As of ', el('code', {}, c.revision.slice(0, 12)), ' ', commitLabel(c)),
-            box,
-        ] });
-}
-
-async function fillBlob(box, c, path) {
-    const kind = review.content_kinds?.[`${c.revision}:${path}`] ?? 'text';
-    if (kind === 'image') return box.replaceChildren(await pictured(el('img', { src: contentUrl(c.revision, path), alt: path })));
-    if (kind === 'binary') return box.replaceChildren(el('p', { class: 'missing' }, 'Binary file.'));
-    const lines = await contentLines(c.revision, path, kind);
-    if (!lines) return box.replaceChildren(el('p', { class: 'missing' }, 'Not in this commit.'));
-    box.replaceChildren(codeTable({ 'data-revision': c.revision, 'data-path': path }, lines));
-    decorateIn(box);
-}
-
-const STATUS_LABEL = { A: 'added', D: 'deleted', M: 'modified', R: 'renamed' };
-
-// A file as a one-line row that expands in place, or, expanded (fs
-// defined), as a card with its tabs, facts, the flags none of its notes
-// carry, and the panel its tab shows. The row shows only the path (its
-// color tells the status, its tooltip says it), the counts and the flags.
-// The agent's notes on it and its sections open inside the panel (see
-// Inline notes).
-function fileView(c, f, fs) {
-    const item = { type: 'file', commit: c, file: f };
-    const node = { kind: 'file', cls: 'file', id: 'f' + f.id, open: !!fs, label: fileLabel(f), tip: `${fileLabel(f)} (${STATUS_LABEL[f.status]})`,
-        labelCls: sizeClass(f), parts: [renameTag(f), counts(f), flagBadge(item)], item, onToggle: () => toggleRow(item) };
-    if (!fs) return levelNode(node);
-    const data = fileData.get(f.id);
-    const size = f.size_before == null && f.size_after == null ? null
-        : `${f.size_before ?? '—'} → ${f.size_after ?? '—'} ${f.size_unit}`;
-    // The agent's notes on the file itself show always, under its head;
-    // those on its sections open inline.
-    return levelNode({ ...node, tabs: tabsBar(item), body: [
-        proseBlock('What changed', f.what),
-        !data.sections.length && needsSplit(f) && f.split_source === 'none' ? el('p', { class: 'meta' }, 'No sections yet: the agent has not split this file.') : null,
-        facts([
-            ['Status', STATUS_LABEL[f.status] + (f.old_path ? ` from ${f.old_path}` : '')],
-            ['Kind', f.kind],
-            ['Lines', counts(f)],
-            ['Size', size],
-            ['Object system', f.object_system],
-            ['Paradigms', f.paradigms],
-        ]),
-        cardFlagList(item, data.sections),
-        panelBox(item, shownPanel(tabsOf(item), fs.panel)),
-        notesSlot(item),
-    ] });
-}
-
-// A renamed file's badge: renamed, or renamed + changed.
-function renameTag(f) {
-    const badge = renameBadge(f);
-    return badge ? el('span', { class: 'tag', title: `Renamed from ${f.old_path}` }, badge) : null;
-}
-
-// ---- inline notes ----
-
-// The agent's notes on each section of a file open in place, in whichever
-// tab shows their line, above the line the section starts on (logic.js
-// noteLine), or its block on the docs tab; a mark in that line's gutter
-// opens and closes them. They start closed. The open ones are the file's
-// sections in the view state; they are kept in step with it in place
-// (placeNotes), never by drawing the file again.
-const NOTE_HOSTS = 'table[data-fid], .docs-view[data-fid]';
-
-// Put the note marks in a host and its notes in step with the view state.
-// A mark already in place stays, so it keeps the keyboard focus; so does
-// one no longer wanted while it has the focus (an empty note just closed
-// from the keyboard), until the next redraw.
-function placeNotes(host) {
-    const fid = Number(host.dataset.fid);
-    const { file, commit } = fileIndex.get(fid);
-    const sections = fileData.get(fid)?.sections ?? [];
-    // A section with nothing in its note (no what, flag, feedback or
-    // request) gets no mark, unless its note is open: the tree's feedback
-    // and request buttons, a guide step or a link opened it.
-    const opened = state.commits[commit.id]?.files[fid]?.sections ?? {};
-    const said = s => s.what || s.id in opened || flagsOf(review.flags, commit, file, s).length || hasFeedback({ type: 'section', commit, file, section: s });
-    const spots = sections.map(s => ({ section: s, said: said(s), ...noteLine(s) })).filter(x => x.line);
-    const keep = new Set(spots.filter(x => x.said).map(x => String(x.section.id)));
-    for (const m of host.querySelectorAll('.note-mark')) if (!keep.has(m.dataset.note) && m !== document.activeElement) m.remove();
-    for (const spot of spots) {
-        // In the documentation, a touched section's note goes on its block.
-        const row = host.matches('table') ? host.querySelector(`tr[data-${spot.side}="${spot.line}"]`) : host.querySelector(`.doc-block[data-section="${spot.section.id}"]`);
-        if (!row) continue;
-        // Every section's line keeps its id, for a jump to it; only one with
-        // something in its note gets a mark.
-        row.id = `n${fid}.${spot.section.id}`;
-        if (!spot.said || host.querySelector(`.note-mark[data-note="${spot.section.id}"]`)) continue;
-        const cell = row.matches('tr') ? row.querySelector(`td.ln[data-side="${spot.side}"]`) ?? row.querySelector('td.ln') : row.querySelector(':scope > .doc-gutter');
-        cell.prepend(noteMark(fileIndex.get(fid).commit, file, spot.section));
-    }
-    syncNotes(host);
-}
-
-// A section's mark takes the color of the worst flag on its lines, so a
-// closed note shows it holds flags the tab may not show beside a line.
-function noteMark(c, f, s) {
-    const flags = flagsOf(review.flags, c, f, s);
-    const worst = badgeOf(flags)?.color;
-    const what = `the agent's notes on ${s.name}` + (worst ? ` (${badgeTitle(flags)})` : '');
-    return el('button', { class: 'note-mark', type: 'button', 'data-note': s.id, 'data-flagged': worst && `flag-${worst}`, title: `Show ${what}`, 'aria-label': `Show ${what}`, 'aria-expanded': 'false' },
-        el('span', { 'aria-hidden': 'true' }, 'i'));
-}
-
-// Open the notes the view state has open in a host, and close the others.
-function syncNotes(host) {
-    const fid = Number(host.dataset.fid);
-    const { commit } = fileIndex.get(fid);
-    const open = state.commits[commit.id]?.files[fid]?.sections ?? {};
-    for (const n of host.querySelectorAll('.note-row')) if (!(n.dataset.note in open)) n.remove();
-    for (const m of host.querySelectorAll('.note-mark')) {
-        const sid = m.dataset.note;
-        const shown = sid in open;
-        m.setAttribute('aria-expanded', String(shown));
-        m.title = m.title.replace(/^(Show|Hide)/, shown ? 'Hide' : 'Show');
-        m.setAttribute('aria-label', m.title);
-        if (!shown || host.querySelector(`.note-row[data-note="${sid}"]`)) continue;
-        const anchor = m.closest('tr, .doc-block');
-        const note = noteView(fid, Number(sid));
-        const box = anchor.matches('tr')
-            ? el('tr', { class: 'note-row', 'data-note': sid }, el('td', { colspan: anchor.cells.length }, note))
-            : el('div', { class: 'note-row', 'data-note': sid }, note);
-        box.id = 's' + sid;
-        // Notes on one line keep one order, by section position, whichever
-        // opened first, above any flag opened there.
-        const order = n => fileData.get(fid).sections.find(x => x.id === Number(n.dataset.note))?.position ?? 0;
-        let at = anchor;
-        const before = n => n?.matches('.flag-row') || (n?.matches('.note-row') && order(n) > order(box));
-        while (before(at.previousElementSibling)) at = at.previousElementSibling;
-        at.before(box);
-    }
-}
-
-// A section's note: its name, flags and what, with its feedback and
-// requests. Its documentation is on the docs tab and in the code, not
-// repeated here.
-function noteView(fid, sid) {
-    const { file: f, commit: c } = fileIndex.get(fid);
-    const s = fileData.get(fid).sections.find(x => x.id === sid);
-    const item = { type: 'section', commit: c, file: f, section: s };
-    return el('div', { class: 'inline-note' },
-        el('div', { class: 'head' },
-            el('div', { class: 'row' }, el('span', { class: 'title' + (s.deleted ? ' deleted' : '') }, s.name), s.package ? el('span', { class: 'meta' }, s.package) : null,
-                s.deleted ? el('span', { class: 'meta' }, 'deleted') : null, counts(s), flagBadge(item)),
-            widgetBar(item)),
-        formSlot(item),
-        proseBlock('What changed', s.what),
-        notesSlot(item));
-}
-
-// A note mark opens or closes its note in place, its line staying where it
-// is on screen. Returns whether the click was on one.
-function noteClick(e) {
-    const m = e.target.closest('.note-mark');
-    if (!m) return false;
-    const host = m.closest(NOTE_HOSTS);
-    const fid = Number(host.dataset.fid);
-    const cid = fileIndex.get(fid).commit.id;
-    const sid = m.dataset.note;
-    const anchor = m.closest('tr, .doc-block');
-    const hold = { id: anchor.id, top: anchor.getBoundingClientRect().top, sticks: -Infinity };
-    go(s => {
-        const open = cstate(s, cid).files[fid].sections;
-        if (sid in open) delete open[sid];
-        else open[sid] = '';
-    }, 'f' + fid, null, hold);
-    return true;
-}
-
-// ---- diff and source panels ----
-
-function panelBox(item, panel) {
-    if (!panel) return null;
-    const box = el('div', { class: 'panel' }, el('p', { class: 'missing loading' }, 'Loading…'));
-    const fill = { d: fillDiff, v: fillView, o: fillDocsView, r: fillResolution }[panel];
-    // Filled, the panel shows the line comments it has; the others are
-    // counted where the page stops short of them.
-    track(box, fill(box, item).catch(err => {
-        box.replaceChildren(el('p', { class: 'error' }, String(err.message || err)));
-    }).then(() => syncCommentBadges()));
-    return box;
-}
-
-async function fillDiff(box, item) {
-    const f = item.file;
-    const shown = await fileDiff(f);
-    box.replaceChildren(shown);
-    decorateIn(box);
-}
-
-async function fileDiff(f) {
-    // A deleted image's diff is the picture it was.
-    if (f.kind === 'image') return pictured(beforeAfter(fileIndex.get(f.id).commit, f));
-    const diff = await loadDiff(f.id);
-    if (diff.binary || f.kind === 'binary') return el('p', { class: 'missing' }, 'Binary file; no diff.');
-    if (!diff.hunks.length) return el('p', { class: 'missing' }, 'No line changes.');
-    const [oldL, newL, data] = await Promise.all([oldLines(f), newLines(f), loadFile(f.id)]);
-    return diffTable(withDefinitions(diff.hunks, data.sections), oldL, newL, { 'data-fid': f.id });
-}
-
-// Hunks as a unified or side-by-side table; oldL and newL are the
-// highlighted lines of each side, or null to show the hunks' own text. A
-// definition line withDefinitions put in is marked def.
-function diffTable(hunks, oldL, newL, attrs) {
-    const code = (lines, n, text) => lines?.[n - 1] ?? escapeHtml(text);
-    const cls = { ' ': 'ctx', '-': 'del', '+': 'add' };
-    let html = '';
-    if (diffMode === 'split') {
-        const side = (r, x, lines) => x
-            ? `<td class="ln ${cls[x.type]}" data-side="${x === r.left ? 'old' : 'new'}">${x.line}</td><td class="code ${cls[x.type]}">${code(lines, x.line, x.text)}</td>`
-            : '<td class="ln none"></td><td class="code none"></td>';
-        for (const r of splitRows(hunks)) {
-            html += r.kind === 'hunk' ? `<tr class="hunk"><td colspan="4">${escapeHtml(r.header)}</td></tr>`
-                : `<tr${r.def ? ' class="def"' : ''}${r.left ? ` data-old="${r.left.line}"` : ''}${r.right ? ` data-new="${r.right.line}"` : ''}>${side(r, r.left, oldL)}${side(r, r.right, newL)}</tr>`;
-        }
-    }
-    else {
-        for (const r of unifiedRows(hunks)) {
-            if (r.kind === 'hunk') {
-                html += `<tr class="hunk"><td colspan="3">${escapeHtml(r.header)}</td></tr>`;
-                continue;
-            }
-            const text = r.type === '-' ? code(oldL, r.old, r.text) : code(newL, r.new, r.text);
-            html += `<tr class="${cls[r.type]}${r.def ? ' def' : ''}"${r.old ? ` data-old="${r.old}"` : ''}${r.new ? ` data-new="${r.new}"` : ''}>`
-                + `<td class="ln" data-side="old">${r.old ?? ''}</td><td class="ln" data-side="new">${r.new ?? ''}</td><td class="code">${text}</td></tr>`;
-        }
-    }
-    return el('table', { class: 'diff ' + diffMode, ...attrs, html: '<tbody>' + html + '</tbody>' });
-}
-
-// The file before and after the commit, side by side: the picture atop an
-// SVG's source tab (SVG is also diffed as text).
-function beforeAfter(c, f) {
-    return el('div', { class: 'images preview' },
-        f.status !== 'A' && c.parent ? el('figure', {}, el('img', { src: contentUrl(c.parent, f.old_path || f.path), alt: 'before' }), el('figcaption', {}, 'before')) : null,
-        f.status !== 'D' ? el('figure', {}, el('img', { src: contentUrl(c.revision, f.path), alt: 'after' }), el('figcaption', {}, 'after')) : null);
-}
-
-// A merge's conflict resolutions (git: what git show --remerge-diff shows): the
-// merge against the VCS's own re-merge of its parents, per file.
-async function fillResolution(box, item) {
-    const data = await getJSON(`api/resolution/${item.commit.id}`);
-    const files = (data.files || []).filter(f => f.hunks?.length);
-    if (!files.length) return box.replaceChildren(el('p', { class: 'missing' }, 'No conflict resolutions.'));
-    box.replaceChildren(...files.map(f =>
-        el('div', { class: 'file-diff' }, el('h4', {}, f.path), diffTable(f.hunks, null, null, { 'data-merge': item.commit.id }))));
-}
-
-// A file's source: its lines, an image's picture, or that it is binary; an
-// SVG's picture above its lines.
-async function fillView(box, item) {
-    const f = item.file;
-    const c = item.commit;
-    if (f.kind === 'image') box.replaceChildren(await pictured(el('img', { src: contentUrl(c.revision, f.path), alt: f.path })));
-    else if (f.kind === 'binary') box.replaceChildren(el('p', { class: 'missing' }, 'Binary file.'));
-    else {
-        const lines = await newLines(f);
-        const picture = isSvg(f.path) ? beforeAfter(c, f) : null;
-        // Its size is known before the table goes in, so a reveal in the box
-        // stays put.
-        if (picture) await pictured(picture);
-        box.replaceChildren(...[picture, codeTable({ 'data-fid': f.id }, lines || [])].filter(Boolean));
-    }
-    decorateIn(box);
-}
-
-// The file's rendered documentation, a block per section in file order,
-// those of the sections the commit touched marked; flags and notes go in
-// each block's gutter.
-async function fillDocsView(box, item) {
-    const f = item.file;
-    // Without the file's lines (their fetch failed) each block is one run.
-    const [{ docs }, lines] = await Promise.all([loadFile(f.id), newLines(f).catch(() => null)]);
-    const texts = (lines ?? []).map(l => l.replace(/<[^>]*>/g, ''));
-    box.replaceChildren(el('div', { class: 'docs-view', 'data-fid': f.id }, docs.map(d => docBlock(d, texts))));
-    decorateIn(box);
-}
-
-// A docs entry's block. Line feedback on it goes by runs: each heading or
-// list item its POD starts (logic.js docAnchors) pairs, in order, with the
-// heading, dt or li it renders as, and its run is that element and what
-// follows up to the next. What comes before the first is a run from the
-// block's first line, and so is the whole block when the counts differ.
-// Each run has a button to give feedback on its first line.
-function docBlock(d, texts) {
-    const gutter = el('div', { class: 'doc-gutter' });
-    const pod = el('div', { class: 'pod', html: d.html });
-    const block = el('div', { class: 'doc-block' + (d.section != null ? ' changed' : ''), 'data-section': d.section, 'data-lines': JSON.stringify(d.lines) }, gutter, pod);
-    const starts = docAnchors(texts, d.lines);
-    const marks = [...pod.querySelectorAll('h1, h2, h3, h4, h5, h6, dt, li')];
-    const runs = starts.length && starts.length === marks.length ? starts.map((line, i) => ({ line, el: marks[i] })) : [];
-    if (!runs.length || runs[0].line > d.lines[0][0]) runs.unshift({ line: d.lines[0][0], el: null });
-    block.runs = runs;
-    // A run's button follows its element's own text, so a heading's
-    // accessible name starts with the heading; in a list item, whose text
-    // the renderer wraps in paragraphs, it goes in the first, so it floats
-    // beside that paragraph, within the item.
-    for (const r of runs) {
-        if (r.el) (r.el.querySelector(':scope > p') ?? r.el).append(docFeedbackButton(r.line));
-        else gutter.append(docFeedbackButton(r.line));
-    }
-    return block;
-}
-
-// Lines as a numbered table; attrs say whose lines they are (see decorateIn).
-function codeTable(attrs, lines) {
-    let html = '';
-    lines.forEach((line, i) => {
-        html += `<tr data-new="${i + 1}"><td class="ln" data-side="new">${i + 1}</td><td class="code">${line}</td></tr>`;
+        $('custom_range').hidden = true;
+        if (v === 'all') go({ from: 0, to: commits.length - 1 });
+        else go({ from: Number(v), to: Number(v) });
     });
-    return el('table', { class: 'code-view', ...attrs, html: '<tbody>' + html + '</tbody>' });
-}
-
-// Line tables carry data-fid or, for a whole file at a commit that did not
-// change it, data-revision and data-path. Their rows carry data-old/data-new
-// and their line-number cells data-side.
-export const LINE_TABLES = 'table[data-fid], table[data-path]';
-
-// The commit revision, path and flag side of a line table's lines.
-export function lineSource(table) {
-    if (!table.dataset.fid) return { revision: table.dataset.revision, path: table.dataset.path, side: 'new' };
-    const { file, commit } = fileIndex.get(Number(table.dataset.fid));
-    return { revision: commit.revision, path: file.path, side: flagSide(file) };
-}
-
-// Flags, line feedback, guide highlights and inline notes on the line
-// tables and docs views in box. Line feedback and notes need a file entry, so whole files
-// at other commits take none.
-function decorateIn(box) {
-    for (const t of box.querySelectorAll(LINE_TABLES)) {
-        decorateFlags(t);
-        if (t.dataset.fid) placeLineFeedback(t);
-        applyHighlights(t);
-    }
-    for (const view of box.querySelectorAll('.docs-view')) {
-        decorateDocFlags(view);
-        placeDocFeedback(view);
-    }
-    for (const host of box.querySelectorAll(NOTE_HOSTS)) placeNotes(host);
-    syncCommentBadges();
-    tryReveal();
-}
-
-// ---- tree ----
-
-function renderTree() {
-    const nav = $('tree');
-    const top = nav.scrollTop;
-    const node = (id, label, cls, onclick, item, kids) => el('li', { 'data-node': id, class: cls },
-        el('div', { class: 'node' },
-            el('button', { class: 'link', onclick: () => { hideTreeOnPhone(); onclick() } }, label),
-            item ? flagBadge(item) : null,
-            item?.type === 'commit' ? resolvedBadge(item.commit) : null,
-            item?.type === 'file' ? renameTag(item.file) : null,
-            item ? widgetBar(item) : null),
-        kids);
-
-    // A merge expands to its commits; a merged-in commit shows as open while
-    // its merge's section has it open.
-    const entry = c => {
-        const cs = state.commits[c.id];
-        const item = { type: 'commit', commit: c };
-        const kids = tree.kids.get(c.id);
-        const opened = state.commits[c.merge_id]?.commits[c.id];
-        return node('c' + c.id, commitLabel(c), 'commit' + (kids ? ' merge' : '') + (opened ? ' open' : ''), () => open(item), item,
-            el('ul', {}, kids ? kids.map(entry) : fileNodes(c, cs)));
+    const range = () => {
+        const from = Number($('range_from').value);
+        const to = Math.max(from, Number($('range_to').value));
+        go({ from, to });
     };
-    const fileNodes = (c, cs) => {
-        const { files, pending } = orderedFiles(c);
-        return [
-            pending ? el('li', { class: 'pending' }, 'reading order pending') : null,
-            ...files.map(f => {
-                const fs = cs?.files[f.id];
-                const item = { type: 'file', commit: c, file: f };
-                const secs = fs ? fileData.get(f.id)?.sections || [] : [];
-                return node('f' + f.id, fileLabel(f), sizeClass(f) + (fs ? ' open' : ''), () => open(item), item,
-                    secs.length ? el('ul', {}, secs.map(s => {
-                        const sitem = { type: 'section', commit: c, file: f, section: s };
-                        return node('s' + s.id, s.name, (s.deleted ? 'deleted' : '') + (s.id in fs.sections ? ' open' : ''),
-                            () => goToSection(sitem), sitem);
-                    })) : null);
-            }),
-        ];
+    $('range_from').addEventListener('change', range);
+    $('range_to').addEventListener('change', range);
+
+    switchGroup('mode_toggle', () => state.mode, mode => go({ mode }));
+    switchGroup('order_toggle', () => ui.order, order => {
+        ui.order = order;
+        pref.set('order', order);
+        apply();
+    });
+    switchGroup('layout_toggle', () => ui.layout, layout => {
+        ui.layout = layout;
+        pref.set('layout', layout);
+        apply();
+    });
+}
+
+// A row of buttons acting as a radio group: arrow keys move the choice.
+export function switchGroup(id, get, set) {
+    const box = $(id);
+    const buttons = [...box.querySelectorAll('button')];
+    box.addEventListener('click', e => {
+        const b = e.target.closest('button');
+        if (b && b.dataset.value !== get()) set(b.dataset.value);
+    });
+    box.addEventListener('keydown', e => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (!step) return;
+        e.preventDefault();
+        const i = buttons.findIndex(b => b.dataset.value === get());
+        const next = buttons[(i + step + buttons.length) % buttons.length];
+        set(next.dataset.value);
+        next.focus();
+    });
+    box.sync = () => {
+        for (const b of buttons) {
+            const on = b.dataset.value === get();
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-checked', String(on));
+            b.tabIndex = on ? 0 : -1;
+        }
     };
-
-    nav.replaceChildren(el('ul', {},
-        node('summary', 'Summary', '', () => go(() => {}, 'summary')),
-        tree.mainline.map(entry)));
-    nav.scrollTop = top;
-    markCurrent();
 }
 
-// A section of the tree goes to the line it starts on, in the tab its file
-// shows: the diff for a deleted section, which only the diff has, and, on
-// the docs tab, its block there, or the source when it has none.
-function goToSection(item) {
-    const at = noteLine(item.section);
-    if (!at) return;
-    const fs = state.commits[item.commit.id]?.files[item.file.id];
-    const shown = shownPanel(tabsOf(item), fs?.panel ?? '');
-    if (shown === 'o' && fileData.get(item.file.id).docs.some(d => d.section === item.section.id)) {
-        return go(s => openPath(s, item.commit), `n${item.file.id}.${item.section.id}`);
+function syncHeader() {
+    const n = review.target.commits.length;
+    const pick = $('commit_pick');
+    if (state.from === 0 && state.to === n - 1) pick.value = 'all';
+    else if (state.from === state.to) pick.value = String(state.from);
+    else pick.value = 'range';
+    $('custom_range').hidden = pick.value !== 'range';
+    $('range_from').value = String(state.from);
+    $('range_to').value = String(state.to);
+    for (const id of ['mode_toggle', 'order_toggle', 'layout_toggle']) $(id).sync?.();
+    $('order_toggle').hidden = state.mode !== 'delta';
+}
+
+// ---- start ----
+
+// The header wraps on narrow screens; what sits under it follows its height.
+function trackHeader() {
+    const set = () => document.documentElement.style.setProperty('--header-h', `${$('header').offsetHeight}px`);
+    new ResizeObserver(set).observe($('header'));
+    set();
+}
+
+async function start() {
+    trackHeader();
+    try {
+        review = await getJSON('api/review');
     }
-    const panel = at.side === 'old' ? 'd' : shown === 'o' ? 'v' : shown;
-    navigate({ type: 'file', commit: item.commit, file: item.file, panel, reveal: { path: item.file.path, ...at } }).catch(showError);
+    catch (e) {
+        showError(e);
+        return;
+    }
+    setupHeader();
+    window.addEventListener('hashchange', apply);
+    await apply();
 }
 
-function markCurrent() {
-    for (const li of $('tree').querySelectorAll('li.current')) li.classList.remove('current');
-    const li = $('tree').querySelector(`li[data-node="${currentNode}"]`);
-    if (!li) return;
-    li.classList.add('current');
-    keepInView(li.firstChild);
-}
-
-// Scroll only the tree, never the page, to show a node.
-function keepInView(node) {
-    const nav = $('tree');
-    const t = nav.getBoundingClientRect();
-    const n = node.getBoundingClientRect();
-    if (n.top < t.top) nav.scrollTop -= t.top - n.top + 8;
-    else if (n.bottom > t.bottom) nav.scrollTop += Math.min(n.bottom - t.bottom + 8, n.top - t.top - 8);
-    if (n.left < t.left || n.left > t.right - 40) nav.scrollLeft += n.left - t.left - 8;
-}
-
-function observeSections() {
-    observer?.disconnect();
-    visible.clear();
-    const order = ['summary', ...tree.mainline.map(c => 'c' + c.id)];
-    observer = new IntersectionObserver(entries => {
-        for (const e of entries) {
-            if (e.isIntersecting) visible.add(e.target.id);
-            else visible.delete(e.target.id);
-        }
-        const cur = visible.has(pinned) ? pinned : order.find(id => visible.has(id));
-        if (cur && cur !== currentNode) {
-            currentNode = cur;
-            markCurrent();
-        }
-    }, { rootMargin: '-60px 0px -55% 0px' });
-    for (const id of order) observer.observe($(id));
-}
-
-// ---- layout controls ----
-
-const phone = matchMedia('(max-width: 700px)');
-
-// The tree starts closed. Opened or closed by its tabs, it stays so on the
-// next visit, except at phone width, where it is an overlay that always
-// starts closed. Opened, it shows the current node.
-function setTreeHidden(hidden, remember) {
-    document.body.classList.toggle('tree-hidden', hidden);
-    if (remember) pref.set('tree-open', hidden ? '0' : '1');
-    if (!hidden) markCurrent();
-}
-
-function hideTreeOnPhone() {
-    if (phone.matches) setTreeHidden(true, false);
-}
-
-// The line between the header's groups shows only between them on one row:
-// a first group with nothing shown is hidden, and a second group wrapped to
-// a row of its own drops the line but keeps its indent, so dropping it
-// cannot unwrap the row.
-function syncHeaderHeight() {
-    const nav = $('head_nav'), view = $('head_view');
-    nav.hidden = ![...nav.children].some(c => !c.hidden);
-    view.classList.toggle('lead', !nav.hidden && view.offsetTop > nav.offsetTop + nav.offsetHeight / 2);
-    document.documentElement.style.setProperty('--header-h', $('header').offsetHeight + 'px');
-}
-
-function setupLayout() {
-    // The header wraps when it does not fit; everything below it is offset
-    // by its real height.
-    new ResizeObserver(syncHeaderHeight).observe($('header'));
-    // The tree's tabs centre in the space between the header and the guide bar.
-    new ResizeObserver(() => document.documentElement.style.setProperty('--guide-h', $('guide_bar').offsetHeight + 'px'))
-        .observe($('guide_bar'));
-    setTreeHidden(phone.matches || pref.get('tree-open', '0') !== '1', false);
-    const width = Number(pref.get('tree-width', 0));
-    if (width) document.body.style.setProperty('--tree-w', width + 'px');
-
-    $('tree_open').addEventListener('click', () => {
-        setTreeHidden(false, !phone.matches);
-        $('tree_close').focus();
-    });
-    $('tree_close').addEventListener('click', () => {
-        setTreeHidden(true, !phone.matches);
-        $('tree_open').focus();
-    });
-
-    const grip = $('tree_grip');
-    grip.addEventListener('pointerdown', e => {
-        grip.setPointerCapture(e.pointerId);
-        const move = ev => {
-            const w = Math.max(120, Math.min(ev.clientX, window.innerWidth * 0.6));
-            document.body.style.setProperty('--tree-w', Math.round(w) + 'px');
-        };
-        grip.addEventListener('pointermove', move);
-        grip.addEventListener('pointerup', () => {
-            grip.removeEventListener('pointermove', move);
-            pref.set('tree-width', parseInt(getComputedStyle(document.body).getPropertyValue('--tree-w')));
-        }, { once: true });
-    });
-
-    const toggle = (id, set) => $(id).addEventListener('click', e => {
-        const value = e.target.dataset.value;
-        if (!value) return;
-        set(value);
-        syncSwitch(id, value);
-        if (review) rerenderAll();
-    });
-    toggle('order_toggle', v => pref.set('order', orderMode = v));
-    toggle('diff_toggle', v => pref.set('diff', diffMode = v));
-    $('order_toggle').addEventListener('keydown', radioKeys);
-    $('diff_toggle').addEventListener('keydown', radioKeys);
-
-    $('main').addEventListener('click', e => {
-        if (noteClick(e) || flagClick(e) || lineClick(e)) e.preventDefault();
-    });
-    $('close_review').addEventListener('click', () => closeReview().catch(showError));
-    $('guide_play').addEventListener('click', playGuide);
-    $('stale_accept').addEventListener('click', acceptReview);
-
-    $('iteration').addEventListener('change', e => {
-        location.hash = '#' + encodeState({ ...emptyState(), it: Number(e.target.value) });
-    });
-}
-
-setupLayout();
-setupSpeech();
-setupGuide();
-window.addEventListener('hashchange', apply);
-window.addEventListener('scroll', trimRoom, { passive: true });
-apply();
+start();

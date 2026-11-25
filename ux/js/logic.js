@@ -55,363 +55,16 @@ export function highlightLines(hljs, text, kind) {
     return splitHighlighted(hljs.highlight(text, { language: lang, ignoreIllegals: true }).value);
 }
 
-// Tree and page color for a file: added, deleted, changed (an existing file
-// whose content changed, whatever its size did), or '' (a rename alone).
-export function sizeClass(file) {
-    if (file.status === 'A') return 'added';
-    if (file.status === 'D') return 'deleted';
-    return file.status === 'R' && sameContent(file) ? '' : 'changed';
-}
-
-// Whether a file change left the content as it was: a rename or mode change
-// alone.
-export function sameContent(file) {
-    return !file.added && !file.removed && !file.changed && file.size_before === file.size_after;
-}
-
-// Whether the agent splits a file into sections: a text file its commit
-// adds, or changes a line of without deleting it (the split item of
-// standards/FORMAT.md, "The fill sheet").
-export function needsSplit(file) {
-    return file.size_unit === 'lines' && file.status !== 'D' && (file.status === 'A' || !!(file.added || file.removed || file.changed));
-}
-
-// What a request on an item may ask for: a split only of a file the agent
-// splits (the server refuses the others: standards/API.md, "POST
-// /api/request").
-export function requestKinds(item) {
-    return item.type === 'file' && needsSplit(item.file) ? ['debate', 'split'] : ['debate'];
-}
-
-// A file's path as the page shows it: a renamed file's old path, an arrow
-// and its new path.
-export function fileLabel(file) {
-    return file.old_path && file.old_path !== file.path ? `${file.old_path} → ${file.path}` : file.path;
-}
-
-// A renamed file's badge: 'renamed' when its content is the same, else
-// 'renamed + changed'; null for a file that was not renamed.
-export function renameBadge(file) {
-    if (!file.old_path || file.old_path === file.path) return null;
-    return sameContent(file) ? 'renamed' : 'renamed + changed';
-}
-
-// A commit's renames as its facts give them, e.g. '3 files (2 changed)';
-// null when it renamed nothing.
-export function renameFact(files) {
-    const renamed = files.filter(f => renameBadge(f));
-    if (!renamed.length) return null;
-    const changed = renamed.filter(f => !sameContent(f)).length;
-    return `${renamed.length} file${renamed.length === 1 ? '' : 's'} (${changed} changed)`;
-}
-
-// Order a commit's files. Reading order falls back to A-Z until the agent has
-// set it for the commit; `pending` reports that fallback.
-export function orderFiles(files, mode, orderSet) {
-    const az = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
-    const list = [...files];
-    if (mode === 'reading' && orderSet) {
-        list.sort((a, b) => (a.read_position ?? Infinity) - (b.read_position ?? Infinity) || az(a, b));
-        return { files: list, pending: false };
-    }
-    list.sort(az);
-    return { files: list, pending: mode === 'reading' };
-}
-
-// The commit tree: mainline entries (no merge_id), and for each merge the
-// commits it brought in, all in position order. An entry whose merge is
-// missing from the list counts as mainline.
-export function commitTree(commits) {
-    const byId = new Map(commits.map(c => [c.id, c]));
-    const mainline = [];
-    const kids = new Map();
-    for (const c of [...commits].sort((a, b) => a.position - b.position)) {
-        if (c.merge_id == null || !byId.has(c.merge_id)) mainline.push(c);
-        else if (kids.has(c.merge_id)) kids.get(c.merge_id).push(c);
-        else kids.set(c.merge_id, [c]);
-    }
-    return { mainline, kids, byId };
-}
-
-// A commit and every commit nested under it.
-export function subtree(tree, c) {
-    return [c, ...(tree.kids.get(c.id) || []).flatMap(k => subtree(tree, k))];
-}
-
-// The merges a commit sits in, outermost (mainline) first.
-export function mergePath(tree, c) {
-    const path = [];
-    for (let m = tree.byId.get(c.merge_id); m; m = tree.byId.get(m.merge_id)) path.unshift(m);
-    return path;
-}
-
-// The first paragraph or bullet of agent text, for one-line listings.
-export function firstLine(text) {
-    const b = textBlocks(text)[0];
-    return b ? (b.type === 'p' ? b.text : b.items[0]) : null;
-}
-
-// SVG is text (diffed, takes line feedback), but its file tab also shows it
-// as a picture.
-export function isSvg(path) {
-    return /\.svg$/i.test(String(path ?? ''));
-}
-
-// The header's "user@host · repo" from /api/review's identity, or null.
-export function identityLine(identity) {
-    if (!identity) return null;
-    const who = [identity.user, identity.host].filter(Boolean).join('@');
-    const line = [who, identity.repo].filter(Boolean).join(' · ');
-    return line || null;
-}
-
-// When the review a tab showed before ({ id, title }, as stored) is not the
-// one now loaded: { was, now, text }, text being the warning. Else null; a
-// tab that stored nothing, or something unreadable, has nothing to compare.
-export function staleReview(stored, review) {
-    let was;
-    try { was = JSON.parse(stored) }
-    catch { return null }
-    if (!was?.id || was.id === review.id) return null;
-    const name = r => (r.title ? `"${r.title}" (${r.id})` : r.id);
-    const now = { id: review.id, title: review.title };
-    return { was, now, text: `This tab was showing review ${name(was)}; this server is now serving review ${name(now)}.` };
-}
-
-// The URL if it is an http(s) one, else null: a link to anything else could
-// run script on this page.
-export function webUrl(url) {
-    try { return ['http:', 'https:'].includes(new URL(url).protocol) ? url : null }
-    catch { return null }
-}
-
-export function inRanges(line, ranges) {
-    return ranges.some(([s, e]) => line >= s && line <= e);
-}
-
-// View state <-> URL fragment.
-//
-// State: { it: number|null, at: string|null, g: number|null, w: 'f'|'a'|null, u: [[slot, value]], commits: { <commit id>:
-//   { panel, commits: { <commit id>: true }, view: path|undefined,
-//     files: { <file id>: { panel, sections: { <section id>: '' } } } } } }
-// A commit's panel is its tab: 'm' (details: its message), 'n' (the agent's
-// notes) or 'r' (a merge's conflict resolution); a file's is 'd' (diff),
-// 'v' (source) or 'o' (docs); '' is the item's first tab (see panelSlot). A file's
-// sections are those whose inline notes are open. A merge's commits are the ones it brought in that are open;
-// each keeps its own entry.
-// view is a file shown whole as it is at the commit, which need not have
-// changed it. g is the guide step shown, null outside guide mode. w says the
-// guide bar walks the flags instead of the guide: 'f' (walk new) those the
-// reviewer has not seen, 'a' (walk all) seen ones too, either followed by
-// 'r' or 'y' to walk the red or yellow flags only. u is what the guide step
-// shown changed, to undo when leaving it (see stepChanges).
-//
-// Fragment: i=<iteration>&at=<element id>&g=<step>&w=<walk>&u=<changes>&c<commit id>=<tokens>, where tokens
-// are comma separated: an optional bare panel for the commit, then
-// c<commit id> for each open commit, p<encoded path> for the view, then
-// f<file id>[~panel] each followed by its s<section id>. Changes
-// are comma separated slot[~encoded value], a slot with no value absent.
-export function emptyState() {
-    return { it: null, at: null, g: null, w: null, u: [], commits: {} };
-}
-
-const byNum = (a, b) => a - b;
-
-export function encodeCommit(cs) {
-    if (!cs) return '';
-    const tok = [];
-    // Only the panels the fragment can carry: anything else would end up
-    // in the URL as tokens or parameters of its own.
-    if (/^[mnr]$/.test(cs.panel)) tok.push(cs.panel);
-    for (const cid of Object.keys(cs.commits || {}).map(Number).sort(byNum)) tok.push('c' + cid);
-    if (cs.view) tok.push('p' + encodeURIComponent(cs.view));
-    for (const fid of Object.keys(cs.files || {}).map(Number).sort(byNum)) {
-        const fs = cs.files[fid];
-        tok.push('f' + fid + (/^[dvo]$/.test(fs.panel) ? '~' + fs.panel : ''));
-        for (const sid of Object.keys(fs.sections || {}).map(Number).sort(byNum)) tok.push('s' + sid);
-    }
-    return tok.join(',');
-}
-
-export function encodeState(state) {
-    const parts = [];
-    if (state.it != null) parts.push('i=' + state.it);
-    if (state.at) parts.push('at=' + encodeURIComponent(state.at));
-    if (state.g != null) parts.push('g=' + state.g);
-    if (state.w) parts.push('w=' + state.w);
-    if (state.u?.length) parts.push('u=' + state.u.map(([k, v]) => (v == null ? k : k + '~' + encodeURIComponent(v))).join(','));
-    for (const cid of Object.keys(state.commits).map(Number).sort(byNum)) {
-        const spec = encodeCommit(state.commits[cid]);
-        if (spec) parts.push('c' + cid + '=' + spec);
-    }
-    return parts.join('&');
-}
-
-export function decodeState(hash) {
-    const state = emptyState();
-    for (const part of (hash || '').replace(/^#/, '').split('&')) {
-        const eq = part.indexOf('=');
-        if (eq < 0) continue;
-        const key = part.slice(0, eq);
-        const val = part.slice(eq + 1);
-        if (key === 'i' && /^\d+$/.test(val)) state.it = Number(val);
-        else if (key === 'at') {
-            try { state.at = decodeURIComponent(val) || null }
-            catch { /* malformed; dropped */ }
-        }
-        else if (key === 'g' && /^[1-9]\d*$/.test(val)) state.g = Number(val);
-        else if (key === 'w' && /^[fa][ry]?$/.test(val)) state.w = val;
-        else if (key === 'u') state.u = decodeChanges(val);
-        else if (/^c\d+$/.test(key)) {
-            const cs = { panel: '', commits: {}, files: {} };
-            let file = null;
-            for (const tok of val.split(',')) {
-                if (/^[mnr]$/.test(tok)) {
-                    cs.panel = tok;
-                    continue;
-                }
-                if (tok[0] === 'p') {
-                    try { cs.view = decodeURIComponent(tok.slice(1)) || undefined }
-                    catch { /* malformed; dropped */ }
-                    continue;
-                }
-                const m = /^(?:([cs])(\d+)|f(\d+)(?:~([dvo]))?)$/.exec(tok);
-                if (!m) continue;
-                if (m[1] === 'c') cs.commits[m[2]] = true;
-                else if (m[3]) file = cs.files[m[3]] = { panel: m[4] || '', sections: {} };
-                else if (file && Number(m[2])) file.sections[m[2]] = '';
-            }
-            if (encodeCommit(cs)) state.commits[key.slice(1)] = cs;
-        }
-    }
-    return state;
-}
-
-function decodeChanges(val) {
-    const changes = [];
-    for (const tok of val.split(',')) {
-        const i = tok.indexOf('~');
-        const slot = i < 0 ? tok : tok.slice(0, i);
-        if (!SLOT.test(slot)) continue;
-        let v = null;
-        try { v = i < 0 ? null : decodeURIComponent(tok.slice(i + 1)) }
-        catch { continue }
-        if (fitsSlot(slot, v)) changes.push([slot, v]);
-    }
-    return changes;
-}
-
-// Whether a value is one the slot can hold (see slots): a view's path, an
-// open commit's or note's '', a file's panel, a commit's panel.
-function fitsSlot(slot, v) {
-    if (v == null) return true;
-    const [, , view, kid, fid, sid] = SLOT.exec(slot);
-    if (view) return v !== '';
-    if (kid || sid) return v === '';
-    return (fid ? /^[dvo]?$/ : /^[mnr]?$/).test(v);
-}
-
-// A view state's slots: c<cid> a commit's panel, c<cid>p its view,
-// c<cid>c<kid> a commit it has open, c<cid>f<fid> an expanded file's panel,
-// c<cid>f<fid>s<sid> an open inline note.
-const SLOT = /^c(\d+)(?:(p)|c(\d+)|f(\d+)(?:s(\d+))?)?$/;
-
-function slots(s) {
-    const m = new Map();
-    for (const [cid, cs] of Object.entries(s.commits)) {
-        const c = 'c' + cid;
-        if (cs.panel) m.set(c, cs.panel);
-        if (cs.view != null) m.set(c + 'p', cs.view);
-        for (const k of Object.keys(cs.commits || {})) m.set(`${c}c${k}`, '');
-        for (const [fid, fs] of Object.entries(cs.files || {})) {
-            m.set(`${c}f${fid}`, fs.panel);
-            for (const [sid, p] of Object.entries(fs.sections || {})) m.set(`${c}f${fid}s${sid}`, p);
-        }
-    }
-    return m;
-}
-
-// What a guide step changed from view state before to after: [slot, value
-// before] pairs, a value null when the slot was absent (a commit's panel
-// closed, a file collapsed, a note closed).
-export function stepChanges(before, after) {
-    const [a, b] = [slots(before), slots(after)];
-    const changes = [];
-    for (const k of new Set([...a.keys(), ...b.keys()])) {
-        if ((a.get(k) ?? null) !== (b.get(k) ?? null)) changes.push([k, a.get(k) ?? null]);
-    }
-    return changes.sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0));
-}
-
-// Put back in view state s what stepChanges recorded, leaving everything
-// else as it is. tree (commitTree) tells a commit a merge brought in:
-// nothing is put back under one no merge has open now (the reader closed
-// it), as a commit hidden under its merge must carry no state; what the step
-// added is still taken away, and closing one drops everything under it, as
-// a click does. A merge's open commits go back first, an outer merge's
-// before an inner one's, then files, then notes, so what is put back is
-// there for what follows.
-export function undoChanges(s, changes, tree = null) {
-    const commit = cid => tree?.byId.get(Number(cid));
-    const isOpen = cid => !tree?.byId.has(commit(cid)?.merge_id) || Object.values(s.commits).some(cs => cs.commits?.[cid]);
-    const cidOf = ([k]) => SLOT.exec(k)?.[1];
-    const shown = x => cidOf(x) && (x[1] == null || isOpen(cidOf(x)));
-    const drop = cid => {
-        for (const c of commit(cid) ? subtree(tree, commit(cid)) : [{ id: cid }]) delete s.commits[c.id];
-    };
-    const kind = ([k]) => (/^c\d+c\d+$/.test(k) ? 0 : /s\d+$/.test(k) ? 2 : 1);
-    let left = changes.filter(x => kind(x) === 0);
-    for (let n = -1; left.length !== n;) {
-        n = left.length;
-        const next = [];
-        for (const x of left) {
-            if (shown(x)) undoSlot(s, x, drop);
-            else next.push(x);
-        }
-        left = next;
-    }
-    for (const x of [1, 2].flatMap(n => changes.filter(y => kind(y) === n))) if (shown(x)) undoSlot(s, x, drop);
-}
-
-// Put one slot back; drop(cid) removes a commit closed and all under it.
-function undoSlot(s, [slot, val], drop) {
-    const [, cid, view, kid, fid, sid] = SLOT.exec(slot);
-    const cs = (s.commits[cid] ??= { panel: '', commits: {}, files: {} });
-    if (view) {
-        if (val == null) delete cs.view;
-        else cs.view = val;
-    }
-    else if (kid) {
-        if (val != null) cs.commits[kid] = true;
-        else if (cs.commits[kid]) {
-            delete cs.commits[kid];
-            drop(kid);
-        }
-    }
-    else if (sid) {
-        const fs = cs.files[fid];
-        if (fs && val == null) delete fs.sections[sid];
-        else if (fs) fs.sections[sid] = '';
-    }
-    else if (fid) {
-        if (val == null) delete cs.files[fid];
-        else (cs.files[fid] ??= { panel: '', sections: {} }).panel = val;
-    }
-    else cs.panel = val ?? '';
-}
-
 // Diff rows. Hunk lines are { type: ' '|'-'|'+', text, old, new }.
 function hunkHeader(h) {
     return `@@ -${h.old_start},${h.old_count} +${h.new_start},${h.new_count} @@`;
 }
 
-// A definition line withDefinitions put in has no header of its own: the
-// header of the hunk after it marks the lines left out between them.
 export function unifiedRows(hunks) {
     const rows = [];
     for (const h of hunks) {
-        if (!h.def) rows.push({ kind: 'hunk', header: hunkHeader(h) });
-        for (const l of h.lines) rows.push({ kind: 'line', type: l.type, old: l.old ?? null, new: l.new ?? null, text: l.text, def: !!h.def });
+        rows.push({ kind: 'hunk', header: hunkHeader(h) });
+        for (const l of h.lines) rows.push({ kind: 'line', type: l.type, old: l.old ?? null, new: l.new ?? null, text: l.text });
     }
     return rows;
 }
@@ -421,7 +74,7 @@ export function unifiedRows(hunks) {
 export function splitRows(hunks) {
     const rows = [];
     for (const h of hunks) {
-        if (!h.def) rows.push({ kind: 'hunk', header: hunkHeader(h) });
+        rows.push({ kind: 'hunk', header: hunkHeader(h) });
         const lines = h.lines;
         let i = 0;
         while (i < lines.length) {
@@ -431,7 +84,6 @@ export function splitRows(hunks) {
                     kind: 'pair',
                     left:  { type: ' ', line: l.old, text: l.text },
                     right: { type: ' ', line: l.new, text: l.text },
-                    def: !!h.def,
                 });
                 i++;
                 continue;
@@ -489,384 +141,6 @@ export function textBlocks(text) {
 export function inlineCode(text) {
     return String(text).split('`').map((t, i) => ({ code: i % 2 === 1, text: t })).filter(p => p.text !== '');
 }
-
-// ---- flags, feedback and requests ----
-
-export function rangesOverlap(s, e, ranges) {
-    return ranges.some(([a, b]) => s <= b && e >= a);
-}
-
-// Flags anchor to after-commit lines, except in a deleted file, which has
-// only before-commit lines.
-export function flagSide(file) {
-    return file.status === 'D' ? 'old' : 'new';
-}
-
-// The entry a revision names. Every topic of a squashed iteration split into
-// topics is an entry with the head's revision: the topic picks one, else the one
-// holding the path, else the first. Null when none matches.
-export function entryFor(commits, revision, path, topic) {
-    const found = commits.filter(c => c.revision === revision);
-    if (topic != null) return found.find(c => c.topic === topic) ?? null;
-    if (found.length < 2) return found[0] ?? null;
-    return (path != null && found.find(c => c.files.some(f => f.path === path))) || found[0];
-}
-
-// The entry a flag is on: the one it names, or else by its revision and path.
-export function flagEntry(flag, commits) {
-    return flag.entry != null ? commits.find(c => c.id === flag.entry) ?? null : entryFor(commits, flag.commit, flag.path);
-}
-
-// Flags of a tree node: a commit (no file), a file, or a section of it.
-export function flagsOf(flags, commit, file, section) {
-    return flags.filter(fl => {
-        if (fl.entry != null ? fl.entry !== commit.id : fl.commit !== commit.revision) return false;
-        if (!file) return true;
-        if (fl.path !== file.path) return false;
-        if (!section) return true;
-        if (fl.line_start == null) return false;
-        const ranges = flagSide(file) === 'old' ? section.old_ranges : [...section.ranges, ...section.doc_ranges];
-        return rangesOverlap(fl.line_start, fl.line_end ?? fl.line_start, ranges);
-    });
-}
-
-// The flags a commit's or file's card shows itself, as nothing under it
-// carries them: a file's whole-file flags and its line flags in none of the
-// sections it shows notes for (those notes' marks carry them); a commit's
-// whole-commit flags and its flags on files it did not change.
-export function cardFlags(flags, commit, file, sections = []) {
-    if (!file) return flagsOf(flags, commit).filter(fl => fl.path == null || !commit.files.some(f => f.path === fl.path));
-    return flagsOf(flags, commit, file).filter(fl => !sections.some(s => flagsOf([fl], commit, file, s).length));
-}
-
-// The flag colors, worst first, each with what it says, for hover titles,
-// the flag panel and the summary's groups.
-export const FLAG_COLORS = [['red', 'probably a problem'], ['yellow', 'a reviewer may object']];
-
-// A reviewer's seen mark on a flag ({ reviewer, at }), or undefined.
-export function seenMark(flag, reviewer) {
-    return (flag.seen || []).find(m => m.reviewer === reviewer);
-}
-
-// A badge for flags: how many, seen or not, the worst color among them, and
-// whether the reviewer has not seen some of them; null for none.
-export function badgeOf(flags, reviewer) {
-    if (!flags.length) return null;
-    return {
-        count: flags.length,
-        color: flags.some(fl => fl.color === 'red') ? 'red' : 'yellow',
-        unseen: flags.some(fl => !seenMark(fl, reviewer)),
-    };
-}
-
-// A badge's hover title for flags: "1 yellow flag", "3 red flags", or "2 flags: 1 red, 1 yellow".
-export function badgeTitle(flags) {
-    const counts = FLAG_COLORS.map(([c]) => [c, flags.filter(fl => fl.color === c).length]).filter(([, n]) => n);
-    const s = n => (n > 1 ? 's' : '');
-    if (counts.length === 1) return `${counts[0][1]} ${counts[0][0]} flag${s(counts[0][1])}`;
-    return `${flags.length} flags: ` + counts.map(([c, n]) => `${n} ${c}`).join(', ');
-}
-
-// The summary's flag groups, by color, red first: { color, flags }, each in
-// the order the flags came in; empty groups are left out.
-export function flagGroups(flags) {
-    return FLAG_COLORS.map(([color]) => ({ color, flags: flags.filter(fl => fl.color === color) }))
-        .filter(g => g.flags.length);
-}
-
-// Flags in commit, path and line order.
-export function sortFlags(flags, commits) {
-    const pos = fl => flagEntry(fl, commits)?.position ?? Infinity;
-    return [...flags].sort((a, b) => pos(a) - pos(b)
-        || String(a.path ?? '').localeCompare(String(b.path ?? '')) || (a.line_start ?? 0) - (b.line_start ?? 0));
-}
-
-// The flag walker's steps, for the guide bar: one flag step per flag, red
-// first, then commit, path and line, its sentence as commentary. A w of
-// 'f' (walk new) leaves out the flags the reviewer has seen, 'a' (walk all)
-// does not, and an 'r' or 'y' after either walks the red or yellow flags
-// only. The flag whose id is keep stays in, whatever the rest says.
-export function walkSteps(flags, commits, reviewer, w, keep = null) {
-    const color = w[1] ? FLAG_COLORS.find(([c]) => c[0] === w[1])[0] : null;
-    const list = flagGroups(sortFlags(flags, commits)).flatMap(g => g.flags)
-        .filter(fl => fl.id === keep || ((w[0] === 'a' || !seenMark(fl, reviewer)) && (color == null || fl.color === color)));
-    return list.map(fl => ({ target: { type: 'flag', flag: fl.note_id }, highlight: [], commentary: fl.sentence, flag: fl.id }));
-}
-
-// The feedback on a flag: the reviewers' comments, by its note id.
-export function flagComments(feedback, flag) {
-    return feedback.filter(fb => fb.target === 'flag' && fb.flag?.note === flag.note_id);
-}
-
-// The section file feedback or a request was given on before a re-split
-// took that section away, or the topic review feedback was given on before
-// a topics fill took it away (a topic of '' for the entry of files not in a
-// topic yet; none, with a commit, for the whole change, the entry a squashed
-// iteration has before its first topics fill), as the page notes it; null
-// for anything else. Feedback a retired flag left on its file or commit was
-// on that flag.
-export function wasOn(x) {
-    if (x.flag && x.target !== 'flag') return `was on flag: ${x.flag.sentence ?? x.flag.note}`;
-    if (x.target === 'review') {
-        if (x.topic === '') return 'was on: not in a topic yet';
-        return x.topic != null ? `was on: ${x.topic}` : x.commit != null ? 'was on: the whole change' : null;
-    }
-    return x.target === 'file' && x.section ? `was on: ${x.section.name}` : null;
-}
-
-export function sameSection(a, b) {
-    return !!a && !!b && a.name === b.name && (a.package ?? null) === (b.package ?? null);
-}
-
-// The section a line belongs to, as { name, package }, or null.
-export function sectionForLine(sections, line, side) {
-    const s = sections.find(x => inRanges(line, side === 'old' ? x.old_ranges : [...x.ranges, ...x.doc_ranges]));
-    return s ? { name: s.name, package: s.package ?? null } : null;
-}
-
-// The section a diff line belongs to, by the rule section counts follow
-// (standards/FORMAT.md, "Section counts"): a line with a new number goes by it;
-// a removed line goes to the section whose old_ranges hold it, else to the
-// section of the nearest new line in its hunk, the next one first.
-export function diffLineSection(hunks, sections, line, side) {
-    const live = sections.filter(s => !s.deleted);
-    if (side === 'new') return sectionForLine(live, line, 'new');
-    for (const h of hunks) {
-        const i = h.lines.findIndex(l => l.type !== '+' && Number(l.old) === Number(line));
-        if (i < 0) continue;
-        if (h.lines[i].type === ' ') return sectionForLine(live, Number(h.lines[i].new), 'new');
-        const held = sectionForLine(sections, line, 'old');
-        if (held) return held;
-        const near = h.lines.slice(i + 1).find(l => l.new != null) || h.lines.slice(0, i).findLast(l => l.new != null);
-        return near ? sectionForLine(live, Number(near.new), 'new') : null;
-    }
-    return sectionForLine(sections, line, side);
-}
-
-// Whether feedback or a request belongs under an item's card. anchor is
-// { target, commit, topic, path, section }. Line feedback belongs under no
-// card: it shows only at its line. A topic's feedback shows under the topic
-// of that name, from any iteration.
-export function belongsTo(x, anchor) {
-    if (anchor.target === 'review') return x.target === 'review';
-    if (anchor.target === 'commit' && anchor.topic != null) return x.target === 'commit' && x.topic === anchor.topic;
-    if (x.commit !== anchor.commit) return false;
-    if (anchor.target === 'commit') return x.target === 'commit' && x.topic == null;
-    if (x.path !== anchor.path) return false;
-    if (anchor.target === 'file') return x.target === 'file';
-    return x.target === 'section' && sameSection(x.section, anchor.section);
-}
-
-// Whether a diff's hunks show line (a number) of side ('old' or 'new').
-export function lineInHunks(hunks, line, side) {
-    return hunks.some(h => h.lines.some(l => l[side] != null && Number(l[side]) === Number(line)));
-}
-
-// The line a section's inline note opens above ({ side, line }): where the
-// section starts, its code before its documentation, so a sub's note sits
-// on its `sub foo {` rather than on the POD above it; a deleted section's on
-// the old side. Null for a section with no lines on that side.
-export function noteLine(section) {
-    const side = section.deleted ? 'old' : 'new';
-    const ranges = section.deleted ? section.old_ranges : section.ranges.length ? section.ranges : section.doc_ranges;
-    return ranges.length ? { side, line: Math.min(...ranges.map(r => r[0])) } : null;
-}
-
-// A file's diff hunks with the start line (noteLine) of each section put in
-// as context before the section's changes when no hunk shows it, so a sub's
-// changes always read under its `sub foo {`: a one-line hunk marked def,
-// right before the first hunk after the line that holds lines of the
-// section (a section in several ranges may have another's hunk between).
-// Its line has no text: the page shows the file's own.
-export function withDefinitions(hunks, sections) {
-    // A hunk's first line on each side; an empty side's start is the line
-    // before the hunk.
-    const first = h => [h.old_count ? h.old_start : h.old_start + 1, h.new_count ? h.new_start : h.new_start + 1];
-    const defs = new Map();
-    for (const s of sections) {
-        const at = noteLine(s);
-        if (!at || lineInHunks(hunks, at.line, at.side)) continue;
-        const k = at.side === 'old' ? 0 : 1;
-        const own = s.deleted ? s.old_ranges : [...s.ranges, ...s.doc_ranges];
-        const after = hunks.findIndex(h => first(h)[k] > at.line);
-        const i = after < 0 ? -1 : hunks.findIndex((h, j) => j >= after && h.lines.some(l => l[at.side] != null && inRanges(Number(l[at.side]), own)));
-        if (i < 0) continue;
-        // Lines between hunks keep the offset the next hunk starts with.
-        const [o, n] = first(hunks[after]);
-        const line = at.side === 'old' ? { old: at.line, new: at.line - o + n } : { old: at.line + o - n, new: at.line };
-        if (!defs.has(i)) defs.set(i, new Map());
-        defs.get(i).set(line.new, line);
-    }
-    return hunks.flatMap((h, i) => [
-        ...[...(defs.get(i)?.values() ?? [])].sort((a, b) => a.new - b.new).map(l => ({
-            def: true, old_start: l.old, old_count: 1, new_start: l.new, new_count: 1, lines: [{ type: ' ', text: '', ...l }],
-        })),
-        h,
-    ]);
-}
-
-// Whether feedback or a request has no card to show under in this
-// iteration (commits), so the summary lists it: by the rule belongsTo
-// places it, for a commit target; for a file, section or line, when no
-// commit here has that revision and path (the same head with another base or
-// paths may lack the path); for a section, also when that file shows no
-// section of its name (section_names: another split, or the section no
-// longer changed); for a flag, when no flag of the iteration (flags) has
-// its note id.
-export function isAway(x, commits, flags = []) {
-    if (x.target === 'review') return false;
-    if (x.target === 'flag') return !flags.some(fl => fl.note_id === x.flag?.note);
-    if (x.target === 'commit') return !commits.some(c => belongsTo(x, { target: 'commit', commit: c.revision, topic: c.topic ?? null }));
-    const shown = f => f.path === x.path && (x.target !== 'section' || (f.section_names ?? []).some(s => sameSection(s, x.section)));
-    return !commits.some(c => c.revision === x.commit && (c.files ?? []).some(shown));
-}
-
-// A commit's label: its position and subject, or its topic's name. The
-// entry with no topic in an iteration that has topics holds the files not
-// in one yet.
-export function entryLabel(c, commits) {
-    if (c.topic != null) return `${c.position}. ${c.topic}`;
-    return commits.some(x => x.topic != null) ? `${c.position}. Not in a topic yet` : `${c.position}. ${c.subject}`;
-}
-
-// ---- guide ----
-
-// Where a flag is shown: its commit, file, and line (on the file's source
-// tab, or its diff tab for a deleted file; a file with no such tab, a binary
-// one, shows its default tab and the flag on its card). A flag on a file its
-// commit did not change shows that file whole as it is at the commit. Null
-// when the flag's commit is not in the review.
-export function flagPlan(flag, review) {
-    const commit = flagEntry(flag, review.commits);
-    if (!commit) return null;
-    if (flag.path == null) return { type: 'commit', commit, panel: '' };
-    const file = commit.files.find(f => f.path === flag.path);
-    if (!file) return blobPlan(commit, flag.path, flag.line_start);
-    if (flag.line_start == null) return { type: 'file', commit, file, panel: '' };
-    const side = flagSide(file);
-    return onTab({ type: 'file', commit, file, panel: side === 'old' ? 'd' : 'v', reveal: { path: file.path, side, line: flag.line_start } });
-}
-
-// Where a journal entry's link goes: its file in the last entry of the
-// iteration that changed its path, on the file's default tab; null when none
-// did.
-export function journalPlan(entry, review) {
-    const commit = review.commits.findLast(c => c.files.some(f => f.path === entry.path));
-    return commit ? { type: 'file', commit, file: commit.files.find(f => f.path === entry.path), panel: '' } : null;
-}
-
-// A file or section plan whose panel the file has no tab for shows the
-// file's default tab, keeping its line to reveal where that tab shows it:
-// an added file's source has every new line, a deleted file's diff every
-// old one.
-function onTab(plan) {
-    const panels = plan.file ? filePanels(plan.file) : [];
-    if (!plan.file || panels.includes(plan.panel)) return plan;
-    plan.panel = '';
-    const shows = !['binary', 'image'].includes(plan.file.kind) && plan.reveal?.side === (panels[0] === 'v' ? 'new' : 'old');
-    if (!shows) delete plan.reveal;
-    return plan;
-}
-
-// A file the commit did not change, shown whole as it is at that commit.
-function blobPlan(commit, path, line) {
-    const plan = { type: 'blob', commit, path, panel: 'v' };
-    if (line != null) plan.reveal = { path, side: 'new', line };
-    return plan;
-}
-
-// A commit's tabs, as the panels they show: 'm' (details: its message), 'n'
-// (the agent's notes: what, why and how) and 'r' (a merge's conflict
-// resolution, when it has one). A topic has no message, so its notes are
-// its one tab. Its files, or a merge's commits, show under whichever tab.
-export function commitPanels(commit) {
-    return [commit.topic == null && commit.message ? 'm' : null, 'n', commit.resolution ? 'r' : null].filter(p => p != null);
-}
-
-// A file's tabs, as the panels they show: 'd' (its diff), 'v' (its source:
-// the whole file after the commit) and, when the backend rendered its
-// documentation (docs), 'o' (that documentation). An added file has no diff
-// to show beside its source, a deleted file no source, and a binary file or
-// an image only its source (its picture, or that it is binary).
-export function filePanels(file, docs = false) {
-    if (file.status === 'D') return ['d'];
-    if (file.kind === 'binary' || file.kind === 'image') return ['v'];
-    return [file.status === 'A' ? null : 'd', 'v', docs ? 'o' : null].filter(p => p != null);
-}
-
-// The panel an item shows for its URL slot: the slot's own when the item has
-// that tab, else its first tab, its default. '' when it has no tabs.
-export function shownPanel(panels, slot) {
-    return panels.includes(slot) ? slot : panels[0] ?? '';
-}
-
-// The URL slot that shows panel: '' (nothing written) for the item's first
-// tab and for a panel it has no tab for, so both show its default.
-export function panelSlot(panels, panel) {
-    return panels.includes(panel) && panel !== panels[0] ? panel : '';
-}
-
-// The view a guide step shows: { type: 'summary' } or { type, commit, file,
-// section, panel, reveal, files }, where section is a { name, package }
-// selector and reveal the line to scroll to. A section step shows the
-// file's diff with the section's note open, so its highlight is on screen.
-// A diff step on a whole commit opens every file of it (files true) on its
-// default tab, the diff where it has one; on a merge, its resolution. A view
-// step on a file its commit did not change gives { type: 'blob', commit,
-// path, panel, reveal }. Null when the target is not in the review.
-export function stepPlan(step, review) {
-    const t = step.target || {};
-    if (t.type === 'summary') return { type: 'summary' };
-    if (t.type === 'flag') {
-        const flag = review.flags.find(fl => fl.note_id === t.flag);
-        return flag ? flagPlan(flag, review) : null;
-    }
-    const commit = entryFor(review.commits, t.commit, t.path, t.topic);
-    if (!commit) return null;
-    const file = t.path != null ? commit.files.find(f => f.path === t.path) : null;
-    if (t.path != null && !file) return t.type === 'view' ? blobPlan(commit, t.path, t.lines?.[0]) : null;
-    const section = file && t.section ? t.section : null;
-    const plan = { type: section ? 'section' : file ? 'file' : 'commit', commit, file, section, panel: '' };
-    if (t.type === 'diff' || (t.type === 'section' && section)) {
-        plan.panel = 'd';
-        const h = (step.highlight || []).find(x => !file || x.path === file.path);
-        if (h) plan.reveal = { path: h.path, side: h.side, line: h.lines[0] };
-        if (!file) {
-            // A merge's diff is its resolution, or just the merge when it
-            // has none.
-            const merge = review.commits.some(c => c.merge_id === commit.id);
-            plan.panel = merge && commit.resolution ? 'r' : '';
-            plan.files = !merge;
-        }
-    }
-    else if (t.type === 'view') {
-        if (!file) return null;
-        plan.panel = 'v';
-        if (t.lines) plan.reveal = { side: 'new', line: t.lines[0] };
-    }
-    if (plan.reveal && !plan.reveal.path) plan.reveal.path = file.path;
-    return onTab(plan);
-}
-
-// Where the guide's "next topic" and "previous topic" (or commit) go from
-// step n (1-based). groups gives each step's group, the entry its target is
-// on, or null for a step on none (a summary step, a target not in the
-// review), which both pass over. Next is the first later step of another
-// group than step n's; previous the first step of the run of steps before
-// the run step n is in. Either is null when there is none.
-export function topicJumps(groups, n) {
-    const at = groups.map((g, i) => [g, i + 1]).filter(([g]) => g != null);
-    const cur = groups[n - 1] ?? null;
-    const next = at.find(([g, i]) => i > n && g !== cur)?.[1] ?? null;
-    let end = at.findLastIndex(([, i]) => i < n);
-    while (cur != null && end >= 0 && at[end][0] === cur) end--;
-    if (end < 0) return { next, prev: null };
-    let start = end;
-    while (start > 0 && at[start - 1][0] === at[end][0]) start--;
-    return { next, prev: at[start][1] };
-}
-
-// ---- speech ----
 
 // Voices for the picker: on-device first, then online ones, labelled. The
 // default is an on-device voice, the first matching the page language if
@@ -928,21 +202,191 @@ function shortSpeech(s, sep) {
     return out;
 }
 
-// The lines of a docs entry's POD (its ranges, in texts, the file's lines as
-// plain text) that start a heading or a list item, in order: each renders as
-// one heading, dt or li, so the page pairs them with those elements.
-export function docAnchors(texts, ranges) {
-    const out = [];
-    for (const [a, b] of ranges) {
-        for (let n = a; n <= b; n++) if (/^=(head\d|item)\b/.test(texts[n - 1] ?? '')) out.push(n);
+// ---- the tree ----
+
+// Files ({ path, status, old_path }) as a tree of directories. A directory
+// is { name, path, dirs: [], files: [], changed }, changed when anything
+// under it has a status.
+export function buildTree(files) {
+    const root = { name: '', path: '', dirs: [], files: [], changed: false };
+    const dirs = new Map([['', root]]);
+    const dirOf = path => {
+        if (dirs.has(path)) return dirs.get(path);
+        const cut = path.lastIndexOf('/');
+        const parent = dirOf(cut < 0 ? '' : path.slice(0, cut));
+        const dir = { name: path.slice(cut + 1), path, dirs: [], files: [], changed: false };
+        parent.dirs.push(dir);
+        dirs.set(path, dir);
+        return dir;
+    };
+    for (const file of files) {
+        const cut = file.path.lastIndexOf('/');
+        const dir = dirOf(cut < 0 ? '' : file.path.slice(0, cut));
+        dir.files.push({ ...file, name: file.path.slice(cut + 1) });
+        if (!file.status) continue;
+        for (let p = dir.path; ; p = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '') {
+            dirs.get(p).changed = true;
+            if (p === '') break;
+        }
     }
-    return out;
+    return root;
 }
 
-// The run a line falls in, among runs starting at the ascending lines
-// starts: the index of the last at or before it, -1 when it is before all.
-export function runAt(starts, line) {
-    let at = -1;
-    starts.forEach((n, i) => { if (n <= line) at = i });
-    return at;
+// A directory's entries in the order the tree shows them: directories, then
+// files, each A-Z; in 'changed' order, what changed comes first.
+export function treeEntries(dir, order) {
+    const byName = (a, b) => a.name.localeCompare(b.name);
+    const dirs = dir.dirs.map(d => ({ dir: d, name: d.name, changed: d.changed })).sort(byName);
+    const files = dir.files.map(f => ({ file: f, name: f.name, changed: !!f.status })).sort(byName);
+    if (order !== 'changed') return [...dirs, ...files];
+    return [...dirs.filter(e => e.changed), ...files.filter(e => e.changed), ...dirs.filter(e => !e.changed), ...files.filter(e => !e.changed)];
+}
+
+// The tree color for a file status.
+export function statusClass(status) {
+    return { A: 'added', D: 'deleted', M: 'changed', R: 'changed' }[status] ?? '';
+}
+
+// The directories holding a path, outermost first: 'a/b/c.txt' gives
+// ['a', 'a/b'].
+export function parentDirs(path) {
+    const parts = path.split('/').slice(0, -1);
+    return parts.map((_, i) => parts.slice(0, i + 1).join('/'));
+}
+
+// ---- what changed in a file ----
+
+// Each run of removed then added lines in the hunks, as
+// { old: [first, last] | null, new: [first, last] | null, at, lines }:
+// the lines it removes and adds, and the new line it sits before (for a
+// run that only removes, where the removed lines were).
+export function changeRuns(hunks) {
+    const runs = [];
+    for (const h of hunks ?? []) {
+        // With no new lines, a hunk's new_start is the line before it.
+        let next = h.new_count === 0 ? h.new_start + 1 : h.new_start;
+        let run = null;
+        for (const l of h.lines) {
+            if (l.type === ' ') {
+                run = null;
+                next = l.new + 1;
+                continue;
+            }
+            if (!run) runs.push(run = { old: null, new: null, at: next, lines: [] });
+            run.lines.push(l);
+            if (l.type === '-') run.old = run.old ? [run.old[0], l.old] : [l.old, l.old];
+            else {
+                run.new = run.new ? [run.new[0], l.new] : [l.new, l.new];
+                next = l.new + 1;
+            }
+        }
+    }
+    return runs;
+}
+
+// A file of count lines in the order the page shows it: runs of unchanged
+// lines, { lines: [first, last] }, and the change runs, { run }, each at
+// its place.
+export function fileSegments(count, runs) {
+    const segs = [];
+    let line = 1;
+    const plain = to => {
+        if (to >= line) segs.push({ lines: [line, to] });
+        line = Math.max(line, to + 1);
+    };
+    for (const run of [...runs].sort((a, b) => (a.new?.[0] ?? a.at) - (b.new?.[0] ?? b.at))) {
+        plain((run.new?.[0] ?? run.at) - 1);
+        segs.push({ run });
+        if (run.new) line = run.new[1] + 1;
+    }
+    plain(count);
+    return segs;
+}
+
+export function rangesOverlap(first, last, ranges) {
+    return (ranges ?? []).some(([a, b]) => first <= b && last >= a);
+}
+
+// Each block of a file's breakdown with how the change treats it: added
+// (not in the old breakdown), changed (a run touches its lines or
+// documentation), or unchanged; and the old blocks the file no longer has,
+// deleted. Without an old breakdown a block is changed or unchanged only.
+// status is the file's, an added file's blocks all being added.
+export function blockStatuses(blocks, oldBlocks, runs, status) {
+    const oldNames = new Set((oldBlocks ?? []).map(b => b.name));
+    const newNames = new Set((blocks ?? []).map(b => b.name));
+    const touches = b => runs.some(r => {
+        const ranges = [...(b.lines ?? []), ...(b.doc_lines ?? [])];
+        if (r.new) return rangesOverlap(r.new[0], r.new[1], ranges);
+        return ranges.some(([a, z]) => r.at > a && r.at <= z);
+    });
+    const touchesOld = b => runs.some(r => r.old && rangesOverlap(r.old[0], r.old[1], [...(b.lines ?? []), ...(b.doc_lines ?? [])]));
+    const of = new Map();
+    for (const b of blocks ?? []) {
+        if (status === 'A' || (oldBlocks && !oldNames.has(b.name))) of.set(b.name, 'added');
+        else if (touches(b) || (oldBlocks ?? []).some(o => o.name === b.name && touchesOld(o))) of.set(b.name, 'changed');
+        else of.set(b.name, 'unchanged');
+    }
+    const deleted = (oldBlocks ?? []).filter(b => status === 'D' || !newNames.has(b.name));
+    return { of, deleted };
+}
+
+// The block whose code holds a line, or null.
+export function blockAt(blocks, line) {
+    return (blocks ?? []).find(b => (b.lines ?? []).some(([a, z]) => line >= a && line <= z)) ?? null;
+}
+
+// ---- what is shown ----
+
+// The revisions a choice of commits stands for: { base, rev }. from and to
+// are indexes into the review's commits (from <= to); the base is the
+// parent of from's commit, or the review's start for the first.
+export function rangeOf(target, from, to) {
+    const commits = target.commits;
+    if (!commits.length) return { base: target.start, rev: target.head };
+    const first = commits[from] ?? commits[0];
+    const last = commits[to] ?? commits.at(-1);
+    return { base: from <= 0 ? target.start : first.parents[0] ?? target.start, rev: last.revision };
+}
+
+// The page's state in the URL fragment: which commits (from and to, indexes
+// into the review's commits), the mode (delta or asis), the view (file or
+// diff), and the file and block shown. Defaults are left out.
+export function emptyState(commits = 0) {
+    return { from: 0, to: Math.max(0, commits - 1), mode: 'delta', view: 'file', path: null, block: null };
+}
+
+export function encodeState(s, commits = 0) {
+    const d = emptyState(commits);
+    const p = new URLSearchParams();
+    if (s.from !== d.from || s.to !== d.to) p.set('c', `${s.from}-${s.to}`);
+    if (s.mode !== d.mode) p.set('m', s.mode);
+    if (s.view !== d.view) p.set('v', s.view);
+    if (s.path) p.set('f', s.path);
+    if (s.block) p.set('b', s.block);
+    return p.toString().replace(/%2F/g, '/');
+}
+
+export function decodeState(hash, commits = 0) {
+    const s = emptyState(commits);
+    const p = new URLSearchParams(String(hash ?? '').replace(/^#/, ''));
+    const c = /^(\d+)-(\d+)$/.exec(p.get('c') ?? '');
+    if (c) {
+        const last = Math.max(0, commits - 1);
+        s.from = Math.min(Number(c[1]), last);
+        s.to = Math.min(Math.max(Number(c[2]), s.from), last);
+    }
+    if (p.get('m') === 'asis') s.mode = 'asis';
+    if (p.get('v') === 'diff') s.view = 'diff';
+    s.path = p.get('f') || null;
+    s.block = s.path && p.get('b') || null;
+    return s;
+}
+
+// "user@host · repo", or null when the server gives no identity.
+export function identityLine(identity) {
+    if (!identity) return null;
+    const who = [identity.user, identity.host].filter(Boolean).join('@');
+    const line = [who, identity.repo].filter(Boolean).join(' · ');
+    return line || null;
 }

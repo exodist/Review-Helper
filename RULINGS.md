@@ -21,6 +21,29 @@ see `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-11-25 — Four skills; explanations on request
+
+**Ruling (owner): the skills are `review-notes` (create the review when
+work starts, record notes into it; also a second agent adding flags, which
+absorbs `review-add-notes`), `review-build` (bring a review up to date:
+breakdowns and anchors for new blobs, re-anchoring after a rewrite, the
+target, the guide, `check`, the server), `review-project` (a guided tour of
+a codebase at one commit) and `review-feedback` (reply in the discussion,
+change code where asked, refresh the review).** `review-requests`,
+`review-pr` and `review-publish` are dropped; the last two may return
+together when PR reviews are wanted again, reworked for the new store.
+
+Explanations are written on request, not up front: a reviewer who wants one
+asks in the discussion, and the agent replies there when told to act on
+feedback. The owner: "Instead of assuming we need such things up front that
+can be handled by someone leaving feedback asking the agent to explain
+things". A "request explanation" widget on a block or a highlighted change
+may make asking quick; the reply typically covers what, why and how.
+
+Rules out: debates and split requests, and explanations written for every
+commit, file or block. Revisit if reviewers keep asking for the same
+explanations everywhere.
+
 ## 2026-11-25 — Breakdowns: one flat level of named blocks
 
 **Ruling (owner): a file gets a breakdown only when it has distinct parts a

@@ -638,3 +638,13 @@ tr.docs-inline.del td.src { background: var(--del-bg); }
 .region {
     scroll-margin-top: calc(var(--header-h) + 48px);
 }
+
+tr.docs-inline .rendered {
+    font-family: system-ui, sans-serif;
+    white-space: normal;
+    padding: 2px 12px 2px 4em;
+}
+
+.docs-bar .doc-modes, .docs-head .doc-modes {
+    margin-left: 8px;
+}

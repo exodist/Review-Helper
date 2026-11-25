@@ -11,7 +11,7 @@ import {
     identityLine, speechSentences, SPEECH_MAX,
     buildTree, treeEntries, statusClass, parentDirs, changeRuns, fileSegments, blockStatuses, blockAt, rangeOf,
     emptyState, encodeState, decodeState,
-    DOC_MODES, docMode, groupUnits, docDiffRows, docText, jsdocToMarkdown, chunkRanges, highlightChunks,
+    DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, jsdocToMarkdown, chunkRanges, highlightChunks,
 } from '../js/logic.js';
 
 hljs.registerLanguage('perl', perl);
@@ -268,12 +268,15 @@ test('state round trip', () => {
     assert.deepEqual(decodeState('#c=9-1&m=x&v=y&b=z', 3), { ...emptyState(3), from: 2, to: 2 }, 'junk is clamped or dropped; a block needs a file');
 });
 
-test('docMode: the reader\'s choice, else the view\'s default; diff only with an old side', () => {
-    assert.deepEqual(DOC_MODES, ['collapsed', 'inline', 'diff', 'raw', 'rendered']);
-    assert.equal(docMode(undefined, 'rendered', true), 'rendered');
-    assert.equal(docMode('raw', 'rendered', true), 'raw');
-    assert.equal(docMode(undefined, 'diff', false), 'rendered');
-    assert.equal(docMode('junk', 'junk', true), 'rendered');
+test('docPlace and docForm: the reader\'s choice, else the default; diff only with an old side', () => {
+    assert.deepEqual([DOC_PLACES, DOC_FORMS], [['collapsed', 'beside', 'inlined'], ['source', 'diff', 'rendered']]);
+    assert.equal(docPlace(undefined, 'beside'), 'beside');
+    assert.equal(docPlace('inlined', 'beside'), 'inlined');
+    assert.equal(docPlace('junk', 'junk'), 'beside');
+    assert.equal(docForm(undefined, 'rendered', true), 'rendered');
+    assert.equal(docForm('source', 'rendered', true), 'source');
+    assert.equal(docForm(undefined, 'diff', false), 'rendered');
+    assert.equal(docForm('raw', 'junk', true), 'rendered');
 });
 
 test('groupUnits: code beside its docs, docs elsewhere as one line each', () => {

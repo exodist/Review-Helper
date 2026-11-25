@@ -6,15 +6,17 @@ import hljs from './languages.js';
 import { $, el, state, ui, go, review, shown, fileData, contentUrl, switchGroup } from './app.js';
 import {
     highlightChunks, changeRuns, fileSegments, unifiedRows, splitRows, statusClass,
-    DOC_MODES, docMode, groupUnits, docDiffRows, docText,
+    DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText,
 } from './logic.js';
 import { renderDocs } from './docs.js';
 
 // The changes shown as their diff, by file and revisions: a set of run
 // indexes.
 const openRuns = new Map();
-// The documentation mode picked for a block, by path and block name.
-const docModes = new Map();
+// The documentation place and form picked for a block, by path and block
+// name.
+const docPlaces = new Map();
+const docForms = new Map();
 // The tree last drawn, so a mode change can draw the view again.
 let lastRoot = null;
 
@@ -225,64 +227,111 @@ function diffUnits(ctx) {
 
 // ---- documentation beside the code ----
 
-function defaultMode(ctx) {
-    return ctx.view === 'diff' ? ui.docsDiff : ui.docsFile;
+function key(ctx, name) {
+    return `${ctx.data.path}|${name}`;
 }
 
-function modeOf(ctx, name) {
-    return docMode(docModes.get(`${ctx.data.path}|${name}`), defaultMode(ctx), ctx.canDiff);
+function placeOf(ctx, name) {
+    return docPlace(docPlaces.get(key(ctx, name)), ui.docsPlace);
 }
 
-// A block's region stays where it is on screen as its mode changes.
-async function setMode(ctx, name, mode) {
+function formOf(ctx, name) {
+    return docForm(docForms.get(key(ctx, name)), ctx.view === 'diff' ? ui.docsDiff : ui.docsFile, ctx.canDiff);
+}
+
+// Pick a block's place or form; the block stays where it is on screen.
+async function choose(ctx, name, choices, value) {
     const find = () => document.querySelector(`.region[data-block="${CSS.escape(name)}"]`);
     const before = find()?.getBoundingClientRect().top;
-    docModes.set(`${ctx.data.path}|${name}`, mode);
+    choices.set(key(ctx, name), value);
     await redrawView();
     const after = find()?.getBoundingClientRect().top;
     if (before != null && after != null) scrollBy(0, after - before);
 }
 
-function modeSwitch(ctx, block, mode) {
-    return el('span', { class: 'switch doc-modes', role: 'radiogroup', 'aria-label': `Documentation of ${block.name}` },
-        DOC_MODES.map(m => el('button', {
+function switchOf(ctx, block, values, current, choices, label) {
+    return el('span', { class: 'switch doc-modes', role: 'radiogroup', 'aria-label': `${label} of the documentation of ${block.name}` },
+        values.map(v => el('button', {
             type: 'button',
             role: 'radio',
-            'aria-checked': String(m === mode),
-            class: m === mode ? 'active' : null,
-            disabled: m === 'diff' && !ctx.canDiff,
-            onclick: () => setMode(ctx, block.name, m),
-        }, m)));
+            'aria-checked': String(v === current),
+            class: v === current ? 'active' : null,
+            disabled: v === 'diff' && !ctx.canDiff,
+            onclick: () => choose(ctx, block.name, choices, v),
+        }, v)));
 }
 
-// A block's documentation as code, above the block, at its own line
-// numbers: as its diff in the diff view, else as it is.
-function inlineDocs(ctx, block) {
-    const isNew = (ctx.data.breakdown ?? []).includes(block);
-    const oldBlock = (ctx.data.old?.breakdown ?? []).find(b => b.name === (block.renamed_from ?? block.name));
-    const rows = ctx.view === 'diff' && isNew
-        ? docDiffRows(ctx.data.hunks, block, oldBlock)
-        : (block.doc_lines ?? []).flatMap(([a, z]) => Array.from({ length: z - a + 1 }, (_, i) => ({ type: ' ', old: isNew ? null : a + i, new: isNew ? a + i : null })));
-    const htmlOf = r => (r.new != null ? ctx.newHtml[r.new - 1] : ctx.oldHtml[r.old - 1]) ?? '';
-    const cls = r => `line docs-inline ${r.type === ' ' ? '' : CLS[r.type]}`;
-    const cols = ctx.view === 'diff' ? (ui.layout === 'split' ? 4 : 3) : 3;
-    const body = el('tbody', {}, el('tr', { class: 'docs-bar' }, el('td', { colspan: String(cols) }, el('span', { class: 'docs-name' }, `Docs for ${block.name}`), ' ', modeSwitch(ctx, block, 'inline'))));
-    for (const r of rows) {
-        if (ctx.view !== 'diff') body.append(row(cls(r), r.new ?? r.old, htmlOf(r)));
+function docsBar(ctx, block, place, form) {
+    return [
+        el('span', { class: 'docs-name' }, `Docs for ${block.name}`),
+        switchOf(ctx, block, DOC_PLACES, place, docPlaces, 'Place'),
+        switchOf(ctx, block, DOC_FORMS, form, docForms, 'Form'),
+    ];
+}
+
+function isNewBlock(ctx, block) {
+    return (ctx.data.breakdown ?? []).includes(block);
+}
+
+// The block's documentation rendered, or null when it cannot be.
+function renderedDocs(ctx, block) {
+    const isNew = isNewBlock(ctx, block);
+    const side = isNew ? ctx.data : ctx.data.old;
+    return side.docs?.[block.name] ?? renderDocs(side.kind, docText(isNew ? ctx.newLines : ctx.oldLines, block));
+}
+
+// The block's documentation as lines, { type, old, new }: its diff, or its
+// source.
+function docLines(ctx, block, form) {
+    const isNew = isNewBlock(ctx, block);
+    if (form === 'diff' && isNew) {
+        const oldBlock = (ctx.data.old?.breakdown ?? []).find(b => b.name === (block.renamed_from ?? block.name));
+        return docDiffRows(ctx.data.hunks, block, oldBlock);
+    }
+    return (block.doc_lines ?? []).flatMap(([a, z]) => Array.from({ length: z - a + 1 }, (_, i) => ({ type: ' ', old: isNew ? null : a + i, new: isNew ? a + i : null })));
+}
+
+function lineHtml(ctx, r) {
+    return (r.new != null ? ctx.newHtml[r.new - 1] : ctx.oldHtml[r.old - 1]) ?? '';
+}
+
+// A block's documentation inlined: above the block, in the view's table, at
+// its own line numbers, or rendered across it.
+function inlinedDocs(ctx, block, form) {
+    const cols = ctx.view === 'diff' && ui.layout === 'split' ? 4 : 3;
+    const body = el('tbody', {}, el('tr', { class: 'docs-bar' }, el('td', { colspan: String(cols) }, docsBar(ctx, block, 'inlined', form))));
+    const html = form === 'rendered' ? renderedDocs(ctx, block) : null;
+    if (html != null) {
+        body.append(el('tr', { class: 'docs-inline' }, el('td', { colspan: String(cols) }, el('div', { class: 'rendered', html }))));
+        return body;
+    }
+    for (const r of docLines(ctx, block, form)) {
+        const cls = `line docs-inline ${r.type === ' ' ? '' : CLS[r.type]}`;
+        if (ctx.view !== 'diff') body.append(row(cls, r.new ?? r.old, lineHtml(ctx, r)));
         else if (ui.layout === 'split') {
-            const left = r.type !== '+';
-            body.append(el('tr', { class: cls(r) },
-                el('td', { class: 'num' }, left ? r.old ?? '' : ''), el('td', { class: 'src', html: left && r.type === '-' ? htmlOf(r) : r.type === ' ' ? htmlOf(r) : '' }),
-                el('td', { class: 'num' }, r.type !== '-' ? r.new : ''), el('td', { class: 'src', html: r.type !== '-' ? htmlOf(r) : '' })));
+            body.append(el('tr', { class: cls },
+                el('td', { class: 'num' }, r.type !== '+' ? r.old ?? '' : ''), el('td', { class: 'src', html: r.type !== '+' ? lineHtml(ctx, r) : '' }),
+                el('td', { class: 'num' }, r.type !== '-' ? r.new ?? '' : ''), el('td', { class: 'src', html: r.type !== '-' ? lineHtml(ctx, r) : '' })));
         }
-        else body.append(el('tr', { class: cls(r) }, el('td', { class: 'num' }, r.old ?? ''), el('td', { class: 'num' }, r.new ?? ''), el('td', { class: 'src', html: htmlOf(r) })));
+        else body.append(el('tr', { class: cls }, el('td', { class: 'num' }, r.old ?? ''), el('td', { class: 'num' }, r.new ?? ''), el('td', { class: 'src', html: lineHtml(ctx, r) })));
     }
     return body;
 }
 
+// A block's documentation beside it.
+function docsPanel(ctx, block, form) {
+    const html = form === 'rendered' ? renderedDocs(ctx, block) : null;
+    const body = html != null
+        ? el('div', { class: 'rendered', html })
+        : el('table', { class: 'doc-lines' }, el('tbody', {}, docLines(ctx, block, form).map(r => el('tr', { class: `line ${CLS[r.type]}` },
+            el('td', { class: 'num' }, r.new ?? r.old),
+            el('td', { class: 'src', html: lineHtml(ctx, r) })))));
+    return el('aside', { class: 'docs' }, el('div', { class: 'docs-head' }, docsBar(ctx, block, 'beside', form)), body);
+}
+
 // The view's units in regions: a block's code with its documentation beside
-// it (or collapsed above it), and a line pointing to a block where its
-// documentation sits in the file.
+// it, inlined above it, or collapsed above it, and a line pointing to a block
+// where its documentation sits in the file.
 function regions(ctx, units) {
     const blocks = ctx.data.breakdown ?? [];
     const oldBlocks = ctx.data.old?.breakdown ?? [];
@@ -311,51 +360,26 @@ function regions(ctx, units) {
         if (!g.code) return table(g.units);
 
         const block = blocks.find(b => b.name === g.code) ?? oldBlocks.find(b => b.name === g.code);
-        const mode = modeOf(ctx, block.name);
         const region = el('div', { class: 'region', 'data-block': block.name });
-        if (!(block.doc_lines ?? []).length) region.append(table(g.units));
-        else if (mode === 'inline') region.append(table(g.units, inlineDocs(ctx, block)));
-        else if (mode === 'collapsed') {
-            const open = defaultMode(ctx) === 'collapsed' ? 'rendered' : defaultMode(ctx);
+        if (!(block.doc_lines ?? []).length) {
+            region.append(table(g.units));
+            return region;
+        }
+        const place = placeOf(ctx, block.name);
+        const form = formOf(ctx, block.name);
+        if (place === 'inlined') region.append(table(g.units, inlinedDocs(ctx, block, form)));
+        else if (place === 'collapsed') {
+            const open = ui.docsPlace === 'collapsed' ? 'beside' : ui.docsPlace;
             region.append(
-                el('button', { type: 'button', class: 'docs-collapsed', title: 'Show the documentation', onclick: () => setMode(ctx, block.name, open) }, `▸ Docs for ${block.name}`),
+                el('button', { type: 'button', class: 'docs-collapsed', title: 'Show the documentation', onclick: () => choose(ctx, block.name, docPlaces, open) }, `▸ Docs for ${block.name}`),
                 table(g.units));
         }
         else {
             region.classList.add('with-docs');
-            region.append(table(g.units), docsPanel(ctx, block, mode));
+            region.append(table(g.units), docsPanel(ctx, block, form));
         }
         return region;
     });
-}
-
-function docsPanel(ctx, block, mode) {
-    const { data } = ctx;
-    const isNew = (data.breakdown ?? []).includes(block);
-    const side = isNew ? data : data.old;
-    const html = isNew ? ctx.newHtml : ctx.oldHtml;
-
-    const buttons = modeSwitch(ctx, block, mode);
-
-    let body;
-    if (mode === 'diff') {
-        const oldBlock = (data.old?.breakdown ?? []).find(b => b.name === (block.renamed_from ?? block.name));
-        const rows = isNew ? docDiffRows(data.hunks, block, oldBlock) : [];
-        body = el('table', { class: 'doc-diff' }, el('tbody', {}, rows.map(r => el('tr', { class: `line ${CLS[r.type]}` },
-            el('td', { class: 'num' }, r.old ?? r.new),
-            el('td', { class: 'src', html: (r.type === '-' ? ctx.oldHtml[r.old - 1] : ctx.newHtml[r.new - 1]) ?? '' })))));
-    }
-    else {
-        const rendered = mode === 'rendered' ? (side.docs?.[block.name] ?? renderDocs(side.kind, docText(isNew ? ctx.newLines : ctx.oldLines, block))) : null;
-        body = rendered != null
-            ? el('div', { class: 'rendered', html: rendered })
-            : el('table', { class: 'doc-raw' }, el('tbody', {}, (block.doc_lines ?? []).flatMap(([a, z]) => {
-                const out = [];
-                for (let n = a; n <= z; n++) out.push(el('tr', {}, el('td', { class: 'num' }, n), el('td', { class: 'src', html: html[n - 1] ?? '' })));
-                return out;
-            })));
-    }
-    return el('aside', { class: 'docs' }, el('div', { class: 'docs-head' }, el('span', { class: 'docs-name' }, block.name), buttons), body);
 }
 
 // Scroll to the block picked in the tree, and mark its lines.

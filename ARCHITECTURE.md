@@ -239,27 +239,27 @@ A block of the file's breakdown that has `doc_lines` shows its documentation
 beside its code, in a panel that stays in view while its block scrolls by.
 Where the documentation sits in the file (POD after `__END__`, say), a line
 `[... Docs for foo ...]` stands in for it and goes to the block; it says
-"changed" when a change touches those lines; it stays whatever the block's
-mode. Each block's documentation has its own mode, picked in its panel (a
-change of mode keeps the block where it is on screen):
+"changed" when a change touches those lines; it stays wherever the docs
+show. Each block's documentation has a place and a form, picked apart by two
+switches over it (a change keeps the block where it is on screen):
 
-- **collapsed:** one line above the block, `▸ Docs for foo`, which opens it;
-- **inline:** its lines as code above the block, at their own line numbers
-  (their diff in the diff view), out of place, with the mode switch over them;
-- **diff:** the documentation's diff, from the file's hunks: its lines now,
-  as context or added, with the lines removed from the old block's
-  documentation (by name, or `renamed_from`) where they were; only with an
-  old side to compare;
-- **raw:** its lines, highlighted;
-- **rendered:** POD rendered by the server; Markdown and JSDoc by the page
-  (`docs.js`, with marked), raw HTML shown as text, links as their text and
-  images as their alt text; anything else raw.
+- **Place:** **collapsed**, one line above the block, `▸ Docs for foo`,
+  which opens it; **beside** it (the default); or **inlined** above it, out
+  of place, as code at its own line numbers (or rendered across the code
+  column).
+- **Form:** **source**, its lines highlighted; **diff**, from the file's
+  hunks: its lines now, as context or added, with the lines removed from the
+  old block's documentation (by name, or `renamed_from`) where they were,
+  only with an old side to compare; or **rendered**: POD by the server,
+  Markdown and JSDoc by the page (`docs.js`, with marked), raw HTML shown as
+  text, links as their text and images as their alt text; anything else as
+  its source.
 
-The header's **Docs** menu sets the defaults, one for the file view
-(rendered) and one for the diff view (diff), remembered per browser; a
-mode picked for a block holds for that block while the page lives. Rows are
-grouped into blocks by `logic.js` `groupUnits`; a change shown as it is now
-splits into its lines so each stays with its block.
+The header's **Docs** menu sets the defaults: the place (beside), the form
+in the file view (rendered) and in the diff view (diff), remembered per
+browser; a place or form picked for a block holds for it while the page
+lives. Rows are grouped into blocks by `logic.js` `groupUnits`; a change
+shown as it is now splits into its lines so each stays with its block.
 
 ### Highlighting and diffs
 

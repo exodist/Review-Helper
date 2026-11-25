@@ -400,16 +400,23 @@ export function identityLine(identity) {
 
 // ---- documentation beside the code ----
 
-// How a block's documentation shows: collapsed to one line above the block,
-// inline as code above the block (at its own line numbers), or beside the
-// block as its diff, its raw lines, or rendered.
-export const DOC_MODES = ['collapsed', 'inline', 'diff', 'raw', 'rendered'];
+// Where a block's documentation shows: collapsed to one line above the
+// block, beside it, or inlined above it; and in what form: its source lines,
+// its diff, or rendered.
+export const DOC_PLACES = ['collapsed', 'beside', 'inlined'];
+export const DOC_FORMS = ['source', 'diff', 'rendered'];
 
-// The mode a block's documentation shows in: the reader's choice for it,
-// else the default for the view; diff only where there is an old side.
-export function docMode(chosen, dflt, canDiff) {
-    const mode = DOC_MODES.includes(chosen) ? chosen : DOC_MODES.includes(dflt) ? dflt : 'rendered';
-    return mode === 'diff' && !canDiff ? 'rendered' : mode;
+// The place a block's documentation shows in: the reader's choice for it,
+// else the default.
+export function docPlace(chosen, dflt) {
+    return DOC_PLACES.includes(chosen) ? chosen : DOC_PLACES.includes(dflt) ? dflt : 'beside';
+}
+
+// The form likewise, the default being the view's; diff only where there is
+// an old side.
+export function docForm(chosen, dflt, canDiff) {
+    const form = DOC_FORMS.includes(chosen) ? chosen : DOC_FORMS.includes(dflt) ? dflt : 'rendered';
+    return form === 'diff' && !canDiff ? 'rendered' : form;
 }
 
 function inRanges(line, ranges) {
@@ -426,8 +433,8 @@ function ownerOf(line, blocks, field) {
 // side (null where it has none). Units of a block's code group as { code:
 // name, units }; units of its documentation as one { docs: name, changed }
 // per stretch, which the page shows as a line pointing to the block; the
-// rest as { units }. A unit with a new line
-// is placed by the new breakdown, one with only an old line by the old.
+// rest as { units }. A unit with a new line is placed by the new breakdown,
+// one with only an old line by the old.
 export function groupUnits(units, blocks, oldBlocks) {
     const groups = [];
     for (const u of units) {

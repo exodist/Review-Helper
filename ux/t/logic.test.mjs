@@ -11,7 +11,7 @@ import {
     identityLine, speechSentences, SPEECH_MAX,
     buildTree, treeEntries, statusClass, parentDirs, changeRuns, fileSegments, blockStatuses, blockAt, rangeOf,
     emptyState, encodeState, decodeState,
-    DOC_MODES, docMode, groupUnits, docDiffRows, docText, jsdocToMarkdown,
+    DOC_MODES, docMode, groupUnits, docDiffRows, docText, jsdocToMarkdown, chunkRanges, highlightChunks,
 } from '../js/logic.js';
 
 hljs.registerLanguage('perl', perl);
@@ -321,4 +321,17 @@ test('renderDocs: Markdown and JSDoc, with nothing of the reviewed text run or l
     assert.match(renderDocs('javascript', '/**\n * Adds.\n * @param {number} a\n */'), /<strong>@param<\/strong>/);
     assert.equal(renderDocs('javascript', '// not JSDoc'), null);
     assert.equal(renderDocs('perl', '=item foo'), null, 'the server renders POD');
+});
+
+test('chunkRanges and highlightChunks: each block highlighted apart', () => {
+    assert.deepEqual(chunkRanges(10, [{ lines: [[3, 4]], doc_lines: [[8, 9]] }]), [[1, 2], [3, 4], [5, 7], [8, 9], [10, 10]]);
+    assert.deepEqual(chunkRanges(3, []), [[1, 3]]);
+
+    const text = "=item foo\n\nIt isn't so.\n\n=cut\n\nsub foo { 'x' }\n";
+    const blocks = [{ name: 'foo', lines: [[7, 7]], doc_lines: [[1, 5]] }];
+    const lines = highlightChunks(hljs, text, 'perl', blocks);
+    assert.equal(lines.length, 7);
+    assert.ok(lines.every(balanced), 'every line balanced');
+    assert.match(lines[6], /hljs-keyword[^>]*>sub</, 'the code after the docs highlights as code');
+    assert.equal(highlightChunks(hljs, 'a\n\nb\n', 'perl', [{ lines: [[3, 3]] }]).length, 3, 'a chunk ending in a blank line keeps it');
 });

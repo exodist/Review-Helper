@@ -5,7 +5,7 @@
 import hljs from './languages.js';
 import { $, el, state, ui, go, review, shown, fileData, contentUrl, switchGroup } from './app.js';
 import {
-    highlightLines, changeRuns, fileSegments, unifiedRows, splitRows, statusClass,
+    highlightChunks, changeRuns, fileSegments, unifiedRows, splitRows, statusClass,
     DOC_MODES, docMode, groupUnits, docDiffRows, docText,
 } from './logic.js';
 import { renderDocs } from './docs.js';
@@ -104,8 +104,9 @@ function fileBody(file, data) {
     return box;
 }
 
+// A side's lines as HTML, each block of its breakdown highlighted apart.
 function lines(side, kind) {
-    return side?.content != null ? highlightLines(hljs, side.content, kind) : [];
+    return side?.content != null ? highlightChunks(hljs, side.content, kind, side.breakdown) : [];
 }
 
 function row(cls, num, html, id = null, extra = null) {

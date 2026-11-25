@@ -50,6 +50,11 @@ export function splitHighlighted(html) {
 // Highlight a whole file once and return its lines as HTML; lines[0] is line 1.
 export function highlightLines(hljs, text, kind) {
     if (text.endsWith('\n')) text = text.slice(0, -1);
+    return highlightText(hljs, text, kind);
+}
+
+// Text's lines as HTML, a last empty line kept.
+function highlightText(hljs, text, kind) {
     const lang = langForKind(kind);
     if (!lang || !hljs) return text.split('\n').map(escapeHtml);
     return splitHighlighted(hljs.highlight(text, { language: lang, ignoreIllegals: true }).value);
@@ -496,4 +501,28 @@ export function jsdocToMarkdown(text) {
         else out.push(line);
     }
     return out.join('\n').trim();
+}
+
+// The stretches of a file of count lines that are highlighted apart, so a
+// quote left open in one (an apostrophe in documentation) cannot color the
+// next: each range of a block's code or documentation, and each stretch
+// between them. [[first, last], ...] in order, covering every line.
+export function chunkRanges(count, blocks) {
+    const starts = new Set([1]);
+    for (const b of blocks ?? []) {
+        for (const [a, z] of [...(b.lines ?? []), ...(b.doc_lines ?? [])]) {
+            starts.add(a);
+            starts.add(z + 1);
+        }
+    }
+    const sorted = [...starts].filter(n => n >= 1 && n <= count).sort((a, b) => a - b);
+    return sorted.map((a, i) => [a, (sorted[i + 1] ?? count + 1) - 1]);
+}
+
+// A file's lines as HTML, each chunk (chunkRanges) highlighted on its own.
+export function highlightChunks(hljs, text, kind, blocks) {
+    if (text.endsWith('\n')) text = text.slice(0, -1);
+    const lines = text.split('\n');
+    if (!(blocks ?? []).length) return highlightLines(hljs, text, kind);
+    return chunkRanges(lines.length, blocks).flatMap(([a, z]) => highlightText(hljs, lines.slice(a - 1, z).join('\n'), kind));
 }

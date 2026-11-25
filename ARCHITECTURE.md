@@ -262,8 +262,12 @@ splits into its lines so each stays with its block.
 ### Highlighting and diffs
 
 - highlight.js (BSD-3), vendored in `ux/js/` with its license.
-- Whole files are highlighted once, then split into lines, so heredocs, POD
-  and template literals highlight correctly. Diff rows pick lines by number,
+- A file is highlighted in chunks, then split into lines: each range of a
+  breakdown block's code or documentation, and each stretch between them,
+  on its own (`logic.js` `chunkRanges`), so a quote left open in one (an
+  apostrophe in documentation) cannot color the rest of the file; a file with
+  no breakdown is one chunk. Heredocs, POD and template literals inside a
+  chunk highlight correctly. Diff rows pick lines by number,
   from the old side's content or the new.
 - Diff rendering is ours: two table layouts (unified, side-by-side) over the
   server's hunk JSON.

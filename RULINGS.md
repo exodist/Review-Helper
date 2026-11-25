@@ -39,6 +39,9 @@ feedback. The owner: "Instead of assuming we need such things up front that
 can be handled by someone leaving feedback asking the agent to explain
 things". A "request explanation" widget on a block or a highlighted change
 may make asking quick; the reply typically covers what, why and how.
+Owner, 2026-11-25: build that widget now, as a button that starts a
+discussion comment asking for an explanation, and nothing more behind it;
+keep the flag walker.
 
 Rules out: debates and split requests, and explanations written for every
 commit, file or block. Revisit if reviewers keep asking for the same

@@ -3,6 +3,13 @@
 Features and changes the owner has asked for but deferred. Each entry says
 when it is wanted. Remove an entry once it is built; git keeps the history.
 
+## `git rh`
+
+Owner, 2026-11-25: deferred until wanted. `git-review-helper` and `git-rh`
+installed as symlinks to the `review-helper` dispatcher, so `git rh ...`
+works; `review-helper` stays the name in the standard and the skills. Caveat:
+`git rh --help` looks for a `git-rh` man page.
+
 ## Keep the standard from blocking a hosted variant
 
 Owner, 2026-11-11: the schema (`standards/review.sql`) in SQL that PostgreSQL

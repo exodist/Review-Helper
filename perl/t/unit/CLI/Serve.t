@@ -11,14 +11,14 @@ use HTTP::Tiny;
 use Plack::Test;
 use HTTP::Request::Common qw/GET/;
 
-use TestRepo qw/make_repo commit_file/;
+use TestRepo qw/make_repo commit_file make_review/;
 use TestCLI qw/cli/;
 use IO::Socket::IP();
 use Sys::Hostname();
 use Review::Helper::CLI::Serve;
-use Review::Helper::DB;
 use Review::Helper::VCS;
 use Review::Helper::Server;
+use Review::Helper::Store;
 use Review::Helper::Util qw/json_decode/;
 
 # A developer's own settings must not reach these servers.
@@ -26,10 +26,8 @@ delete $ENV{$_} for qw/REVIEW_HELPER_PORT_COMMAND REVIEW_HELPER_LISTEN REVIEW_HE
 
 my $dir      = make_repo();
 my $revision = commit_file($dir, 'Start', 'README' => "hello\n");
-my $repo     = Review::Helper::VCS->detect($dir);
-my $file     = $repo->state_dir . '/serve.sqlite';
-my $db       = Review::Helper::DB->create($file, title => 'Served');
-$db->dbh->do('INSERT INTO iteration (number, base, head, pin, created) VALUES (1, ?, ?, ?, 1)', undef, $revision, $revision, 'refs/review-helper/x/1');
+my $file     = 'served';
+make_review($dir, $file, title => 'Served', head => $revision);
 
 subtest port_command => sub {
     my $bin    = tempdir(CLEANUP => 1);
@@ -200,7 +198,7 @@ subtest run => sub {
     is($identity->()->{reviewer}, 'Ann', '--reviewer names the reviewer');
 
     ($exit, $out) = cli($dir, $file, '--open');
-    is($exit,       0,    'a file alone means serve');
+    is($exit,       0,    'a review alone means serve');
     is("$opened\n", $out, '--open opens the printed URL');
 
     my $free = Review::Helper::CLI::Serve->listen_socket(0)->sockport;
@@ -214,11 +212,11 @@ subtest run => sub {
     is([$exit, $err], [1, "review-helper serve: Port command 'false' failed with exit code 1\n"], 'a failing port command is reported');
 
     ($exit, $out, $err) = cli($dir, 'serve');
-    is([$exit, $err], [1, "review-helper serve: Usage: review-helper serve FILE [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]\n"], 'needs a file');
+    is([$exit, $err], [1, "review-helper serve: Usage: review-helper serve REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]\n"], 'needs a review');
     ($exit, $out, $err) = cli($dir, 'serve', $file, '--port', 'x');
     is([$exit, $err], [1, "review-helper serve: Invalid port 'x'\n"], 'bad port');
-    ($exit, $out, $err) = cli($dir, "$dir/none.sqlite");
-    like($err, qr/No such review file/, 'missing file');
+    ($exit, $out, $err) = cli($dir, 'none');
+    like($err, qr/No review 'none'/, 'no such review');
 };
 
 subtest listen => sub {
@@ -233,7 +231,7 @@ subtest listen => sub {
         $req->header(Host => $name);
         return Plack::Test->create($app)->request($req)->code;
     };
-    my $warning = qr/\Areview-helper: listening on (\S+), beyond this machine: anyone with the token URL above can read this review and post feedback, and anyone on this machine can without it; keep the URL private\.\n\z/;
+    my $warning = qr/\Areview-helper: listening on (\S+), beyond this machine: anyone with the token URL above can read this review and post comments, and anyone on this machine can without it; keep the URL private\.\n\z/;
 
     if (can_bind('127.0.0.2')) {
         my ($exit, $out, $err) = cli($dir, 'serve', '--listen', '127.0.0.2', $file);
@@ -309,11 +307,9 @@ subtest http => sub {
     my $socket = Review::Helper::CLI::Serve->listen_socket(0);
     my $port   = $socket->sockport;
 
-    # The child opens the review itself: a SQLite connection must not cross a
-    # fork (Cygwin's reports a disk I/O error).
     my $pid = fork // die "fork failed: $!";
     unless ($pid) {
-        HTTP::Server::PSGI->new(listen_sock => $socket)->run(Review::Helper::Server->new(db_path => $file)->to_app);
+        HTTP::Server::PSGI->new(listen_sock => $socket)->run(Review::Helper::Server->new(store => Review::Helper::Store->find(Review::Helper::VCS->detect($dir), $file))->to_app);
         exit 0;
     }
     close($socket);

@@ -7,7 +7,7 @@ here in the same commit as the code.
 `project` is the owner's original brief; this file supersedes it wherever they
 differ. The reasons behind contested choices are in `RULINGS.md`.
 
-The review file, journal and fill sheet (`standards/FORMAT.md`), the command
+A review's files (`standards/FORMAT.md`), the command
 line the skills use (`standards/CLI.md`) and the HTTP API the page uses
 (`standards/API.md`) are specified separately, as a standard other tools may
 implement. Those files are authoritative for what they cover; this file does
@@ -17,45 +17,42 @@ not repeat them. Each backend ships them in its distribution.
 
 ## 1. What it is
 
-A local web app that helps a human review code an AI/LLM agent wrote. After an
-agent finishes a change (commit, branch, PR), it builds a **review file**
-describing the change and fills in explanations, then starts the review's
-server (`review-helper serve <review-file>`, in the background) and gives the
-human its link. The human reads the change top-down in a browser, leaves
-feedback, and flags spots for deeper agent work. Agents read the feedback back
-out, act on it, and add a new **iteration** to the same file.
+A local web app that helps a human review code an AI/LLM agent wrote. A
+**review** is a living directory of plain files describing a commit, a range
+or a branch: the agent's notes, the discussion, a guided tour, and
+breakdowns of files into the parts a human navigates by. The agent creates
+the review when it starts work, records notes into it as it goes, and when
+done starts the review's server (`review-helper serve <review>`, in the
+background) and gives the human its link. The page is a browser of the
+repository at the review's commits: a tree of files and their subs, the
+selected file, what changed, and the agent's flags beside the lines they
+concern. The human comments; told to act on the feedback, the agent replies
+in the discussion and changes the code.
 
 While writing the code, the agent records notes — wrong assumptions,
-deviations, surprises. Those that need the reviewer's judgment become
-**flags** on the lines they concern, yellow (a reviewer may object) or red
-(probably a problem); the rest are the iteration's **journal**, listed for
-the reviewer's information. It also orders each
-commit's files for reading and prepares a **guide**: a short, step-by-step
-presentation of the change.
-
-The human should be able to judge design and concepts from summaries, and open
-a diff or the code only when details matter or a summary looks wrong.
+deviations, surprises. Those that need the reviewer's judgment are
+**flags**, yellow (a reviewer may object) or red (probably a problem); the
+rest are the review's **journal**, for the reviewer's information. It also
+prepares a **guide**: a short, step-by-step presentation of the change.
+Explanations of the code are written on request, not up front: a reviewer
+who wants one asks in the discussion (`RULINGS.md`).
 
 Principles:
 
-- **The repository is the source of content.** The review file holds only review data;
-  diffs, file contents and images are read live from the repository under
-  review (`RULINGS.md`).
+- **The repository is the source of content.** A review holds only review
+  data; file contents, diffs and images are read live from the repository.
 - **One VCS interface.** Every repository access goes through the
-  `Review::Helper::VCS` role (revisions in a range, changes, diffs, files at
-  a revision, a stable change id, pins, private state directories, the
-  user). `Review::Helper::VCS::Git` is the only implementation and the only
-  code that names git commands, refs or pathspec magic;
-  `Review::Helper::VCS->detect` picks it, and is where another VCS would be
-  added. The git details below describe that implementation.
-- **Agents never touch the database or refs directly.** Everything goes
-  through `review-helper` subcommands, so one narrow permission rule covers
-  every skill.
-- **Scripts do the mechanical work; agents write the explanations** (what,
-  why, how) and choose each file's sections, which they read anyway.
-- **Local first.** One review file in the repository, served by a small
-  local server; loopback by default, and `serve --listen` (with a token)
-  opens it to other machines on the network.
+  `Review::Helper::VCS` role (revisions in a range, changes, diffs, files and
+  blobs at a revision, the main worktree, the user).
+  `Review::Helper::VCS::Git` is the only implementation and the only code
+  that names git commands or pathspec magic; `Review::Helper::VCS->detect`
+  picks it, and is where another VCS would be added.
+- **Plain files, written by agents.** Agents write a review's files directly,
+  to the shapes `standards/FORMAT.md` gives, and run `review-helper check`;
+  commands exist only for what needs the repository (`note`, `comment`).
+- **Local first.** One review, served by a small local server; loopback by
+  default, and `serve --listen` (with a token) opens it to other machines on
+  the network.
 - **The format is a standard.** A goal of the project is a sharable base for
   AI/LLM-assisted code review that other tools, skills, and processes build on
   and extend. Nothing Perl-specific is stored, and the skills depend only on
@@ -64,71 +61,62 @@ Principles:
   `standards/API.md`.
 - **KISS.** New options, layers and edge-case support need a real use first.
 
-Scope: committed changes only. Initial language targets are Perl,
-JavaScript, CSS, HTML and Markdown (including agent `.md` files). Every file in
-a commit is listed whatever its type; images are rendered.
+Scope: committed changes, and code anchored as it is in the working tree
+while the agent works. Initial language targets are Perl, JavaScript, CSS,
+HTML and Markdown (including agent `.md` files). Every file is listed
+whatever its type; images are rendered.
 
 ---
 
-## 2. The review file
+## 2. Reviews
+
+The layout and every file's shape are in `standards/FORMAT.md`; this
+section covers how the parts behave.
 
 ### Location
 
-One SQLite file per review, inside the repository under review.
+`reviews/` at the root of the main worktree (the first `git worktree list`
+gives), shared by every worktree, so a review an agent keeps in a linked
+worktree shows from the main checkout too. It is ignored by the repository,
+or a worktree of its own with unrelated history when reviews are to be
+pushed and pulled. Sharing a review is copying its directory and the
+breakdowns it uses.
 
-- Default: `$(git rev-parse --git-path review-helper)/<name>.sqlite`. That
-  path is per-worktree (`.git/review-helper/` in the main checkout,
-  `.git/worktrees/<wt>/review-helper/` in a worktree), so a review belongs to
-  the worktree it was built in and never dirties a working tree.
-- Any path inside a worktree is also accepted, with no check of whether git
-  tracks or ignores it; keeping it out of commits is the user's call.
-- The repository is found from the file's location (`git -C <dir>
-  rev-parse`). No repository path is stored, so the file works in any clone
-  it sits in.
+### A living review
 
-### Pins
+`review.json` names a `head` (a branch, tag or commit) and optionally a
+`base`. The commits are `base..head`, starting where `head` left `base`; with
+no base, `head` alone. When history is rewritten or a branch merged, the
+agent edits `base` and `head`. There are no iterations, pins or registry:
+earlier states of a review are git's history of the reviews worktree, if
+there is one.
 
-Iterations usually follow rebases and amends, which leave earlier commits
-unreachable and eventually garbage-collected. Each iteration pins its head
-(`VCS->pin`), storing the pin's name in `iteration.pin`; for git, a ref:
+### Anchors
 
-```
-refs/review-helper/<review-id>/<iteration-number>
-```
+Everything that points at code anchors to a **blob**, one exact file
+content, whose line numbers never move: a record shows at every revision
+where its file has that content, and a rebase that keeps a file's content
+needs nothing. When a commit changes an anchored file, or history is
+rewritten, the agent adds an anchor for the new content; the tool maps no
+lines through diffs (`RULINGS.md`). `note` and `comment` with no `--rev`
+anchor to the file as it is in the working tree, storing its content
+(`git hash-object -w`), so a note can be recorded before the commit.
 
-These live in the shared ref store, so gc in any worktree honors them.
+### Writes
 
-### Registry
-
-`$(git rev-parse --git-common-dir)/review-helper/registry.json` maps each
-review id to its file path and open/closed state. `build` registers; `close`
-marks closed. It exists so `prune` can find orphans — reviews whose file is
-gone, e.g. with a removed worktree — without scanning every worktree.
-
-### Journal
-
-`$(git rev-parse --git-path review-helper)/journal.jsonl`, per-worktree like
-review files. `review-helper note` appends one JSON line per note while the
-agent works; no review file is needed yet. A note with a flag color leaves
-the journal when `fill` places it into a review (§7); one without is a
-journal entry, which the next `build` or `iterate` takes into its new
-iteration as it is (§5, Journal).
-
-### Cleanup
-
-`review-helper prune [--dry-run]` deletes the refs of closed reviews and of
-registered reviews whose file no longer exists, and drops those registry
-entries. It takes no ref or path arguments, never prompts, is idempotent, and
-never deletes review files. That makes it safe to allow outright. The
-`review-build` skill runs it before every build; `review-cleanup` runs it on
-demand.
+One file per record, so concurrent writers (the server adding a comment, an
+agent adding a note) never write the same file, and a reviews worktree
+merges cleanly. Each file is written to a temporary file beside it and
+renamed into place. The server writes comments and seen marks; agents write
+the rest. `review-helper check` reports every file that does not fit the
+standard; the server skips records that do not parse.
 
 ### Fixed diff options
 
-Explanations and feedback anchor to line numbers, so every diff is produced
-the same way regardless of configuration. Git runs with
-`GIT_CONFIG_NOSYSTEM=1` and `GIT_CONFIG_GLOBAL=/dev/null`, and with explicit
-options that override repository config:
+Comments on diff lines anchor to line numbers, so every diff is produced the
+same way regardless of configuration. Git runs with `GIT_CONFIG_NOSYSTEM=1`
+and `GIT_CONFIG_GLOBAL=/dev/null`, and with explicit options that override
+repository config:
 
 ```
 git diff --no-ext-diff --no-color --no-textconv --indent-heuristic \
@@ -136,229 +124,51 @@ git diff --no-ext-diff --no-color --no-textconv --indent-heuristic \
     --src-prefix=a/ --dst-prefix=b/ ...
 ```
 
-Changing these options is a schema-level change: it moves every anchor.
+---
 
-### Contents
+## 3. Breakdowns
 
-The schema is `standards/review.sql`, which `Review::Helper::DB` runs to
-create a file; meanings and anchoring rules are in `standards/FORMAT.md`,
-"The review database". The schema version lives in its `meta` table.
-`Review::Helper::DB` refuses any other format version, and never upgrades a
-file; nothing else of the schema is checked.
-The format is unreleased, so version 1 still changes: a file an earlier
-build wrote may fail with SQLite errors, and is rebuilt. Once released,
-every schema change bumps `format_version`. An import refuses an export that
-lacks a table or column this version has, since that column would load as
-null without a word; other tables are ignored.
+A breakdown lists the named blocks of one file content a human cares about:
+subs, methods and functions in code, top-level headings in Markdown. The page
+uses it to drill the tree into a file, jump to a block, and show a block's
+documentation beside its code. It is keyed by blob, in `reviews/breakdowns/`,
+shared by every review, so a content broken down once serves every revision
+and review that has it.
+
+The agent writes breakdowns (`RULINGS.md`, "Breakdowns: one flat level of
+named blocks"); the tool has no parser. For a new content of a file it copies
+the previous breakdown and adjusts it. A file needs one only when it has such
+parts; one level only, a file defining several packages qualifying names as
+its language does (`Foo->bar`, `Foo.bar`). Not every line needs a block.
+Documentation in a block's `doc_lines` shows with that block only; where it
+sits in the file, the page shows `[... Docs for foo ...]`, which goes to the
+block.
+
+The `review-build` skill writes the breakdown of every changed file at each
+commit of the review, and at the start, so a documentation diff has both
+sides.
 
 ---
 
-## 3. Building a review
+## 4. Notes, discussion and the guide
 
-### Inputs
-
-```
-review-helper build [--base <rev>] [--head <rev>] [--squash] [--path <spec>]...
-    [--title <text>] [--source <url>] [--file <path>]
-```
-
-`--base` is required unless `--squash`; `--head` defaults to `HEAD`. The
-commits reviewed are `git rev-list --reverse --topo-order base..head`, first
-commit first. A branch or PR is just a range.
-
-`--squash` records one combined entry for `git diff base head` instead (head's
-subject and message, no change id); its base defaults to the empty revision,
-the whole codebase. Each `--path` is a path spec (git: a pathspec) passed to
-every VCS call that lists or diffs files; without `--squash`, commits that change no matching
-file are dropped, and merges left with no commits.
-
-### Topics
-
-A squashed review avoids reviewing churn: the code only as it lands. For a
-large one that single entry is too much to read at once, so the agent splits
-its files into a handful of named **topics** (the skills, the Perl backend,
-the frontend) through the sheet's `topics` item; a small review keeps one.
-Each topic is a commit entry like any other: the head's revision and parent,
-`topic` set to its name, only its files, its own what/why/how and reading
-order. No parallel model: the page shows topics where commits are ("1. Perl
-backend"), each with its file list, and every per-commit feature (flags,
-feedback, sections, guide steps) works on a topic as on a commit.
-
-Since every topic shares the head's revision, revision + path still names one
-entry:
-flags, notes and line, file and section feedback anchor as before and land
-in the topic holding the path. Only anchors with no path name the topic too:
-`commit` feedback and requests (`topic` column), guide `commit` and `diff`
-steps without a path (`topic` in the target), and whole-change notes (the
-note item's `topic`). `commit_entry` is unique per (iteration, revision,
-topic) instead of per (iteration, revision).
-
-Before the agent fills the topics, the iteration has its one entry with no
-topic, holding every file, exactly as without topics. Filling them replaces
-the entries: a topic keeps the entry of its name, else one with exactly its
-files (so naming the one entry, or renaming a topic, keeps its text); a kept
-entry whose files change loses its text; flags follow their paths; commit
-feedback on an entry that goes moves to the review, keeping the topic as
-context ("was on: Frontend"). The same sheet may not also fill commit,
-order, note or guide items, which name entries the fill moves.
-
-### Per commit
-
-1. Record the revision, subject, message, and change id (`git patch-id
-   --stable`).
-2. For each changed path: status, kind (by extension, then file name
-   (`Makefile`, `Dockerfile`), then the `#!` interpreter), before/after
-   sizes. Binary and image detection follows `git diff --numstat` (`-`
-   counts).
-3. Parse the diff into hunks; count lines (below).
-4. Store no sections: the file starts unsplit (`split_source` `none`) until
-   the agent splits it through the sheet (§4).
-
-Line counts, per hunk: each run of `-` lines followed by `+` lines counts
-`min(-, +)` as changed and the remainder as removed or added. Once a file is
-split, a `-` line is attributed on the old side first, to the section whose
-`old_ranges` (the agent's `old_lines`) hold it: a deleted unit, or a live
-one that claimed lines removed at its edge. Any other `-` line goes to the
-section holding the next new-side line of its hunk (the previous one at the
-end of the file).
-
-### Iterations
-
-`review-helper iterate <file> [--base <rev>] [--head <rev>]` adds iteration N+1
-(base defaults to the previous base, head to `HEAD`) and pins it. Explanations,
-reading order and flags carry forward for any commit whose change id matches
-one in the previous iteration (commits sharing a change id pair in order; in a
-review that is not squashed, a commit with no change id, an empty diff, pairs
-with the same revision), and so does a file's split, sections and their
-explanations included, when the file reads the same before and after both
-commits. Any other file starts unsplit, and the sheet asks for its split again;
-once split, its sections are explained afresh. Explanations never carry by
-content: carry-forward matters for the human's feedback on a review, and an
-agent re-explaining a changed file is cheap (`RULINGS.md`). A carried flag
-whose code is unchanged follows it, with its seen marks and comments, its lines
-shifted by the diff between the two versions of its file; a file the VCS finds
-renamed between them (`-M`) takes its flags to its new path, and in a squashed
-iteration a flag goes to the entry holding its path. When the code under it
-changed (a flagged line, a whole-file flag's file, or a file that cannot be
-compared: present on one side only, or a binary file that changed) it is
-carried **pending**: on the span of its lines the diff kept (the whole file
-when none), with its comments but no seen marks, and the sheet asks the agent
-to keep, recolor or retire it (§5, Flags). A flag whose file left the change in
-the new iteration (a squashed change to it reverted, say) is pending too, even
-when its lines read the same; its sheet item says the file left the change, and
-it stays on its path if kept, carrying settled from then on. The flags of a
-commit that no new commit pairs with (by change id, or by revision for an empty
-diff: amended or rebased with changes, or dropped) are not lost: in a review
-that is not squashed each is carried **pending** onto the last new commit that
-changes its path, its lines moved through the diff from the old commit where it
-keeps any (else the whole file), or, with no commit changing its path, onto the
-iteration's last commit; its sheet item says its commit was rewritten
-(`RULINGS.md`). An open split request whose commit left the new iteration is
-closed with a note ("its commit was rewritten"): the file is split afresh
-anyway. A squashed entry has no change id: when both iterations are squashed
-with the same base and paths, entries are matched by topic name instead (the
-one with no topic with the one with none). The new iteration is split by the
-previous topics first: each file keeps the topic that held its path, and new
-files wait in an entry with no topic, so the sheet asks for the topics again.
-Flags, their seen marks and splits carry by the same rules, and the flags of a
-topic left with no file go to the first entry, as a topics fill moves them; a
-file's explanations only when the file reads the same; reading order only when
-the entry lists the same paths; a topic's own text only when, besides, every
-file in it reads the same (the principle: carry-forward matters for the human's
-feedback; the agent's text only where it is exact and cheap). The human's
-feedback on a topic is not copied: the page shows it under the topic of the
-same name in any iteration (a topics fill renames only the latest iteration's
-feedback, so an earlier one keeps its name), and feedback no entry of the
-iteration shown holds is listed in the summary, never hidden. Everything else
-is left empty for the sheet. Each iteration gets its own guide; none carries
-forward. Earlier iterations stay viewable for as long as their pinned refs
-exist.
-
----
-
-## 4. Sections
-
-A file change splits into sections. Every section of the agent's split is
-stored, so the next split can start from all of it; the tree, the page and
-the sheet's section items take only the sections the commit touched (deleted,
-or owning a `+` or `-` line); "view file" shows the whole file (§5).
-
-The agent filling the review chooses the sections (`RULINGS.md`, "Sections
-are the agent's"); the tool has no splitter. The agent already reads every
-changed file to explain it, and a file's units (what a reviewer comments on
-one at a time) are a judgement a parser approximates with many rules and
-edge cases. `build` stores none; the sheet's `split` item asks for each text
-file's sections, and `fill` checks them strictly. The exact data and checks
-are "Sections" in `standards/FORMAT.md`.
-
-### Units
-
-- **Named units** — what the agent names: subs, methods,
-  functions and other named block statements (`subtest "x" => sub {...}`,
-  `has x => sub {...}`, `BEGIN`), CSS rules, Markdown or POD headings, each
-  with its comments and documentation; never the file's main package or
-  class, module wrappers or control flow. A short secondary package or class
-  in another package's file may be one unit, `package Foo::Bar`, its
-  `package` `Foo::Bar`. The agent may add a unit for a
-  part of a long body that needs its own explanation (`sub fetch: retry
-  loop`). A unit with only old lines is a **deleted** unit: code the commit
-  removed.
-
-A split either covers every line of the file or is empty. Covering, every
-line with text is in a named section; a run of blank lines in none joins the
-section before it (after it, at the top of the file). There is no catch-all
-section: the agent names the header, code between subs and a closing `1;`
-too (`header`, `imports`, `use constant LIMIT`, `end`), with the context to
-name them usefully. Empty (`[]`), the file is one unit: the page shows the
-file and its diff with no section notes (vendored, generated, trivial files).
-
-A unit's `doc_ranges` are its documentation wherever it is: Perl POD naming
-it (often after `__END__`), a JavaScript `/** */` block. In a Perl file,
-documentation that is POD (each range's first line starts with `=` and a
-letter) shows rendered in the unit's inline note. Comment lines directly
-above a unit are part of its code `ranges`.
-
-### The split item
-
-- Every text file its commit adds, or changes a line of without deleting
-  it, has a `split` item; a rename or mode change alone has none (the file
-  is one unit with no sections). It is
-  required while the file is unsplit (optional in a squashed iteration,
-  where a whole codebase would be thousands of files) and while a `split`
-  request on it is open. Its `about` gives the old path of a renamed file,
-  the units stored now, and, while the file is
-  unsplit, the previous split: the newest split an earlier iteration stored
-  for the path (the commit with the same change id first), as stored: that
-  commit and each section's name, package and lines at that commit, not
-  moved through the diff (the agent maps them itself if it wants). It
-  is context for the agent, who keeps what still fits, so sections stay
-  steady, and changes or drops the rest freely.
-- The agent fills `sections`: per section a `name`, `package`, `lines`
-  (ranges after the commit) with `first_line` (the text of its first line,
-  to catch an offset), optional `doc_lines`, and optional `old_lines` with
-  `old_first_line` (before the commit). `[]` leaves the file whole.
-- `fill` rejects, per section: ranges outside the file or overlapping
-  another section's (naming it), a first
-  line that does not match, a repeated name in a package, an empty name
-  (names and packages are trimmed of whitespace first); and a split that
-  leaves a line with text in no section. The agent fixes and fills again.
-- Writing it replaces the file's sections: every unit, touched or not, with
-  counts from the diff and no explanation. Section items, for the touched
-  sections, appear in the next sheet.
-- The human can ask for a `split` (the agent splits the file again, minding
-  the note) of a file that has a split item; the server refuses one on any
-  other file, and the page does not offer it. A re-split keeps line feedback; section feedback and
-  section requests follow their section by name and package. With no match
-  among the touched sections (the page shows no other) they move to the
-  file, keeping the section's name and package as context, which the page
-  shows ("was on: sub foo"); nothing else about them changes (`RULINGS.md`).
-  The server refuses new ones on an untouched section.
-- The page says, under the file's own notes on its card, when a file has no sections yet
-  because the agent has not split it; it shows no other split label (every split is the agent's).
+- **Notes** are flags and journal entries (`standards/FORMAT.md`). Only
+  agents create them. A flag's color is yellow or red; only the agent
+  recolors it, with a reason.
+- **Discussion** is comments and replies, by people and agents. A comment is
+  on the review, a note, a file's lines, or a block's rendered
+  documentation. `kind: explain` asks the agent for an explanation; the
+  agent answers with a reply when told to act on the feedback. Only a
+  comment's author edits it.
+- **Seen marks** are each reviewer's own, one file per reviewer.
+- **The guide** is the agent's presentation of the change, steps read aloud.
 
 ---
 
 ## 5. The page
+
+> Being replaced: the page becomes a browser of the repository (see
+> `RULINGS.md`, 2026-11-25). What follows describes the page as it was.
 
 One static HTML shell plus vanilla JavaScript over a JSON API. No template
 engine, no jQuery, no JS framework or build step (`RULINGS.md`). Look and
@@ -936,7 +746,7 @@ Agent prose read aloud by the browser's Web Speech API (`speechSynthesis`,
   Beyond loopback it prints a URL for other machines (the FQDN for a
   wildcard, else `ADDR` as given), then the loopback URL when the socket
   serves loopback, and warns on stderr that anyone with the token URL, and
-  anyone on this machine, can read the review and post feedback. The
+  anyone on this machine, can read the review and post comments. The
   port is `--port`, else the integer printed by `--port-command CMD`, else by
   `$REVIEW_HELPER_PORT_COMMAND`, else ephemeral. `CMD` is split on whitespace
   and run in list form, never through a shell. `--open` launches the browser
@@ -953,7 +763,7 @@ Agent prose read aloud by the browser's Web Speech API (`speechSynthesis`,
   from loopback, so everyone behind it gets in without the token; the docs
   say so and suggest no proxy. `Server::_requester` resolves who is
   asking (open server, loopback, URL token, cookie) and is where
-  per-reviewer tokens stored in the review file would plug in.
+  per-reviewer tokens would plug in.
 - Requests whose `Host` is not `127.0.0.1`, `localhost`, `[::1]` or one of
   the server's `allow_hosts` are refused. Beyond loopback `allow_hosts` holds
   the address listened on (unless a wildcard), the hostname, FQDN and the
@@ -963,61 +773,39 @@ Agent prose read aloud by the browser's Web Speech API (`speechSynthesis`,
   `--allow-host`. POSTs must send a JSON body, and an `Origin` header, when
   present, must match the Host.
   This keeps rebinding and cross-site web pages out of the repository and the
-  feedback. `/api/review` carries `identity` (`user`, `host`, `repo`: login
+  discussion. `/api/review` carries `identity` (`user`, `host`, `repo`: login
   name, hostname, repository root) so the page can show whose review a port
   serves.
 - **Reviewer.** `identity.reviewer` names who is reviewing: `--reviewer`,
   else `$REVIEW_HELPER_REVIEWER`, else `Name <email>` from git's `user.name`
   and `user.email` for the repository (the one git call that reads the
   user's own configuration), else the login name, else `unknown`. The server
-  records it on the feedback, requests and seen marks it writes, so a review
-  file passed between people says who left what. Seen marks are each
-  reviewer's own and, like feedback, are not exported.
-- **Only the author edits feedback.** `POST /api/feedback/:id` (body or
-  status) answers 403 unless the row's `reviewer` is the server's, or the
-  row has none (written before reviewers were recorded); the page shows the
-  edit control only on feedback it would accept. Others reply with feedback
-  of their own. Agents' writes through `fill` (responses, status) are not
-  edits of the human's text and are not limited. There is no delete, and
-  the page does not edit requests.
-- Merges with conflict resolutions: a merge's resolutions
-  (`VCS->resolution_changes`; git: `git show --remerge-diff`, git 2.36+, older
-  git reports none) are computed live, once per server per revision
-  (revisions are immutable), limited to the iteration's path specs. Each
-  commit in `/api/review` has `resolution`, true for a merge with any. Nothing is stored in the review file.
+  records it on the comments and seen marks it writes, so a review passed
+  between people says who left what. Seen marks are each reviewer's own.
+- **Only the author edits a comment.** `POST /api/comment/:id` (body or
+  status) answers 403 unless the comment's `author` is the server's
+  reviewer; the page shows the edit control only where it would be
+  accepted. Others reply. There is no delete.
 - Perl documentation is rendered with Pod::Simple::XHTML, one piece per
-  section still in the file (or the whole POD of a file with no sections),
-  in file order: no raw `html` targets, links reduced to their text, no
+  breakdown block with POD `doc_lines`, by block name: no raw `html` targets, links reduced to their text, no
   element ids.
 - Git reads run through list-form pipes, never a shell.
 
 ### Routes
 
 ```
-GET  /                    index.html
-GET  /static/*            ux/css, ux/js, ux/html assets
-GET  /api/review          review, iterations, summary, commits with files
-                          (each with the names of its shown sections),
-                          flags with their seen marks, guide, feedback, requests,
-                          and the kind of each file shown whole at a commit
-                          that did not change it (content_kinds, kept
-                          per revision:path; plain text when it cannot be read); the page
-                          keeps no kind table of its own
-GET  /api/file/:id        file change detail, the sections its commit
-                          touched, and a Perl file's rendered docs
-GET  /api/diff/:id        hunks JSON
-GET  /api/resolution/:id  a merge's resolutions, hunks JSON per file
+GET  /                       index.html
+GET  /static/*               ux/css, ux/js, ux/html assets
+GET  /api/review             the review, its commits, notes, discussion, guide, seen marks
+GET  /api/tree?rev&base      every file at rev; with base, what changed since
+GET  /api/file?rev&base&path one file at rev, at base, the diff, breakdowns, rendered POD
 GET  /api/content/:rev/*path raw file content (text, image)
-GET  /api/feedback        feedback export JSON
-POST /api/feedback        add feedback
-POST /api/feedback/:id    edit or change status (the author's, or no one's)
-POST /api/request         add a debate/split request
-POST /api/flag/:id        mark a flag seen by this reviewer, or not
-POST /api/close           close the review
+POST /api/comment            add a comment
+POST /api/comment/:id        edit a comment (its author's only)
+POST /api/seen               mark a note seen by this reviewer, or not
 ```
 
-GET routes take `?iteration=N`; the default is the latest. `standards/API.md`
-specifies every route, its JSON, and the access rules.
+`standards/API.md` specifies every route, its JSON, and the access rules.
 
 ---
 
@@ -1031,87 +819,29 @@ that runs an implementation, `review-helper-<impl>` on `PATH`, chosen by
 with Getopt::Yath.
 
 ```
-review-helper <file> [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open]
+review-helper <review> [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open]
                                            serve (shorthand for `serve`)
-review-helper serve <file> ...
-review-helper build [--base <rev>] [--head <rev>] [--squash] [--path <spec>]...
-    [--title <t>] [--source <url>] [--file <path>]
-review-helper iterate <file> [--base <rev>] [--head <rev>]
-review-helper note [--flag yellow|red] [--kind <kind>] --path <p> [--unit <name>]
-    [--snippet <text>] --sentence <text> [--detail <text>]
-                                           append a note to the journal: a
-                                           journal entry, or with --flag a flag
-review-helper sheet [--all] <file>         print the fill sheet (--all: filled
-                                           items too, to replace their text)
-review-helper fill <file> <sheet.json>     validate and import a filled sheet
-review-helper feedback <file> [--open]     print feedback JSON
-review-helper feedback <file> --publish [<id>...]
-                                           print each comment to post: its
-                                           exact text and line anchor
-review-helper export <file> [--out <path>]  print the review as shareable JSON
-review-helper import <json> [--file <path>] create a review file from an export, or merge one already here
-review-helper close <file>
-review-helper published <file> <feedback-id>   mark feedback as posted to the PR
-review-helper list                         registered reviews in this repository
-review-helper prune [--dry-run]
+review-helper serve <review> ...
+review-helper note <review> [--flag yellow|red] [--kind <kind>] [--path <p> [--rev <r>] [--lines 3-5,9]]
+    --sentence <text> [--detail <text>]
+review-helper comment <review> --body <text> [--author <name>] [--parent <id>]
+    [--note <id> | --path <p> [--rev <r>] [--lines 3-5,9] [--block <name>]] [--kind explain]
+review-helper check <review>               check the review's files
 review-helper skills path                  print the shipped skills directory
 review-helper version                      print the standard and implementation versions
 review-helper --which                      (the dispatcher) name the implementation it runs
 ```
 
 A first argument that is a known subcommand is a subcommand; anything else is
-a review file.
-
-### The fill sheet
-
-`sheet` prints JSON listing every item still needing agent text:
-
-- review summary; commit summaries; file summaries with object system and
-  paradigms; section summaries;
-- each changed text file's split into sections (§4), and again for a file
-  with a `split` request;
-- reading order for each commit;
-- placement of each journal note with a flag color (commit + path + line
-  range, or a whole commit or file), using its path, unit and snippet
-  hints;
-- each flag carried pending (its code changed): keep, recolor (a new color
-  and the reason) or retire it;
-- the iteration's guide;
-- responses (status and text) for open feedback;
-- results for open requests.
-
-Each item carries an id, a revision hash of the data it describes, and
-pointers (commit, path, section name, line ranges). It carries no code; the
-agent reads code through git.
-
-`sheet --all` also lists the items already filled — summaries, reading
-orders, splits, every flag (to recolor or retire it), finished debates, the
-guide — with their current values and revisions, so `fill` can replace them;
-the revision check still rejects overwriting a change made since. Placed notes
-are flags by then and do not come back, and feedback is listed only while
-open. No other command rewrites review text.
-
-`fill` validates the whole sheet before writing anything and rejects, with a
-message naming the item:
-
-- unknown ids, wrong field types, stale revisions;
-- split or flag ranges outside the file; a split that overlaps, repeats a
-  name, or whose first lines do not match the file (§4);
-- a reading order that is not exactly the commit's paths, once each;
-- a flag decision that does not fit: a recolor without a color (`yellow` or
-  `red`) and a reason (a keep or retire ignores both);
-- guide steps whose target or highlight does not exist in the iteration
-  (a view's or highlight's lines are checked for shape, not against the
-  file's length: the page marks only lines that exist);
-- guide commentary over 400 characters or containing code tokens: backticks,
-  `->`, `::`, `()`, or a sigil (`$`, `@`, `%`) followed by a word character.
-
-A valid sheet is written in one transaction. Partial sheets
-are fine; `fill` reports what remains empty, so agents can work in batches.
+a review. A review is named, under the main worktree's `reviews/`, or given
+as its directory.
 
 ---
 
 ## 8. Skills
+
+> Being replaced: four skills remain (`RULINGS.md`, "Four skills;
+> explanations on request"). What follows describes the skills as they were.
 
 Nine skills ship in `skills/<name>/SKILL.md`:
 
@@ -1157,7 +887,7 @@ install command, version stamp, or version check.
 The repository:
 
 ```
-standards/   the standard: FORMAT.md, review.sql, API.md, CLI.md
+standards/   the standard: FORMAT.md, API.md, CLI.md
 ux/          the page (html/, css/, js/) and its unit tests (t/)
 skills/      the agent skills, one directory each
 conformance/ checks any backend runs: the CLI checks and the page drive
@@ -1179,17 +909,12 @@ lib/Review/Helper.pm                 version, standard version, overview POD
 lib/Review/Helper/CLI.pm             subcommand dispatch
 lib/Review/Helper/CLI/*.pm           one class per subcommand
 lib/Review/Helper/VCS.pm             the VCS role: the interface every repository access uses
-lib/Review/Helper/VCS/Git.pm         git: locate repo, fixed-option diffs, files, pins (refs)
-lib/Review/Helper/DB.pm              connection, schema, txn helper
-lib/Review/Helper/Registry.pm        common-dir registry; prune
-lib/Review/Helper/Journal.pm         note recording; flag notes for the sheet, entries for build/iterate
-lib/Review/Helper/Builder.pm         build and iterate
-lib/Review/Helper/Diff.pm            diff text -> hunks; line counts; attribution
-lib/Review/Helper/Split.pm           file kind; lays out an agent split
-lib/Review/Helper/Sheet.pm           sheet export; fill validation and import
-lib/Review/Helper/Export.pm          review export and import for sharing
-lib/Review/Helper/Feedback.pm        feedback and request export
-lib/Review/Helper/Util.pm            JSON, UUID, time, share dir helpers
+lib/Review/Helper/VCS/Git.pm         git: locate repo, fixed-option diffs, files and blobs
+lib/Review/Helper/Store.pm           a review's directory: read records, write them atomically
+lib/Review/Helper/Check.pm           check a review's files against the standard
+lib/Review/Helper/Diff.pm            diff text -> hunks
+lib/Review/Helper/Kind.pm            file kind; text to lines
+lib/Review/Helper/Util.pm            JSON, UUID, time, share dir, reviewer helpers
 lib/Review/Helper/Server.pm          PSGI app, routes
 lib/Review/Helper/Manual.pm          user manual (POD)
 
@@ -1198,7 +923,7 @@ scripts/review-helper                symlink to the dispatcher
 share/{ux,skills,standards}          symlinks to the shared parts
 ```
 
-Dependencies: Plack, Router::Simple, DBI, DBD::SQLite, File::ShareDir, UUID,
+Dependencies: Plack, Router::Simple, File::ShareDir, UUID, Path::Tiny,
 Cpanel::JSON::XS, Object::HashBase, Role::Tiny, Getopt::Yath, Capture::Tiny
 (the port command's output in `serve`). External: `git`. Vendored:
 highlight.js, in `ux/js/highlight/`.
@@ -1207,8 +932,9 @@ highlight.js, in `ux/js/highlight/`.
 
 ## 10. Not in the first version
 
-Reviewing uncommitted changes. Viewing a review without its repository.
+Reviewing uncommitted changes (notes may anchor to them, but the page shows
+commits). Viewing a review without its repository.
 Collaborators with their own links (planned next; see
 `PLANNED_TODO.md`). Editing code from the UI. A tool splitter or
-parser: the agent chooses sections, by design.
+parser: the agent writes breakdowns, by design.
 Opening a browser on platforms other than Linux and macOS.

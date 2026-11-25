@@ -22,6 +22,10 @@ not ready for daily use. Expect changes between releases, including to the
 commands, the review page and the review file format; a review built with
 one release may not open in the next.
 
+The page and the review format are being reworked: a review is becoming a
+directory of files, and the page a browser of the repository. Parts of this
+manual still describe the old review file.
+
 =head1 DESCRIPTION
 
 review-helper helps you review code an AI agent wrote. Instead of reading a
@@ -805,11 +809,12 @@ reports.
 
 =over 4
 
-=item review-helper FILE [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]
+=item review-helper REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]
 
-=item review-helper serve FILE [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]
+=item review-helper serve REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]
 
-Serve the review page on 127.0.0.1 and print its URL. C<--port> fixes the
+Serve the review page for C<REVIEW> (a review's name, or its directory) on
+127.0.0.1 and print its URL. C<--port> fixes the
 port (the default is any free port). C<--port-command> instead runs C<CMD>
 and listens on the port number it prints, for example a port-lease tool
 that gives each worktree its own port; set C<REVIEW_HELPER_PORT_COMMAND> to
@@ -822,87 +827,23 @@ of C<--allow-host>). C<--open> also opens your
 browser on Linux and macOS, on the loopback URL when there is one.
 C<--reviewer> names who is reviewing (see L</Who is reviewing>).
 
-=item review-helper build [--base REV] [--head REV] [--squash] [--path SPEC]... [--title TEXT] [--source URL] [--file PATH]
+=item review-helper note REVIEW [--flag COLOR] [--kind KIND] [--path PATH [--rev REV] [--lines LINES]] --sentence TEXT [--detail TEXT]
 
-Create a review whose first iteration covers the commits after C<--base> up
-to C<--head>, pin it, and print the review file's path. C<--head> defaults
-to C<HEAD>. C<--squash> reviews the range as one combined change; C<--base>
-is required without it and defaults to the whole codebase with it. Each
-C<--path> (a path spec of the VCS: for git, a pathspec) limits the review to
-matching files. C<--source> links the review to a pull request. C<--file>
-chooses the file's path. The worktree's journal entries go into the first
-iteration.
+Add a note to a review and print its id. Without C<--flag> the note is a
+journal entry; with it, a flag of C<COLOR>, C<yellow> or C<red>. C<KIND> is one
+of C<deviation>, C<assumption>, C<self-review>, C<test-revealed>, C<note> or
+C<other>, the default. C<--path> anchors it to a file, at C<--rev> or as the
+file is in the working tree; C<--lines> (like C<3-5,9>) to lines of it.
 
-=item review-helper iterate FILE [--base REV] [--head REV]
+=item review-helper comment REVIEW --body TEXT [--author NAME] [--parent ID] [--note ID | --path PATH [--rev REV] [--lines LINES] [--block NAME]] [--kind KIND]
 
-Add the next iteration and print its number. The base defaults to the
-previous iteration's, the head to C<HEAD>. C<--squash> and C<--path> carry
-over from the review's build. A squashed review carries flags and
-explanations into the new iteration only with the same base; a new C<--base>
-carries none. A carried flag whose code changed waits for the agent to keep,
-recolor or retire it through the sheet. The worktree's journal entries go
-into the new iteration.
+Add a comment to a review's discussion and print its id: a reply to
+C<--parent>, on a flag (C<--note>), on a file's lines or one of its blocks,
+or on the whole review. C<--kind explain> asks for an explanation.
 
-=item review-helper note [--flag COLOR] [--kind KIND] --path PATH [--unit NAME] [--snippet TEXT] --sentence TEXT [--detail TEXT]
+=item review-helper check REVIEW
 
-Record a note in the current worktree and print its id. Without C<--flag> the
-note is a journal entry, which the next C<build> or C<iterate> takes into its
-iteration's journal (see L</The journal>); with it, a flag of C<COLOR>,
-C<yellow> or C<red> (see L</Flags>), which the agent places. C<KIND> is one of
-C<deviation>, C<assumption>, C<self-review>, C<test-revealed>, C<note> or
-C<other>, the default. Needs no review file.
-
-=item review-helper sheet [--all] FILE
-
-Print the fill sheet: JSON listing everything in the latest iteration that
-still needs the agent's text. With C<--all>, items already filled are listed
-too, with their current text, so an agent can rewrite them through C<fill>.
-
-=item review-helper fill FILE SHEET
-
-Check a filled sheet (C<-> reads standard input) and import it. Nothing is
-written unless the whole sheet is valid. Prints what was filled and what
-remains.
-
-=item review-helper feedback FILE [--open | --publish [ID...]]
-
-Print the review's feedback and requests as JSON. C<--open> limits it to
-those still open. C<--publish> prints what to post to the pull or merge
-request instead: for each open item not yet posted, or each item ID, the
-exact text of its comment and where a line comment goes, if one fits. The
-B<review-publish> skill posts from it.
-
-=item review-helper export FILE [--out PATH]
-
-Print the review as JSON for sharing, without its feedback and requests.
-C<--out> writes it to C<PATH>, creating missing directories.
-
-=item review-helper import JSON [--file PATH]
-
-Create a review file from an export (C<-> reads standard input) and print
-its path. The review arrives open. It is named after the JSON file unless
-C<--file> chooses the path. When this repository already has the review,
-the export is merged into that file, keeping your feedback and requests; a
-file holding another review is never overwritten. Commits the export covers
-that this repository lacks are named on standard error.
-
-=item review-helper close FILE
-
-Mark the review closed.
-
-=item review-helper published FILE ID
-
-Record that feedback item ID was posted to the pull or merge request, so it
-is not posted twice. The B<review-publish> skill runs this after each post.
-
-=item review-helper list
-
-List this repository's reviews: id, state, and path, one per line.
-
-=item review-helper prune [--dry-run]
-
-Delete the pinned refs of closed reviews and of reviews whose file is gone,
-printing each one. C<--dry-run> only prints them.
+Check a review's files and print C<ok>, or list every problem and fail.
 
 =item review-helper skills path
 

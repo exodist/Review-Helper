@@ -4,10 +4,9 @@ use v5.36;
 our $VERSION = '0.003';
 
 use Carp qw/croak/;
-use List::Util qw/min/;
 
 use Exporter 'import';
-our @EXPORT_OK = qw/parse_diff count_lines attribute line_owners map_lines move_ranges/;
+our @EXPORT_OK = qw/parse_diff/;
 
 sub parse_diff($text) {
     croak "parse_diff() needs diff text" unless defined $text;
@@ -40,126 +39,6 @@ sub parse_diff($text) {
     }
 
     return {binary => $binary, hunks => \@hunks};
-}
-
-sub count_lines($hunks) {
-    my %count = (added => 0, removed => 0, changed => 0);
-
-    for my $hunk (@$hunks) {
-        my $lines = $hunk->{lines};
-        for my $run (_change_runs($lines)) {
-            my $minus = grep { $lines->[$_]->{type} eq '-' } @$run;
-            _tally(\%count, $minus, @$run - $minus);
-        }
-    }
-
-    return \%count;
-}
-
-sub attribute($hunks, $sections) {
-    $_->@{qw/added removed changed touched/} = (0, 0, 0, 0) for @$sections;
-
-    my $owners = line_owners($hunks, $sections);
-
-    for my $h (0 .. $#$hunks) {
-        my $lines = $hunks->[$h]->{lines};
-
-        for my $run (_change_runs($lines)) {
-            my %per;
-            for my $i (@$run) {
-                my $owner = $owners->[$h]->[$i] // next;
-                $per{$owner}->[$lines->[$i]->{type} eq '-' ? 0 : 1]++;
-            }
-
-            for my $owner (keys %per) {
-                my $section = $sections->[$owner];
-                _tally($section, $per{$owner}->[0] // 0, $per{$owner}->[1] // 0);
-                $section->{touched} = 1;
-            }
-        }
-    }
-
-    return;
-}
-
-sub line_owners($hunks, $sections) {
-    my (%new_owner, %old_owner);
-
-    for my $s (0 .. $#$sections) {
-        my $section = $sections->[$s];
-        $old_owner{$_} = $s for _range_lines($section->{old_ranges});
-        next if $section->{deleted};
-        $new_owner{$_} = $s for _range_lines($section->{ranges}), _range_lines($section->{doc_ranges});
-    }
-
-    my @owners;
-    for my $hunk (@$hunks) {
-        my @hunk_owners;
-        my $lines = $hunk->{lines};
-        my $near  = _nearest_new($lines);
-
-        for my $i (0 .. $#$lines) {
-            my $line = $lines->[$i];
-
-            if ($line->{type} ne '-') {
-                push @hunk_owners => $new_owner{$line->{new}};
-                next;
-            }
-
-            my $owner = $old_owner{$line->{old}};
-            $owner //= $new_owner{$near->[$i]} if defined $near->[$i];
-            push @hunk_owners => $owner;
-        }
-
-        push @owners => \@hunk_owners;
-    }
-
-    return \@owners;
-}
-
-sub map_lines($hunks, $start, $end = undef) {
-    my @new = map { _map_line($hunks, $_) } $start .. $end // $start;
-    for my $i (0 .. $#new) {
-        return () unless defined($new[$i]) && $new[$i] == $new[0] + $i;
-    }
-    return ($new[0], defined($end) ? $new[-1] : undef);
-}
-
-sub move_ranges($hunks, $ranges) {
-    my ($changed, @new) = (0);
-    for my $range (@$ranges) {
-        my $prev;
-        for my $line ($range->[0] .. $range->[1]) {
-            my $to = _map_line($hunks, $line);
-            $changed = 1 unless defined($to) && (!defined($prev) || $to == $prev + 1);
-            next unless defined $to;
-            push @new => $to;
-            $prev = $to;
-        }
-    }
-
-    my @moved;
-    for my $line (@new) {
-        if (@moved && $moved[-1]->[1] + 1 == $line) { $moved[-1]->[1] = $line }
-        else                                        { push @moved => [$line, $line] }
-    }
-    return (\@moved, $changed);
-}
-
-# The new number of an old line, or undef when the diff removes it.
-sub _map_line($hunks, $line) {
-    my $shift = 0;
-    for my $hunk (@$hunks) {
-        for my $l (@{$hunk->{lines}}) {
-            next unless defined($l->{old}) && $l->{old} == $line;
-            return $l->{type} eq ' ' ? $l->{new} + 0 : undef;
-        }
-
-        my $last = $hunk->{old_count} ? $hunk->{old_start} + $hunk->{old_count} - 1 : $hunk->{old_start};
-        $shift += $hunk->{new_count} - $hunk->{old_count} if $last < $line;
-    }
-
-    return $line + $shift;
 }
 
 sub _read_hunk_lines($hunk, $lines, $i) {
@@ -199,55 +78,6 @@ sub _read_hunk_lines($hunk, $lines, $i) {
     return $i;
 }
 
-# Maximal runs of non-context line indexes: in git's output each run is one
-# group of '-' lines followed by '+' lines.
-sub _change_runs($lines) {
-    my (@runs, $run);
-
-    for my $i (0 .. $#$lines) {
-        if ($lines->[$i]->{type} eq ' ') {
-            $run = undef;
-            next;
-        }
-
-        push @runs => ($run = []) unless $run;
-        push @$run => $i;
-    }
-
-    return @runs;
-}
-
-sub _tally($count, $minus, $plus) {
-    my $changed = min($minus, $plus);
-    $count->{changed} += $changed;
-    $count->{removed} += $minus - $changed;
-    $count->{added}   += $plus - $changed;
-    return;
-}
-
-# Per line, the new-side line a '-' line belongs with: the next new-side
-# line in the hunk, or for a removal at the very end of the file, the last
-# one before it. One pass each way keeps long removals linear.
-sub _nearest_new($lines) {
-    my (@near, $seen);
-    for my $i (reverse 0 .. $#$lines) {
-        $near[$i] = $seen;
-        $seen = $lines->[$i]->{new} // $seen;
-    }
-
-    $seen = undef;
-    for my $i (0 .. $#$lines) {
-        $near[$i] //= $seen;
-        $seen = $lines->[$i]->{new} // $seen;
-    }
-
-    return \@near;
-}
-
-sub _range_lines($ranges) {
-    return map { $_->[0] .. $_->[1] } @{$ranges // []};
-}
-
 1;
 
 __END__
@@ -258,8 +88,7 @@ __END__
 
 =head1 NAME
 
-Review::Helper::Diff - Parse unified diffs, count changed lines, and attribute
-them to sections.
+Review::Helper::Diff - Parse unified diffs.
 
 =head1 DESCRIPTION
 
@@ -270,18 +99,11 @@ A hunk line is a hashref C<< { type, text, old, new } >>: C<type> is C<' '>,
 C<'-'> or C<'+'>; C<old> and C<new> are the line numbers on each side, C<undef>
 on the side the line does not exist. Lines are 1-based.
 
-Line counts follow one rule everywhere: each run of C<-> lines followed by
-C<+> lines counts C<min(removed, added)> as changed and the rest as removed or
-added.
-
 =head1 SYNOPSIS
 
-    use Review::Helper::Diff qw/parse_diff count_lines attribute/;
+    use Review::Helper::Diff qw/parse_diff/;
 
-    my $diff   = parse_diff($text);
-    my $counts = count_lines($diff->{hunks});    # { added, removed, changed }
-
-    attribute($diff->{hunks}, \@sections);       # sets counts on each section
+    my $diff = parse_diff($text);
 
 =head1 EXPORTS
 
@@ -296,41 +118,6 @@ C<< { old_start, old_count, new_start, new_count, lines => \@lines } >>.
 C<binary> is true when git reported a binary difference. An empty diff (a
 pure rename or mode change) has no hunks. "No newline at end of file" markers
 are dropped.
-
-=item $counts = count_lines(\@hunks)
-
-Returns C<< { added, removed, changed } >> for the whole diff.
-
-=item attribute(\@hunks, \@sections)
-
-Sets C<added>, C<removed>, C<changed> and C<touched> on every section hashref.
-A section is touched when any C<-> or C<+> line is attributed to it; context
-lines never touch a section. Owners are decided by C<line_owners()>. The
-counting rule is applied within each run separately per owning section.
-
-=item $owners = line_owners(\@hunks, \@sections)
-
-Returns, for each hunk, an arrayref parallel to its lines holding the index
-of the owning section in C<\@sections>, or C<undef> when no section owns the
-line.
-
-A context or C<+> line belongs to the section whose C<ranges> or
-C<doc_ranges> hold its new line. A C<-> line belongs to the section whose
-C<old_ranges> hold its old line; otherwise to the section holding the next
-new-side line in the hunk, or, when the removal ends the file, the previous
-one. Sections with C<deleted> set own only through C<old_ranges>.
-
-=item ($ranges, $changed) = move_ranges(\@hunks, \@ranges)
-
-Where the old lines of a range list are on the new side of the diff: the
-lines the diff keeps, as a range list in new numbering. C<$changed> is true
-when the diff removes any of them or adds lines inside one of the ranges.
-
-=item ($start, $end) = map_lines(\@hunks, $start, $end)
-
-Where old lines C<$start>..C<$end> are on the new side of the diff. Returns
-the empty list when the diff removes any of them or adds lines between them.
-C<$end> may be undef for a single line, and stays undef.
 
 =back
 

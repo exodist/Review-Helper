@@ -8,27 +8,18 @@ use Encode qw/decode FB_CROAK LEAVE_SRC/;
 # Subcommand => class implementing it. Classes load only when their
 # subcommand runs.
 my %COMMANDS = (
-    build     => 'Review::Helper::CLI::Build',
-    close     => 'Review::Helper::CLI::Close',
-    export    => 'Review::Helper::CLI::Export',
-    feedback  => 'Review::Helper::CLI::Feedback',
-    fill      => 'Review::Helper::CLI::Fill',
-    import    => 'Review::Helper::CLI::Import',
-    iterate   => 'Review::Helper::CLI::Iterate',
-    list      => 'Review::Helper::CLI::List',
-    note      => 'Review::Helper::CLI::Note',
-    prune     => 'Review::Helper::CLI::Prune',
-    published => 'Review::Helper::CLI::Published',
-    serve     => 'Review::Helper::CLI::Serve',
-    sheet     => 'Review::Helper::CLI::Sheet',
-    skills    => 'Review::Helper::CLI::Skills',
-    version   => 'Review::Helper::CLI::Version',
+    check   => 'Review::Helper::CLI::Check',
+    comment => 'Review::Helper::CLI::Comment',
+    note    => 'Review::Helper::CLI::Note',
+    serve   => 'Review::Helper::CLI::Serve',
+    skills  => 'Review::Helper::CLI::Skills',
+    version => 'Review::Helper::CLI::Version',
 );
 
-# Option values are text bound for JSON, SQLite and git, so they become
+# Option values are text bound for JSON and git, so they become
 # characters here. Positional arguments and these options name files or
 # commands, and Perl's file operations and exec take them as the bytes given.
-my %PATH_OPTIONS = map { ($_ => 1) } qw/file out port_command/;
+my %PATH_OPTIONS = map { ($_ => 1) } qw/port_command/;
 
 sub run($class, @args) {
     unless (@args) {
@@ -36,7 +27,7 @@ sub run($class, @args) {
         return 1;
     }
 
-    # Anything that is not a subcommand is a review file to serve.
+    # Anything that is not a subcommand is a review to serve.
     my $command = exists $COMMANDS{$args[0]} ? shift(@args) : 'serve';
 
     my $command_class = $COMMANDS{$command};
@@ -51,7 +42,7 @@ sub run($class, @args) {
 
 sub usage($class) {
     my $commands = join ', ' => sort keys %COMMANDS;
-    return "Usage: review-helper <command> [options] [arguments]\n       review-helper <review-file>\nCommands: $commands\n";
+    return "Usage: review-helper <command> [options] [arguments]\n       review-helper <review>\nCommands: $commands\n";
 }
 
 sub run_command($class, $command_class, @args) {
@@ -108,7 +99,7 @@ Review::Helper::CLI - The review-helper command.
 =head1 DESCRIPTION
 
 Parses the command line of C<review-helper> and runs one subcommand. A first
-argument that names no subcommand is taken as a review file to serve.
+argument that names no subcommand is taken as a review to serve.
 
 Each subcommand is a class, such as L<Review::Helper::CLI::Note>, that
 declares its options with L<Getopt::Yath> and provides
@@ -118,9 +109,9 @@ are passed to C<run> in order. A lone C<-> (standard input) is an argument;
 options after it are not parsed.
 
 Option values are decoded from UTF-8 before the subcommand sees them: they
-are text, such as note sentences, titles, revisions and path specs. Positional
-arguments and the C<--file>, C<--out> and C<--port-command> options name files
-or commands and are passed on as given, as bytes.
+are text, such as note sentences, comments, revisions and paths. Positional
+arguments and the C<--port-command> option name reviews or commands and are
+passed on as given, as bytes.
 
 Output goes to standard output. Errors go to standard error, prefixed with the
 subcommand, and give a non-zero exit code.
@@ -152,7 +143,7 @@ C<run>. Dies on invalid options or when the subcommand fails.
 =item Review::Helper::CLI->decode_settings($settings)
 
 Decode every parsed option value from UTF-8 to characters, in place, except
-C<--file>, C<--out> and C<--port-command>. Dies when a value is not valid UTF-8.
+C<--port-command>. Dies when a value is not valid UTF-8.
 
 =item $text = Review::Helper::CLI->decode_arg($name, $bytes)
 

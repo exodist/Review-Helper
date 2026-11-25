@@ -39,14 +39,15 @@ declarations and explicit shared-rule overrides when present.
 ## What this project is
 
 Review Helper helps a human review code written by an AI/LLM agent. An agent
-that finishes a change (commit, branch, PR) produces a review data file and
-starts a local web server for it (`review-helper serve <data_file>`), giving
-the human its link. The page presents the change top-down — overall summary,
-then each commit, file, and sub — with agent-written explanations, diffs, and
-line-level feedback the human can export back to an agent.
+keeps a review (a directory of plain files under `reviews/`) while it works:
+its notes and flags, then a guided tour; it starts a local web server for it
+(`review-helper serve <review>`), giving the human its link. The page browses
+the repository at the review's commits — a tree of files and subs, each file
+with what changed, the agent's flags, and documentation beside the code —
+and takes comments an agent answers in the review's discussion.
 
-The project ships the page, the agent skills that build the review file and
-act on exported feedback, and backends that serve the page and run the
+The project ships the page, the agent skills that keep a review and act on
+its discussion, and backends that serve the page and run the
 commands. Initial language targets for reviewed code: Perl, JavaScript, CSS,
 HTML, and agent `.md` files; every file in a change is still listed.
 
@@ -56,9 +57,8 @@ finally lands — points of interest deduced from history and context, toured
 with a guide rather than commit by commit (`review-project`). The second also
 serves for learning a codebase.
 
-**A goal beyond this app: a standard.** The review file, the journal, the
-fill sheet, the command line the skills use and the HTTP API the page uses
-(`standards/`) are meant to be a shared, documented base for AI/LLM-assisted
+**A goal beyond this app: a standard.** A review's files, the command line
+the skills use and the HTTP API the page uses (`standards/`) are meant to be a shared, documented base for AI/LLM-assisted
 code review. Other tools, skills, and processes — in any language — should be
 able to build on and extend them, and a backend in any language should be
 able to serve the same page and run the same skills. Design decisions weigh
@@ -71,7 +71,7 @@ behavior out of it, and change it only deliberately (it is versioned).
 
 | Directory | Holds | Its own instructions |
 |---|---|---|
-| `standards/` | The standard: `FORMAT.md` (review file, journal, fill sheet, exports), `review.sql` (the schema), `CLI.md` (the commands the skills use, and the dispatcher), `API.md` (the HTTP API the page uses) | — |
+| `standards/` | The standard: `FORMAT.md` (a review's files), `CLI.md` (the commands the skills use, and the dispatcher), `API.md` (the HTTP API the page uses) | — |
 | `ux/` | The page every backend serves, and its unit tests | `ux/AGENTS.md` |
 | `skills/` | The agent skills; they use only the commands in `standards/CLI.md` | — |
 | `conformance/` | Checks any backend runs: the CLI checks and the page drive | `conformance/README.md` |
@@ -131,8 +131,8 @@ node --check <each touched .js or .mjs file>
 
 ## Conventions for every part
 
-- Skills script the mechanical parts of the review file; an agent writes only
-  the what/why/how explanations.
+- Agents write a review's files to the shapes the standard gives; commands
+  do only what needs the repository.
 - The standard and the page know no backend: nothing in `standards/`, `ux/`,
   `skills/` or `conformance/` names a backend's language, paths or commands
   other than `review-helper`.

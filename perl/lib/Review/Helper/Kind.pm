@@ -1,4 +1,4 @@
-package Review::Helper::Split;
+package Review::Helper::Kind;
 use v5.36;
 
 our $VERSION = '0.003';
@@ -71,52 +71,6 @@ sub lines($class, $text) {
     return \@lines;
 }
 
-# Lay out an agent's units as the file's sections. A run of lines in no unit
-# must be all blank: it joins the section holding the line before it (the
-# line after it at the top of the file), in code or documentation like that
-# line. Units must not share lines. No units: the file is left whole.
-sub assemble($class, $units, $lines) {
-    my @sections = map { +{%$_} } @$units or return [];
-
-    my (@owner, @code);
-    for my $section (@sections) {
-        $owner[$_] = $code[$_] = $section for map { $_->[0] .. $_->[1] } @{$section->{ranges}};
-        $owner[$_] = $section             for map { $_->[0] .. $_->[1] } @{$section->{doc_ranges}};
-    }
-
-    for my $run (@{$class->to_ranges(grep { !$owner[$_] } 1 .. scalar @$lines)}) {
-        my ($first, $final) = @$run;
-        my ($text) = grep { $lines->[$_ - 1] =~ m/\S/ } $first .. $final;
-        croak "Line $text is in no section" if defined $text;
-
-        my $next = $first > 1 ? $first - 1 : $final + 1;
-        my $host = $owner[$next] or next;
-        my $part = $code[$next] ? 'ranges' : 'doc_ranges';
-        $host->{$part} = $class->to_ranges((map { $_->[0] .. $_->[1] } @{$host->{$part}}), $first .. $final);
-    }
-
-    return [sort { $class->_first_line($a) <=> $class->_first_line($b) } @sections];
-}
-
-sub _first_line($class, $section) {
-    my $first = $section->{ranges}->[0]->[0];
-    my $doc   = $section->{doc_ranges}->[0];
-    return $doc && $doc->[0] < $first ? $doc->[0] : $first;
-}
-
-sub to_ranges($class, @lines) {
-    my @ranges;
-    for my $line (sort { $a <=> $b } @lines) {
-        if (@ranges && $ranges[-1]->[1] + 1 == $line) {
-            $ranges[-1]->[1] = $line;
-        }
-        else {
-            push @ranges => [$line, $line];
-        }
-    }
-    return \@ranges;
-}
-
 1;
 
 __END__
@@ -127,47 +81,27 @@ __END__
 
 =head1 NAME
 
-Review::Helper::Split - Pick a file's kind and lay out an agent's sections.
+Review::Helper::Kind - Pick a file's kind.
 
 =head1 DESCRIPTION
 
-The tool does not split code itself: the agent filling the review names a
-file's sections through the fill sheet (see "Sections" in the format
-specification, F<standards/FORMAT.md> in the share directory), covering every
-line of the file or none. This module lays out those sections, and picks each
-file's kind for highlighting and images.
-
-A section is a hashref:
-
-    {
-        name       => 'sub foo',
-        package    => 'Foo::Bar' | undef,
-        ranges     => [[$start, $end], ...],    # code lines, 1-based, inclusive
-        doc_ranges => [[$start, $end], ...],    # its documentation
-    }
-
-Sections must not share lines. A run of lines in no section must be all
-blank; it joins the section holding the line before it, as code or
-documentation like that line; at the top of the file it joins the section
-holding the line after it.
-
-Sections come back in file order of their first line, code or documentation.
+Picks each file's kind, for highlighting and images, and splits text into
+lines.
 
 =head1 SYNOPSIS
 
-    use Review::Helper::Split;
+    use Review::Helper::Kind;
 
-    my $kind     = Review::Helper::Split->kind_for('lib/Foo.pm', $first_line);
-    my $lines    = Review::Helper::Split->lines($text);
-    my $sections = Review::Helper::Split->assemble(\@units, $lines);
+    my $kind     = Review::Helper::Kind->kind_for('lib/Foo.pm', $first_line);
+    my $lines    = Review::Helper::Kind->lines($text);
 
 =head1 PUBLIC METHODS
 
 =over 4
 
-=item $kind = Review::Helper::Split->kind_for($path)
+=item $kind = Review::Helper::Kind->kind_for($path)
 
-=item $kind = Review::Helper::Split->kind_for($path, $first_line)
+=item $kind = Review::Helper::Kind->kind_for($path, $first_line)
 
 Returns the file's kind: C<perl>, C<javascript>, C<typescript>, C<css>,
 C<html>, C<xml>, C<markdown>, C<shell>, C<sql>, C<json>, C<yaml>, C<ini>,
@@ -180,22 +114,10 @@ a shell (C<sh>, C<bash>, C<zsh>, C<ksh>, C<dash>, C<ash>), Node, Python or
 Ruby, run directly or through C<env>. Whether a file is binary is decided by
 the caller.
 
-=item $lines = Review::Helper::Split->lines($text)
+=item $lines = Review::Helper::Kind->lines($text)
 
 Returns the lines of C<$text> without their newlines. A final newline does
 not start another line.
-
-=item $sections = Review::Helper::Split->assemble(\@units, \@lines)
-
-Copies of the units (each with C<ranges> and C<doc_ranges>, sorted, sharing
-no line) for a file of C<@lines> (as C<lines()> gives them), with the blank
-runs described above joined to them. Croaks when a line in no unit is not
-blank, unless there are no units: then the file is left whole, with no
-sections.
-
-=item $ranges = Review::Helper::Split->to_ranges(@lines)
-
-The line numbers as a sorted range list, C<[[$start, $end], ...]>.
 
 =back
 

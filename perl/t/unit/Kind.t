@@ -2,9 +2,9 @@
 use v5.36;
 use Test2::V0;
 
-use Review::Helper::Split;
+use Review::Helper::Kind;
 
-my $CLASS = 'Review::Helper::Split';
+my $CLASS = 'Review::Helper::Kind';
 
 subtest kind_for => sub {
     is($CLASS->kind_for('lib/Foo.pm'),      'perl',       "module");
@@ -80,39 +80,6 @@ subtest lines => sub {
     is($CLASS->lines("a\nb\n"),  ['a', 'b'],    "final newline");
     is($CLASS->lines("a\nb"),    ['a', 'b'],    "no final newline");
     is($CLASS->lines("a\n\n\n"), ['a', '', ''], "blank lines at the end");
-};
-
-subtest assemble => sub {
-    my $units = [
-        {name => 'b', package => 'P', ranges => [[3, 4]], doc_ranges => [[6, 6]]},
-        {name => 'a', package => 'P', ranges => [[2, 2]], doc_ranges => [[1, 1]]},
-    ];
-
-    is(
-        $CLASS->assemble($units, [('x') x 4, '', 'doc', '']),
-        [
-            {name => 'a', package => 'P', ranges => [[2, 2]], doc_ranges => [[1, 1]]},
-            {name => 'b', package => 'P', ranges => [[3, 5]], doc_ranges => [[6, 7]]},
-        ],
-        "sections in file order; a blank run joins the code or documentation before it",
-    );
-    is($units->[0]->{ranges}, [[3, 4]], "the units given are not changed");
-
-    is(
-        $CLASS->assemble([{name => 'a', package => undef, ranges => [[3, 3]], doc_ranges => []}], ['', ' ', 'a']),
-        [{name => 'a', package => undef, ranges => [[1, 3]], doc_ranges => []}],
-        "a blank run at the top of the file joins the section after it",
-    );
-
-    like(
-        dies { $CLASS->assemble([{name => 'a', package => undef, ranges => [[1, 1]], doc_ranges => []}], ['a', '', 'b']) },
-        qr/Line 3 is in no section/,
-        "a line with text in no section is an error, named by that line",
-    );
-    is($CLASS->assemble([], ['a', '', 'b']), [], "no units: the file is left whole");
-    is($CLASS->assemble([], []),             [], "empty text has no sections");
-
-    is($CLASS->to_ranges(5, 1, 3, 2), [[1, 3], [5, 5]], "to_ranges sorts and joins lines");
 };
 
 done_testing;

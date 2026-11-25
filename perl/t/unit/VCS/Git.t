@@ -48,14 +48,11 @@ subtest find => sub {
     is($linked->git_dir,    "$dir/.git/worktrees/" . ($wt =~ s{.*/}{}r), 'linked worktree git dir');
     is($linked->common_dir, "$dir/.git",                                 'linked worktree shares the common dir');
 
-    my $wt_git = "$dir/.git/worktrees/" . ($wt =~ s{.*/}{}r);
-    is($linked->state_dir,        "$wt_git/review-helper",   'a linked worktree has its own state directory');
-    is($linked->shared_state_dir, "$dir/.git/review-helper", 'and shares the common one');
-    ok($linked->is_internal_path("$wt_git/review-helper/x.sqlite"), 'its git directory is internal');
-    ok($linked->is_internal_path("$dir/.git/review-helper/r.json"), 'and so is the common one');
+    is($linked->main_root, $dir, 'a linked worktree knows the main one');
+    is($repo->main_root,   $dir, 'the main worktree is its own');
 
-    my $wt_file = $linked->state_dir . '/x.sqlite';
-    mkdir($linked->state_dir);
+    my $wt_git  = "$dir/.git/worktrees/" . ($wt =~ s{.*/}{}r);
+    my $wt_file = "$wt_git/x.sqlite";
     is(Review::Helper::VCS->detect($wt_file)->root, $wt, 'root from inside a linked worktree git directory');
     run_git($dir, qw/worktree remove --force/, $wt);
 
@@ -64,8 +61,7 @@ subtest find => sub {
     SKIP: {
         skip 'git worktree add --relative-paths needs git 2.48', 1 if $major < 2 || ($major == 2 && $minor < 48);
         run_git($dir, qw/worktree add -q --relative-paths/, $rel);
-        my $rel_dir = Review::Helper::VCS->detect($rel)->state_dir;
-        mkdir($rel_dir);
+        my $rel_dir = Review::Helper::VCS->detect($rel)->git_dir;
         is(Review::Helper::VCS->detect("$rel_dir/x.sqlite")->root, $rel, 'root from inside the git directory of a worktree added with relative paths');
         run_git($dir, qw/worktree remove --force/, $rel);
     }
@@ -92,9 +88,8 @@ subtest find_submodule => sub {
     my $sm = Review::Helper::VCS->detect("$super/sm");
     is($sm->root, "$super/sm", 'submodule worktree');
 
-    my $sm_dir = $sm->state_dir;
-    like($sm_dir, qr{/\.git/modules/sm/review-helper\z}, 'its git directory is inside the superproject');
-    mkdir($sm_dir);
+    my $sm_dir = $sm->git_dir;
+    like($sm_dir, qr{/\.git/modules/sm\z}, 'its git directory is inside the superproject');
     my $inside = Review::Helper::VCS->detect("$sm_dir/x.sqlite");
     is($inside->root,    "$super/sm",              'root from inside a submodule git directory');
     is($inside->git_dir, "$super/.git/modules/sm", 'its git dir');
@@ -133,19 +128,8 @@ subtest revisions => sub {
 
     is($repo->revisions($root, $third), [{revision => $second, parents => [$root]}, {revision => $third, parents => [$second]}], 'revisions oldest first, with their parents');
 
-    is($repo->revision_name('HEAD'),  'main', 'a branch names HEAD');
-    is($repo->revision_name('main'),  'main', 'a branch names itself');
-    is($repo->revision_name($second), undef,  'a sha is no name');
-    is($repo->revision_name('--all'), undef,  'an option is no name');
-};
-
-subtest state => sub {
-    is($repo->state_dir,        "$dir/.git/review-helper", 'state directory in the git directory');
-    is($repo->shared_state_dir, "$dir/.git/review-helper", 'shared one in the common directory');
-
-    ok($repo->is_internal_path("$dir/.git/review-helper/x.sqlite"), 'a file in the git directory is internal');
-    ok(!$repo->is_internal_path("$dir/x.sqlite"),                   'one in the worktree is not');
-    ok(!$repo->is_internal_path("$dir/.git"),                       'nor the git directory itself');
+    is($repo->merge_base($second, $third),                 $second, 'the merge base of a commit and its descendant');
+    is($repo->merge_base($third,  $repo->resolve('HEAD')), $third,  'of a commit and itself');
 };
 
 subtest revision_info => sub {
@@ -162,13 +146,6 @@ subtest revision_info => sub {
         'root commit',
     );
     is($repo->revision_info($second)->{parent}, $root, 'first parent');
-};
-
-subtest change_id => sub {
-    like($repo->change_id($second), qr/^[0-9a-f]{40}$/, 'the change id');
-    my $empty = commit_file($dir, 'Empty');
-    is($repo->change_id($empty), undef, 'empty commit has no change id');
-    run_git($dir, qw/reset -q --hard HEAD~1/);
 };
 
 subtest changes => sub {
@@ -248,48 +225,26 @@ subtest file => sub {
     is($repo->file_id($third, 'c.txt'), $repo->file_id($second, 'a.txt'), 'same content, same id');
     isnt($repo->file_id($root, 'a.txt'), $repo->file_id($second, 'a.txt'), 'other content, other id');
     is($repo->file_id($second, 'img.bin'), undef, 'absent at that commit');
-};
 
-subtest pins => sub {
-    is($repo->pin_name('abc', 1), 'refs/review-helper/abc/1', 'a pin is a ref');
-    $repo->pin($repo->pin_name('abc', $_->[0]), $_->[1]) for [1, $root], [2, $second];
-    $repo->pin('refs/review-helper/abcd/1', $root);
-    is($repo->pins('abc'),                         ['refs/review-helper/abc/1', 'refs/review-helper/abc/2'], 'pinned, not another review\'s');
-    is($repo->resolve('refs/review-helper/abc/1'), $root,                                                    'pin points at the commit');
+    is($repo->files($second), ['a.txt', 'lib/b.txt'], 'the files at a commit');
+    my $blob = $repo->file_id($root, 'a.txt');
+    ok($repo->has_blob($blob),     'a blob is there');
+    ok(!$repo->has_blob('0' x 40), 'an unknown id is not');
+    ok(!$repo->has_blob($root),    'a commit is not a blob');
+    is($repo->blob($blob), "one\ntwo\nthree\n", 'the content of a blob');
+    like(dies { $repo->blob('0' x 40) }, qr/No content with id/, 'no such blob');
 
-    $repo->unpin('refs/review-helper/abc/1');
-    is($repo->pins('abc'), ['refs/review-helper/abc/2'], 'unpinned');
-    $repo->unpin($_) for @{$repo->pins('abc')}, 'refs/review-helper/abcd/1';
+    TestRepo::write_file($dir, 'wip.txt', "work in progress\n");
+    my $wip = $repo->hash_file('wip.txt');
+    ok($repo->has_blob($wip), 'an uncommitted file is stored');
+    is($repo->blob($wip), "work in progress\n", 'with its content');
+    unlink("$dir/wip.txt");
+    like(dies { $repo->hash_file('wip.txt') }, qr/No such file/, 'a missing file');
 };
 
 subtest parents => sub {
     is($repo->parents($second), [$root], 'one parent');
     is($repo->parents($root),   [],      'a root commit has none');
-};
-
-subtest resolution => sub {
-    my $mdir = make_repo();
-    commit_file($mdir, 'Start', 'f.txt' => "a\nb\nc\n");
-    run_git($mdir, qw/checkout -q -b side/);
-    commit_file($mdir, 'Side', 'f.txt' => "a\nB-side\nc\n");
-    run_git($mdir, qw/checkout -q main/);
-    commit_file($mdir, 'Main', 'f.txt' => "a\nB-main\nc\n");
-    ok(!eval { run_git($mdir, qw/merge -q side/); 1 }, 'the merge conflicts');
-    my $merge = commit_file($mdir, 'Merge side', 'f.txt' => "a\nB-both\nc\n");
-    my $mrepo = Review::Helper::VCS->detect($mdir);
-
-    is(scalar(@{$mrepo->parents($merge)}),                       2,  'a merge has two parents');
-    is($mrepo->resolution_changes($mrepo->parents($merge)->[0]), [], 'a commit that is not a merge has none');
-    SKIP: {
-        skip 'remerge diffs need git 2.36', 3 unless $mrepo->_has_remerge_diff;
-        is($mrepo->resolution_changes($merge),              [{path => 'f.txt', old_path => undef, status => 'M', submodule => 0}], 'the resolved file');
-        is($mrepo->resolution_changes($merge, ['nothing']), [],                                                                    'path specs limit it');
-        like($mrepo->resolution_diff($merge, 'f.txt'), qr/^-<<<<<<< .*^\+B-both$/ms, 'the diff runs from the conflict to the resolution');
-    }
-
-    my $old = mock 'Review::Helper::VCS::Git' => (override => [_git => sub ($self, @args) { "git version 2.35.4\n" }]);
-    ok(!Review::Helper::VCS->detect($mdir)->_has_remerge_diff, 'git 2.35 has none');
-    is(Review::Helper::VCS->detect($mdir)->resolution_changes($merge), [], 'so a merge shows no resolutions');
 };
 
 subtest running_git => sub {
@@ -332,7 +287,7 @@ subtest running_git => sub {
     {
         local *STDIN;
         open(STDIN, '<', \"") or die "open: $!";
-        like($rrepo->change_id($revision), qr/^[0-9a-f]{40}$/, 'input reaches git when STDIN is not descriptor 0');
+        is($rrepo->resolve($revision), $revision, 'git runs when STDIN is not descriptor 0');
     }
 
     run_git($rdir, qw/config --unset user.name/);

@@ -1,0 +1,394 @@
+package Review::Helper::Store;
+use v5.36;
+
+our $VERSION = '0.003';
+
+use Carp qw/croak/;
+use Cpanel::JSON::XS();
+use File::Temp();
+use Path::Tiny qw/path/;
+
+use Review::Helper::Util qw/gen_uuid now/;
+
+use Object::HashBase qw{
+    <vcs
+    <dir
+    <name
+    <reviews_dir
+};
+
+# Pretty and sorted, so a reviews worktree diffs and merges line by line.
+my $JSON = Cpanel::JSON::XS->new->utf8->canonical->pretty;
+
+my $ID = qr/\A[0-9A-Za-z][0-9A-Za-z._-]*\z/;
+
+sub init($self) {
+    croak "'vcs' is a required attribute" unless $self->{+VCS};
+    croak "'dir' is a required attribute" unless $self->{+DIR};
+
+    my $dir = path($self->{+DIR});
+    $self->{+DIR} = $dir->stringify;
+    $self->{+NAME}        //= $dir->basename;
+    $self->{+REVIEWS_DIR} //= $dir->parent->stringify;
+}
+
+sub reviews_dir_of($class, $vcs) { path($vcs->main_root)->child('reviews')->stringify }
+
+# A review by name, under the main worktree's reviews/, or by the path of its
+# directory.
+sub find($class, $vcs, $which) {
+    croak "No review given" unless defined($which) && length($which);
+
+    my $dir = -f path($which)->child('review.json') ? path($which)->realpath : undef;
+    unless ($dir) {
+        croak "No review directory '$which' (it has no review.json)" if $which =~ m{/};
+        croak "Bad review name '$which'" unless $which                         =~ $ID;
+        $dir = path($class->reviews_dir_of($vcs))->child($which);
+        croak "No review '$which': $dir has no review.json" unless -f $dir->child('review.json');
+    }
+
+    return $class->new(vcs => $vcs, dir => $dir->stringify);
+}
+
+sub review($self) { $self->read_json(path($self->{+DIR})->child('review.json')) }
+
+sub guide($self) {
+    my $file = path($self->{+DIR})->child('guide.json');
+    return -f $file ? $self->read_json($file) : [];
+}
+
+sub notes($self)      { $self->records('notes') }
+sub discussion($self) { $self->records('discussion') }
+
+sub note($self, $id)    { $self->record('notes',      $id) }
+sub comment($self, $id) { $self->record('discussion', $id) }
+
+# The commits under review, oldest first, and the revision they start from.
+# A target with a base reviews base..head, starting where head left base; one
+# without reviews head alone.
+sub target($self) {
+    my $vcs    = $self->{+VCS};
+    my $review = $self->review;
+    croak "review.json has no 'head'" unless defined($review->{head}) && !ref($review->{head});
+
+    my $head = $vcs->resolve($review->{head});
+    my ($start, $commits);
+    if (defined $review->{base}) {
+        my $base = $vcs->resolve($review->{base});
+        $start   = $vcs->merge_base($base, $head) // $vcs->empty_revision;
+        $commits = $vcs->revisions($base, $head);
+    }
+    else {
+        $start   = $vcs->parents($head)->[0] // $vcs->empty_revision;
+        $commits = [{revision => $head, parents => $vcs->parents($head)}];
+    }
+
+    return {start => $start, head => $head, commits => $commits};
+}
+
+# Every reviewer's seen marks: note id => [{reviewer, time}].
+sub seen($self) {
+    my %seen;
+    for my $file (sort { $a cmp $b } $self->_json_files('seen')) {
+        my $marks = eval { $self->read_json($file) } // next;
+        next unless ref($marks) eq 'HASH' && ref($marks->{notes}) eq 'HASH';
+        push @{$seen{$_}} => {reviewer => $marks->{reviewer}, time => $marks->{notes}{$_}} for sort keys %{$marks->{notes}};
+    }
+    return \%seen;
+}
+
+# Shared by every review: keyed by the content's id, so any commit with that
+# content uses it.
+sub breakdown($self, $blob) {
+    return undef unless defined($blob) && $blob =~ m/\A[0-9a-f]{4,64}\z/;
+    my $file = path($self->{+REVIEWS_DIR})->child('breakdowns', "$blob.json");
+    return -f $file ? $self->read_json($file) : undef;
+}
+
+sub add_note($self, %fields)    { $self->_add('notes',      %fields) }
+sub add_comment($self, %fields) { $self->_add('discussion', %fields) }
+
+# An anchor for a file at a revision, or as it is in the working tree when no
+# revision is given (its content stored, so code not yet committed can be
+# anchored). Lines are given as "3-5,9".
+sub make_anchor($self, $path, $rev = undef, $lines = undef) {
+    my $vcs  = $self->{+VCS};
+    my $blob = defined($rev) ? $vcs->file_id($vcs->resolve($rev), $path) : $vcs->hash_file($path);
+    croak "No file '$path' at '$rev'" unless defined($blob) && $vcs->has_blob($blob);
+
+    my %anchor = (path => $path, blob => $blob);
+    $anchor{lines} = $self->parse_lines($lines) if defined $lines;
+    return \%anchor;
+}
+
+sub parse_lines($self, $text) {
+    my @ranges;
+    for my $part (split m/\s*,\s*/ => $text) {
+        croak "Bad line range '$part' in '$text': give lines as 3-5,9" unless $part =~ m/\A([1-9][0-9]*)(?:-([1-9][0-9]*))?\z/ && ($2 // $1) >= $1;
+        push @ranges => [$1 + 0, ($2 // $1) + 0];
+    }
+    croak "No lines in '$text'" unless @ranges;
+    return \@ranges;
+}
+
+sub update_comment($self, $id, %fields) {
+    my $comment = $self->comment($id) // croak "No comment '$id'";
+    delete $comment->{id};
+    $self->write_json($self->_record_file('discussion', $id), {%$comment, %fields, edited => now()});
+    return;
+}
+
+sub set_seen($self, $reviewer, $note_id, $seen) {
+    my $file  = path($self->{+DIR})->child('seen', $self->_slug($reviewer) . '.json');
+    my $marks = -f $file ? $self->read_json($file) : {};
+    $marks->{reviewer} = $reviewer;
+    if ($seen) { $marks->{notes}{$note_id} //= now() }
+    else       { delete $marks->{notes}{$note_id} }
+    $self->write_json($file, $marks);
+    return;
+}
+
+# Every record of a kind, oldest first, each with its id (its file name). A
+# file that does not parse is left out; Review::Helper::Check reports it.
+sub records($self, $kind) {
+    my @records;
+    for my $file ($self->_json_files($kind)) {
+        my $record = eval { $self->read_json($file) };
+        next unless ref($record) eq 'HASH';
+        push @records => {%$record, id => $file->basename('.json')};
+    }
+    return [sort { ($a->{time} // 0) <=> ($b->{time} // 0) || $a->{id} cmp $b->{id} } @records];
+}
+
+sub record($self, $kind, $id) {
+    return undef unless defined($id) && $id =~ $ID;
+    my $file = $self->_record_file($kind, $id);
+    return undef unless -f $file;
+    my $record = $self->read_json($file);
+    return ref($record) eq 'HASH' ? {%$record, id => $id} : undef;
+}
+
+sub read_json($self, $file) {
+    my $bytes = path($file)->slurp_raw;
+    my $data;
+    my $ok = eval { $data = $JSON->decode($bytes); 1 };
+    croak "$file is not valid JSON: $@" unless $ok;
+    return $data;
+}
+
+# Written beside the target and renamed over it, so a reader never sees half
+# a file.
+sub write_json($self, $file, $data) {
+    $file = path($file);
+    $file->parent->mkdir;
+    my $tmp = File::Temp->new(DIR => $file->parent->stringify, TEMPLATE => '.tmp-XXXXXX', UNLINK => 0);
+    print $tmp $JSON->encode($data);
+    close($tmp)                              or die "Cannot write $tmp: $!";
+    rename($tmp->filename, $file->stringify) or die "Cannot rename $tmp to $file: $!";
+    return;
+}
+
+sub _add($self, $kind, %fields) {
+    my $id = gen_uuid();
+    $self->write_json($self->_record_file($kind, $id), {time => now(), %fields});
+    return $id;
+}
+
+sub _record_file($self, $kind, $id) { path($self->{+DIR})->child($kind, "$id.json") }
+
+sub _json_files($self, $kind) {
+    my $dir = path($self->{+DIR})->child($kind);
+    return () unless -d $dir;
+    return sort { $a cmp $b } $dir->children(qr/\A[^.].*\.json\z/);
+}
+
+sub _slug($self, $text) {
+    my $slug = $text =~ s/[^A-Za-z0-9._-]+/-/gr;
+    $slug =~ s/\A[-.]+|-+\z//g;
+    return length($slug) ? $slug : 'unknown';
+}
+
+1;
+
+__END__
+
+=pod
+
+=encoding UTF-8
+
+=head1 NAME
+
+Review::Helper::Store - Read and write a review's directory.
+
+=head1 DESCRIPTION
+
+A review is a directory of JSON files, by default
+F<reviews/E<lt>nameE<gt>/> at the root of the repository's main worktree,
+shared by every worktree. The format specification gives each file's shape;
+this module reads them and writes the records the tools add. Breakdowns are
+shared by every review, in F<reviews/breakdowns/E<lt>blobE<gt>.json>.
+
+Records (notes and discussion) are one file each, named by their id, so
+nothing two writers add can collide. Every write goes to a temporary file
+that is renamed into place. Records that do not parse are skipped when read;
+L<Review::Helper::Check> reports them.
+
+=head1 SYNOPSIS
+
+    use Review::Helper::Store;
+
+    my $store  = Review::Helper::Store->find($vcs, 'my-branch');
+    my $target = $store->target;    # {start, head, commits}
+    my $notes  = $store->notes;
+
+    my $id = $store->add_comment(author => $who, body => $text);
+
+=head1 ATTRIBUTES
+
+=over 4
+
+=item $vcs = $store->vcs()
+
+The repository, a L<Review::Helper::VCS>.
+
+=item $dir = $store->dir()
+
+The review's directory.
+
+=item $name = $store->name()
+
+The review's name, its directory's name.
+
+=item $dir = $store->reviews_dir()
+
+The directory holding the review, and the shared breakdowns.
+
+=back
+
+=head1 PUBLIC METHODS
+
+=over 4
+
+=item $dir = Review::Helper::Store->reviews_dir_of($vcs)
+
+The F<reviews/> directory at the root of the main worktree.
+
+=item $store = Review::Helper::Store->find($vcs, $name_or_dir)
+
+The review named C<$name_or_dir> in the main worktree's F<reviews/>, or the
+one in the directory C<$name_or_dir> when that holds a F<review.json>.
+Croaks when there is none.
+
+=item $review = $store->review()
+
+The parsed F<review.json>.
+
+=item $steps = $store->guide()
+
+The parsed F<guide.json>, or an empty list when there is none.
+
+=item $notes = $store->notes()
+
+=item $comments = $store->discussion()
+
+Every note or comment, oldest first, each with its C<id>.
+
+=item $note = $store->note($id)
+
+=item $comment = $store->comment($id)
+
+One record with its C<id>, or undef when there is none.
+
+=item $target = $store->target()
+
+The review's commits: C<< {start, head, commits} >>. C<head> is the
+revision F<review.json>'s C<head> names. With a C<base>, C<commits> are
+those in C<head> but not C<base>, oldest first, as
+L<Review::Helper::VCS/revisions> gives them, and C<start> is where C<head>
+left C<base>. Without one, C<commits> is C<head> alone and C<start> its
+first parent. C<start> is the empty revision when there is nothing before.
+
+=item $seen = $store->seen()
+
+Every reviewer's seen marks, by note id: C<< { $id => [{reviewer, time}] } >>.
+
+=item $blocks = $store->breakdown($blob)
+
+The breakdown of the content with that id, or undef when there is none.
+
+=item $id = $store->add_note(%fields)
+
+=item $id = $store->add_comment(%fields)
+
+Write a new record and return its id. C<time> defaults to now.
+
+=item $anchor = $store->make_anchor($path)
+
+=item $anchor = $store->make_anchor($path, $rev, $lines)
+
+An anchor C<< {path, blob, lines} >> for the file at C<$path> (relative to
+the repository root) in revision C<$rev>, or, without one, as it is in the
+working tree, whose content is then stored in the repository. C<$lines>,
+when given, is a list like C<3-5,9>. Croaks when there is no such file.
+
+=item $ranges = $store->parse_lines($text)
+
+A line list like C<3-5,9> as ranges, C<[[3, 5], [9, 9]]>. Croaks on anything
+else.
+
+=item $store->update_comment($id, %fields)
+
+Replace those fields of a comment and set its C<edited> time.
+
+=item $store->set_seen($reviewer, $note_id, $bool)
+
+Mark a note seen, or not, by a reviewer. Each reviewer has a file of their
+own under F<seen/>.
+
+=item $records = $store->records($kind)
+
+=item $record = $store->record($kind, $id)
+
+Records of a kind (C<notes> or C<discussion>), as C<notes> and C<note> give
+them.
+
+=item $data = $store->read_json($file)
+
+=item $store->write_json($file, $data)
+
+Read or write one JSON file. Writes create the directory, and replace the
+file in one rename.
+
+=back
+
+=head1 SOURCE
+
+The source code repository for Review-Helper can be found at
+L<https://github.com/exodist/Review-Helper>.
+
+=head1 MAINTAINERS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 AUTHORS
+
+=over 4
+
+=item Chad Granum E<lt>exodist7@gmail.comE<gt>
+
+=back
+
+=head1 COPYRIGHT
+
+Copyright Chad Granum E<lt>exodist7@gmail.comE<gt>.
+
+This program is free software; you can redistribute it and/or
+modify it under the same terms as Perl itself.
+
+See L<https://dev.perl.org/licenses/>
+
+=cut

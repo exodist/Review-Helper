@@ -50,15 +50,15 @@ sub find($class, $path) {
     return $class->new(root => $root, git_dir => $git_dir, common_dir => $common_dir);
 }
 
-sub state_dir($self)        { $self->_git_path('review-helper') }
-sub shared_state_dir($self) { path($self->{+COMMON_DIR})->child('review-helper')->stringify }
-
-sub is_internal_path($self, $path) {
-    return !!grep { path($_)->subsumes($path) && path($_) ne path($path) } $self->{+GIT_DIR}, $self->{+COMMON_DIR};
+# The first worktree git lists is the main one.
+sub main_root($self) {
+    my ($first) = split /\n/ => $self->_git(qw/worktree list --porcelain/);
+    croak "A bare repository has no main worktree" unless $first =~ m/\Aworktree (.+)\z/;
+    return decode('UTF-8', $1);
 }
 
 sub resolve($self, $rev) {
-    my ($out, $exit, $err) = $self->_run($self->{+ROOT}, undef, qw/rev-parse --verify --quiet --end-of-options/, "$rev^{commit}");
+    my ($out, $exit, $err) = $self->_run($self->{+ROOT}, qw/rev-parse --verify --quiet --end-of-options/, "$rev^{commit}");
     croak "Unknown revision '$rev'"  if $exit == 1;
     die "git rev-parse failed: $err" if $exit;
     chomp($out);
@@ -73,6 +73,14 @@ sub empty_revision($self) {
     };
 }
 
+sub merge_base($self, $one, $two) {
+    my ($out, $exit, $err) = $self->_run($self->{+ROOT}, qw/merge-base --end-of-options/, $one, $two);
+    return undef                      if $exit == 1;
+    die "git merge-base failed: $err" if $exit;
+    chomp($out);
+    return $out;
+}
+
 sub has_revision($self, $sha) {
     return $self->_predicate(qw/rev-parse --verify --quiet --end-of-options/, "$sha^{commit}");
 }
@@ -81,15 +89,6 @@ sub has_revision($self, $sha) {
 sub revisions($self, $base, $head) {
     my $out = $self->_git(qw/rev-list --reverse --topo-order --parents --end-of-options/, "$base..$head");
     return [map { my ($sha, @parents) = split / /; +{revision => $sha, parents => \@parents} } split /\n/ => $out];
-}
-
-# The branch or tag name $rev stands for: not a detached HEAD, nor an
-# option git would read.
-sub revision_name($self, $rev) {
-    return undef if $rev =~ m/^-/;
-    my ($name) = split /\n/ => $self->_git(qw/rev-parse --abbrev-ref/, $rev);
-    return undef if !defined($name) || $name eq 'HEAD';
-    return $name;
 }
 
 sub revision_info($self, $sha) {
@@ -106,16 +105,6 @@ sub revision_info($self, $sha) {
         author   => $author,
         authored => $authored + 0,
     };
-}
-
-sub change_id($self, $sha) {
-    my $diff = $self->_git('diff', @DIFF_OPTIONS, $self->_parent_or_empty($sha), $sha);
-    return undef unless length $diff;
-
-    my ($out, $exit, $err) = $self->_run($self->{+ROOT}, $diff, qw/patch-id --stable/);
-    die "git patch-id failed: $err" if $exit;
-    my ($id) = split / / => $out;
-    return $id;
 }
 
 sub range_changes($self, $from, $to, $paths = undef) {
@@ -136,15 +125,6 @@ sub range_diff($self, $from, $to, $path, $old_path = undef) {
     return $self->_git('diff', @DIFF_OPTIONS, $from, $to, '--', $self->_file_pathspecs($path, $old_path));
 }
 
-sub resolution_changes($self, $sha, $paths = undef) {
-    return [] unless $self->_has_remerge_diff && @{$self->parents($sha)} > 1;
-    return $self->_parse_raw($self->_git(qw/show --no-show-signature --no-abbrev --format= --remerge-diff -r -z -M --raw --end-of-options/, $sha, '--', @{$paths // []}));
-}
-
-sub resolution_diff($self, $sha, $path, $old_path = undef) {
-    return $self->_git(qw/show --no-show-signature --format= --remerge-diff -r -p/, @DIFF_OPTIONS, '--end-of-options', $sha, '--', $self->_file_pathspecs($path, $old_path));
-}
-
 sub parents($self, $sha) {
     my (undef, @parents) = split ' ' => $self->_git(qw/rev-list --parents -n 1 --end-of-options/, $sha);
     return \@parents;
@@ -153,29 +133,47 @@ sub parents($self, $sha) {
 # One run when the file is there; on a failure, a second finds out whether
 # it is absent or git failed.
 sub file($self, $sha, $path) {
-    my ($out, $exit, $err) = $self->_run($self->{+ROOT}, undef, qw/cat-file blob/, "$sha:$path");
+    my ($out, $exit, $err) = $self->_run($self->{+ROOT}, qw/cat-file blob/, "$sha:$path");
     return $out  unless $exit;
     return undef unless defined $self->_blob($sha, $path);
     die "git cat-file failed: $err";
 }
 
 sub file_id($self, $sha, $path) {
-    my ($out, $exit, $err) = $self->_run($self->{+ROOT}, undef, qw/rev-parse --verify --quiet --end-of-options/, "$sha:$path");
+    my ($out, $exit, $err) = $self->_run($self->{+ROOT}, qw/rev-parse --verify --quiet --end-of-options/, "$sha:$path");
     return undef                     if $exit == 1;
     die "git rev-parse failed: $err" if $exit;
     chomp($out);
     return $out;
 }
 
-sub pin_name($self, $review_id, $number) { "refs/review-helper/$review_id/$number" }
+# Files only: a submodule entry is a commit, a symlink is still a blob.
+sub files($self, $sha) {
+    my @paths;
+    for my $entry (split /\0/ => $self->_git(qw/ls-tree -r -z --full-tree --end-of-options/, $sha)) {
+        my ($info, $path) = split /\t/ => $entry, 2;
+        push @paths => decode('UTF-8', $path) if (split / / => $info)[1] eq 'blob';
+    }
+    return [sort @paths];
+}
 
-sub pin($self, $ref, $sha) { $self->_git('update-ref', $ref, $sha); return }
-sub unpin($self, $ref) { $self->_git(qw/update-ref -d/, $ref); return }
+sub has_blob($self, $id) {
+    return 0 unless defined($id) && $id =~ m/\A[0-9a-f]{4,64}\z/;
+    my ($type, $exit) = $self->_run($self->{+ROOT}, qw/cat-file -t/, $id);
+    return !$exit && $type eq "blob\n" ? 1 : 0;
+}
 
-# for-each-ref matches a prefix by path components, so check it whole.
-sub pins($self, $review_id) {
-    my $prefix = "refs/review-helper/$review_id/";
-    return [grep { index($_, $prefix) == 0 } split /\n/ => $self->_git(qw/for-each-ref --format=%(refname)/, $prefix)];
+sub blob($self, $id) {
+    croak "No content with id '$id'" unless $self->has_blob($id);
+    return $self->_git(qw/cat-file blob/, $id);
+}
+
+sub hash_file($self, $path) {
+    my $file = path($self->{+ROOT})->child($path);
+    croak "No such file: $path" unless -f $file;
+    my $out = $self->_git(qw/hash-object -w --/, $file->stringify);
+    chomp($out);
+    return $out;
 }
 
 # Unlike every other git run here, this one reads the user's configuration:
@@ -194,14 +192,8 @@ sub user($self) {
 }
 
 sub _git($self, @args) {
-    my ($out, $exit, $err) = $self->_run($self->{+ROOT}, undef, @args);
+    my ($out, $exit, $err) = $self->_run($self->{+ROOT}, @args);
     die "git @args failed: $err" if $exit;
-    return $out;
-}
-
-sub _git_path($self, $name) {
-    my $out = $self->_git(qw/rev-parse --path-format=absolute --git-path/, $name);
-    chomp($out);
     return $out;
 }
 
@@ -211,26 +203,17 @@ sub _file_pathspecs($self, $path, $old_path = undef) {
     return map { ":(literal)$_" } defined($old_path) ? ($old_path, $path) : ($path);
 }
 
-# git 2.36 added --remerge-diff. show, not diff-tree: diff-tree dies with a BUG
-# on it before 2.47.
-sub _has_remerge_diff($self) {
-    return $self->{_has_remerge_diff} //= do {
-        my ($major, $minor) = $self->_git('version') =~ m/(\d+)\.(\d+)/;
-        ($major // 0) > 2 || (($major // 0) == 2 && $minor >= 36) ? 1 : 0;
-    };
-}
-
 # The blob id of a file at $path in commit $sha; undef when it is absent or
 # not a file. A directory is a tree. A submodule entry names a commit of
 # another repository, usually absent from this one, so cat-file fails for it.
 sub _blob($self, $sha, $path) {
     my $id = $self->file_id($sha, $path) // return undef;
-    my ($type, $exit) = $self->_run($self->{+ROOT}, undef, qw/cat-file -t/, $id);
+    my ($type, $exit) = $self->_run($self->{+ROOT}, qw/cat-file -t/, $id);
     return $exit || $type ne "blob\n" ? undef : $id;
 }
 
 sub _git_in($class, $dir, @args) {
-    my ($out, $exit, $err) = $class->_run($dir, undef, @args);
+    my ($out, $exit, $err) = $class->_run($dir, @args);
     croak "Not inside a git worktree: $dir\n$err" if $exit;
     return $out;
 }
@@ -239,7 +222,7 @@ sub _root_from_git_dir($class, $git_dir, $common_dir) {
     # A git directory that names its worktree (core.worktree, as a submodule's
     # does) answers this; a repository's own .git and a linked worktree's
     # git directory do not.
-    my ($root, $top_exit) = $class->_run($git_dir, undef, qw/rev-parse --show-toplevel/);
+    my ($root, $top_exit) = $class->_run($git_dir, qw/rev-parse --show-toplevel/);
     chomp($root);
     if ($top_exit || !length($root)) {
         if ($git_dir eq $common_dir) {
@@ -256,14 +239,12 @@ sub _root_from_git_dir($class, $git_dir, $common_dir) {
         }
     }
 
-    my ($check, $exit) = -d $root ? $class->_run($root, undef, qw/rev-parse --path-format=absolute --git-dir/) : (q{}, 1);
+    my ($check, $exit) = -d $root ? $class->_run($root, qw/rev-parse --path-format=absolute --git-dir/) : (q{}, 1);
     chomp($check);
     croak "Cannot find the worktree of $git_dir" if $exit || $check ne $git_dir;
 
     return $root;
 }
-
-sub _parent_or_empty($self, $sha) { $self->parents($sha)->[0] // $self->empty_revision }
 
 # Paths come back as characters.
 sub _parse_raw($self, $raw) {
@@ -305,7 +286,7 @@ sub _parse_numstat($self, $numstat) {
 }
 
 sub _predicate($self, @args) {
-    my (undef, $exit, $err) = $self->_run($self->{+ROOT}, undef, @args);
+    my (undef, $exit, $err) = $self->_run($self->{+ROOT}, @args);
     return 1 if $exit == 0;
     return 0 if $exit == 1;
     die "git @args failed: $err";
@@ -313,19 +294,12 @@ sub _predicate($self, @args) {
 
 # Fork and exec by hand, not Capture::Tiny: git needs its input and error
 # file on descriptors 0 and 2 and its output as bytes (RULINGS.md).
-sub _run($class, $dir, $input, @args) {
+sub _run($class, $dir, @args) {
     my @argv = ('git', '-C', $dir, @args);
     # Character strings become UTF-8; byte strings (paths from the file system) pass as they are.
     utf8::is_utf8($_) && utf8::encode($_) for @argv;
 
     my $err = File::Temp->new;
-    my $in;
-    if (defined $input) {
-        $in = File::Temp->new;
-        print $in $input;
-        close($in) or die "close input file: $!";
-    }
-
     my $pid = open(my $fh, '-|') // die "Could not fork: $!";
     unless ($pid) {
         $ENV{GIT_CONFIG_NOSYSTEM} = 1;
@@ -336,9 +310,9 @@ sub _run($class, $dir, $input, @args) {
         # and 2 (in-memory handles), and git inherits descriptors. The error
         # file goes to 2 first, since it is on 0 when the parent has 0 closed.
         my ($msg, $stdin);
-        if    (!defined POSIX::dup2(fileno($err), 2))                         { $msg = "cannot set up git's error output: $!" }
-        elsif (!open($stdin, '<', $in ? $in->filename : File::Spec->devnull)) { $msg = "cannot open git's input: $!" }
-        elsif (!defined POSIX::dup2(fileno($stdin), 0))                       { $msg = "cannot set up git's input: $!" }
+        if    (!defined POSIX::dup2(fileno($err), 2))   { $msg = "cannot set up git's error output: $!" }
+        elsif (!open($stdin, '<', File::Spec->devnull)) { $msg = "cannot open git's input: $!" }
+        elsif (!defined POSIX::dup2(fileno($stdin), 0)) { $msg = "cannot set up git's input: $!" }
         else {
             no warnings 'exec';    # reported below
             exec(@argv);
@@ -375,7 +349,7 @@ Review::Helper::VCS::Git - Git as the version control system of a review.
 =head1 DESCRIPTION
 
 The git implementation of L<Review::Helper::VCS>, holding everything about
-git the rest of Review::Helper does not know: commands, options, ref names,
+git the rest of Review::Helper does not know: commands, options, refs,
 the git directory and pathspec magic.
 
 Git always runs as a list-form process, never through a shell, with
@@ -390,7 +364,7 @@ the diffs and C<file> return raw bytes.
 
 The format specification gives the git meaning of each of the role's terms.
 C<user> (C<user.name> and C<user.email>) is the one git run that reads the
-user's own configuration; a git older than 2.36 shows no merge resolutions.
+user's own configuration. C<hash_file> writes the file's content into the object store.
 
 =head1 SYNOPSIS
 
@@ -430,8 +404,7 @@ C<find> here:
 =item $git = Review::Helper::VCS::Git->find($path)
 
 Find the worktree holding C<$path>, a file or directory. A file need not
-exist, but its directory must. Paths inside a git directory (where review
-files live by default) resolve to that git directory's worktree. Croaks when
+exist, but its directory must. Paths inside a git directory resolve to that git directory's worktree. Croaks when
 there is no worktree, including for bare repositories.
 
 =back

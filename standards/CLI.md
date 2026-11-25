@@ -2,10 +2,9 @@
 
 The commands the agent skills (`skills/`) rely on, and how one command name
 reaches any implementation. An implementation that provides the required
-commands below drives the same skills and reads and writes the same review
-files, whatever language it is written in.
+commands below drives the same skills and reads and writes the same reviews, whatever language it is written in.
 
-The standard has three parts, versioned as a whole: the review file
+The standard has three parts, versioned as a whole: the review
 format ([FORMAT.md](FORMAT.md)), the HTTP API the page uses
 ([API.md](API.md)), and this command line. `version` reports it.
 
@@ -17,8 +16,8 @@ release it stayed 1 and changed freely. After it:
 - An optional addition (a route, a response field, a command, an option)
   does not change the version.
 - Removing, renaming or changing anything required raises it.
-- Raising the review file's `format_version` ([FORMAT.md](FORMAT.md)) raises
-  it too.
+- Changing the shape of a review's files ([FORMAT.md](FORMAT.md)) other
+  than by an optional addition raises it too.
 
 ## The dispatcher
 
@@ -50,128 +49,57 @@ implementation) that runs an implementation found on `PATH`:
 
 ## Conventions
 
-- Commands run inside a repository, located from the current directory (or
-  the review file's directory).
+- Commands run inside a repository, located from the current directory.
 - Output goes to standard output; errors go to standard error with a
   non-zero exit status, and a command that fails prints nothing on
   standard output.
-- A review file path printed (by `build` and `import`) is absolute.
-- `-` in place of the `SHEET` of `fill` or the `JSON` of `import` reads
-  standard input; no other argument accepts it.
-- `FILE` is a review file; `R` a revision as the VCS names it; `P` a path.
-- Terms (revision, empty revision, path spec, pin, journal, registry) are
-  those of [FORMAT.md](FORMAT.md), "Repository conventions".
+- `REVIEW` is a review: its name, under the main worktree's `reviews/`, or
+  the path of its directory ([FORMAT.md](FORMAT.md), "Where reviews live").
+  `R` is a revision as the VCS names it; `P` a repository-relative path; `L`
+  a line list such as `3-5,9`.
+- Terms (revision, blob, anchor, breakdown) are those of
+  [FORMAT.md](FORMAT.md).
+- Agents write `review.json`, `guide.json` and breakdowns themselves; the
+  commands do only what needs the repository (an id, a blob, the author).
 
 ## Required commands
 
 Every implementation provides these, with these options and this output.
 
-- `note [--flag C] [--kind K] --path P [--unit U] [--snippet S] --sentence T [--detail D]`
+- `note REVIEW [--flag C] [--kind K] [--path P [--rev R] [--lines L]] --sentence T [--detail D]`
 
-    Does: Append a journal note in the current worktree: a journal entry, or
-    with `--flag` a flag of color C (`yellow` or `red`). `--kind` is one of
-    `deviation`, `assumption`, `self-review`, `test-revealed`, `note`,
-    `other` (the default). Needs no review file.
+    Does: Add a note to the review: a journal entry, or with `--flag` a flag
+    of color C (`yellow` or `red`). `--kind` is one of `deviation`,
+    `assumption`, `self-review`, `test-revealed`, `note`, `other` (the
+    default). `--path` anchors it to the file at revision `--rev`, or,
+    without one, to the file as it is in the working tree, its content
+    stored in the repository so the blob exists; `--lines` to lines of it.
 
     Prints: The note id.
 
-- `build [--base R] [--head R] [--squash] [--path P]... [--title T] [--source URL] [--file P]`
+- `comment REVIEW --body T [--author A] [--parent ID] [--note ID | --path P [--rev R] [--lines L] [--block B]] [--kind K]`
 
-    Does: Create a review and iteration 1 covering the commits after
-    `--base` up to `--head`, taking the journal's entries; pin; register.
-    `--base` is required unless `--squash`, where it defaults to the empty
-    revision. `--head` defaults to `HEAD`. `--squash` reviews the range as
-    one combined change. Each `--path` (a path spec) limits the review to
-    matching files. `--source` links the review to a pull or merge request.
-    `--file` chooses the review file's path.
+    Does: Add a comment to the review's discussion: a reply to `--parent`,
+    on note `--note`, on a file anchored as for `note` (and optionally a
+    block of its breakdown), or on the whole review. `--kind` is `comment`
+    (the default) or `explain`. `--author` defaults to the reviewer as the
+    local access layer names it ([API.md](API.md)).
 
-    Prints: The review file path.
+    Prints: The comment id.
 
-- `iterate FILE [--base R] [--head R]`
+- `check REVIEW`
 
-    Does: Add the next iteration, keeping the previous one's squash mode and
-    path specs, and taking the journal's entries; pin. `--base` defaults to
-    the previous iteration's base, `--head` to `HEAD`.
+    Does: Check every file of the review, and the breakdowns of the files
+    its commits change, against [FORMAT.md](FORMAT.md): shapes, ids that
+    refer to records, blobs in the repository, lines inside them, block
+    names unique, blocks sharing no line, `first_line` matching.
 
-    Prints: The iteration number.
+    Prints: `ok`; or fails with one problem per line on standard error.
 
-- `sheet [--all] FILE`
-
-    Does: Emit the fill sheet ([FORMAT.md](FORMAT.md), "The fill sheet")
-    for the latest iteration: every item still needing agent input. `--all`
-    also lists the items already filled, with their current values and
-    revs, so `fill` can replace them.
-
-    Prints: Sheet JSON.
-
-- `fill FILE SHEET`
-
-    Does: Validate and import a sheet. Nothing is written unless the whole
-    sheet is valid; a rejected sheet exits non-zero with its problems on
-    standard error, each on a line of its own, a problem with an item naming
-    its `id` (a heading line may come first).
-
-    Prints: `filled N, remaining M`: the items written and the required
-    items still to do.
-
-- `feedback FILE [--open | --publish [ID...]]`
-
-    Does: Export feedback and requests ([FORMAT.md](FORMAT.md), "Feedback
-    export"); `--open` only open ones. With `--publish`, list the feedback
-    to post instead: open items not yet posted, or the items with those ids
-    ([FORMAT.md](FORMAT.md), "Publish list").
-
-    Prints: Feedback JSON, or publish list JSON.
-
-- `export FILE [--out P]`
-
-    Does: Export the review for sharing ([FORMAT.md](FORMAT.md), "Export"),
-    to standard output or `P`, creating missing directories.
-
-    Prints: Export JSON, unless `--out`.
-
-- `import JSON [--file P]`
-
-    Does: Create a review file from an export, or merge an export of a
-    review already here into the file holding it ([FORMAT.md](FORMAT.md),
-    "Export"); register as open; pin present iterations. A file holding
-    another review is never overwritten.
-
-    Prints: The review file path; on standard error, a line for each
-    iteration whose head is missing, naming it as `iteration N` (in any
-    case) and its head revision.
-
-- `close FILE`
-
-    Does: Mark the review closed: set both `review.state` and the registry
-    `state`.
-
-    Prints: Nothing.
-
-- `published FILE ID`
-
-    Does: Mark feedback item ID as posted to the pull or merge request.
-
-    Prints: Nothing.
-
-- `list`
-
-    Does: List the registered reviews of this repository.
-
-    Prints: One per line: id, state, path, separated by tabs.
-
-- `prune [--dry-run]`
-
-    Does: Remove the pins of closed reviews and of reviews whose file is
-    gone. `--dry-run` only prints them.
-
-    Prints: The pins removed, one per line, as the VCS names them (git: the
-    ref).
-
-- `serve FILE`, and `FILE` alone (any first argument that is not a command)
+- `serve REVIEW`, and `REVIEW` alone (any first argument that is not a command)
 
     Does: Serve the review page and the HTTP API ([API.md](API.md)) for
-    `FILE` until stopped.
+    `REVIEW` until stopped.
 
     Prints: The page's URL, as its first line.
 

@@ -1,11 +1,11 @@
 # The Review Helper HTTP API, standard version 2
 
 The HTTP API the review page (`ux/`) relies on. A backend that serves one
-review file over these routes, with the access rules below, runs the page
+review over these routes, with the access rules below, runs the page
 unchanged, whatever language it is written in. The page is part of the
 standard: a backend serves it as shipped.
 
-The standard has three parts, versioned as a whole: the review file
+The standard has three parts, versioned as a whole: the review
 format ([FORMAT.md](FORMAT.md)), the command line the agent skills use
 ([CLI.md](CLI.md)), and this API. A backend reports the version it
 implements as `standard_version` in `GET /api/review`, and the command line
@@ -14,26 +14,20 @@ reports it from `version`. When the version changes is in
 
 ## Conventions
 
-- One server serves one review file. Routes are relative to the server's
-  root; the page addresses them relatively (`api/review`, `static/js/app.js`).
+- One server serves one review. Routes are relative to the server's root;
+  the page addresses them relatively (`api/review`, `static/js/app.js`).
 - Request and response bodies are UTF-8 JSON, sent as
   `application/json; charset=utf-8`.
-- Field names and values are those of the review file: a field named after a
-  column means what that column means in [FORMAT.md](FORMAT.md), "The
-  review database", and ranges, revisions, timestamps and paths follow its
-  conventions. JSON-text columns (ranges, guide targets) are sent as JSON
-  values, not strings.
-- Ids, counts, line numbers, positions, timestamps, iteration numbers and
-  `standard_version` are JSON numbers; `available`, `pending`, `resolution`
-  and `binary` are JSON booleans; a value the review file holds as NULL is
-  JSON `null`. Integer columns holding 0 or 1 (a section's `deleted`) stay
-  numbers.
-- `REV` is a full revision id; `ID` is a row id from the review file.
+- Records, ranges, revisions, timestamps and paths are as in
+  [FORMAT.md](FORMAT.md).
+- Line numbers, timestamps and `standard_version` are JSON numbers; `binary`
+  and `seen` are JSON booleans; an absent value is JSON `null`.
+- `REV` is a full revision id; `ID` a record id.
 - An error is an HTTP status with `{"error": "<message for a person>"}`:
-  400 for bad input, 403 when refused, 404 for an unknown route, id or file,
-  415 for a POST without a JSON body, 500 for an internal error. The page
-  shows the message. A request the access layer does not admit gets 401
-  with a `text/plain` page instead ("Access").
+  400 for bad input, 403 when refused, 404 for an unknown route, id,
+  revision or file, 415 for a POST without a JSON body, 500 for an internal
+  error. The page shows the message. A request the access layer does not
+  admit gets 401 with a `text/plain` page instead ("Access").
 
 ## Access
 
@@ -50,7 +44,7 @@ Required of every access layer:
 - A request that is not admitted gets 401 with a short `text/plain` page
   telling the person how to get in.
 - Every admitted request has a **reviewer**: a name the server records on
-  the feedback, requests and seen marks that request writes, and reports in
+  the comments and seen marks that request writes, and reports in
   `identity.reviewer`.
 - POST bodies must have `Content-Type: application/json` (415 otherwise),
   and an `Origin` header, when present, must be the server's own origin
@@ -94,103 +88,83 @@ The layer a backend serving a review on the reviewer's own machine uses.
 
 ### `GET /api/review`
 
-The review and one iteration. `?iteration=N` picks the iteration (default:
-the latest; 400 for a bad number, 404 for an unknown one).
+The review: what it covers, and every record in it.
 
     {
       "standard_version": 2,
-      "review": { "id": "...", "title": "...", "source": "<URL or null>", "state": "open" },
+      "review": { "name": "my-branch", "title": "...", "base": "main", "head": "my-branch" },
       "identity": { "user": "<login>", "host": "<host name>", "repo": "<repository root>",
                     "reviewer": "Ann <ann@example.com>" },
-      "iteration": 2,
-      "iterations": [ { "number": 1, "base": "<REV>", "head": "<REV>", "created": 1700000000,
-                        "note": null, "available": true } ],
-      "summary": { "what": "...", "why": "...", "how": "..." },
-      "commits": [ { ...commit } ],
-      "flags": [ { ...flag } ],
-      "guide": [ { "position": 1, "target": { ... }, "highlight": [ ... ], "commentary": "..." } ],
-      "journal": [ { "id": 1, "kind": "note", "path": "lib/Foo.pm", "unit": null,
-                     "sentence": "...", "detail": null, "created": 1700000000 } ],
-      "content_kinds": { "<REV>:<path>": "perl" },
-      "feedback": [ ... ],
-      "requests": [ ... ]
+      "target": {
+        "start": "<REV>", "head": "<REV>",
+        "commits": [ { "revision": "<REV>", "parent": "<REV or null>", "parents": ["<REV>"],
+                       "subject": "...", "message": "...", "author": "Name <email>",
+                       "authored": 1700000000 } ]
+      },
+      "notes": [ { "id": "...", ...note } ],
+      "discussion": [ { "id": "...", ...comment } ],
+      "guide": [ ...step ],
+      "seen": { "<note id>": [ { "reviewer": "...", "time": 1700000000 } ] }
     }
 
+- `review` is `review.json` as written, with the review's `name`.
 - `identity` says whose review this is, so a reader who opened someone
   else's port can tell. A hosted backend may leave `user`, `host` and `repo`
   null.
-- `iterations` lists every iteration; `available` is false when its head is
-  not in the repository.
-- A **commit** has `id`, `revision`, `parent`, `position`, `merge_id`,
-  `topic` (null outside a squashed iteration split into topics), `subject`,
-  `message`, `author`, `authored`, `what`, `why`, `how`, `order_set`,
-  `resolution` (true for a merge with conflict resolutions or other changes
-  made in the merge) and `files`.
-- A **file** has `id`, `path`, `old_path`, `status`, `kind`, `size_unit`,
-  `size_before`, `size_after`, `added`, `removed`, `changed`,
-  `read_position`, `split_source`, `what`, `object_system`, `paradigms` and
-  `section_names`: `{name, package}` of each section the page shows (those
-  the commit changed, "touched" in [FORMAT.md](FORMAT.md)).
-- A **flag** has `id`, `note_id`, `commit` (its revision), `entry` (the id of
-  the commit entry it is on; topics of a squashed iteration share one
-  revision), `path`, `line_start`, `line_end`, `color`, `color_reason`,
-  `kind`, `sentence`, `detail`, `pending` (true while the agent has still to
-  decide on a flag carried onto changed code) and `seen`: the reviewers who
-  have seen it, `[{reviewer, at}]`, oldest first.
-- `guide` is the iteration's guide; targets and highlights are as in
-  [FORMAT.md](FORMAT.md), "Guide JSON".
-- `journal` is the iteration's journal, oldest first.
-- `content_kinds` gives, for each file the page may show whole at a commit
-  that did not change it (a flag's, a `view` guide step's), the kind a file
-  change would get; `binary` for content with a NUL byte in its first 8000
-  bytes; null when the file is not at that commit; `text` when it cannot be
-  read.
-- `feedback` and `requests` are the entries of the feedback export
-  ([FORMAT.md](FORMAT.md), "Feedback export") from every iteration, whichever
-  is selected.
+- `target` is what `base` and `head` resolve to ([FORMAT.md](FORMAT.md),
+  "`review.json`"): `start`, the revision the commits start from, `head`,
+  and the `commits`, oldest first.
+- `notes`, `discussion` and `guide` are the records of
+  [FORMAT.md](FORMAT.md), each note and comment with its `id`, oldest
+  first; records that do not parse are left out.
+- `seen` is every reviewer's seen marks, by note id.
 
-### `GET /api/file/ID`
+### `GET /api/tree?rev=R&base=B`
 
-A file change, the sections its commit changed, and its rendered
-documentation.
+Every file at revision `R`; with `B`, what changed between `B` and `R`:
 
-    { "file": { ...file, without section_names }, "commit": "<REV>", "parent": "<REV or null>",
-      "sections": [ { "id": 4, "position": 1, "name": "sub bar", "package": "Foo", "deleted": 0,
-                      "added": 2, "removed": 1, "changed": 1, "what": "...",
-                      "ranges": [[10, 20]], "doc_ranges": [[30, 34]], "old_ranges": [[10, 19]] } ],
-      "docs": [ { "section": 4, "lines": [[30, 34]], "html": "<h2>bar</h2>..." },
-                { "section": null, "lines": [[40, 52]], "html": "..." } ] }
+    { "rev": "<REV>", "base": "<REV or null>",
+      "files": [ { "path": "lib/Foo.pm", "status": "M" },
+                 { "path": "lib/New.pm", "status": "R", "old_path": "lib/Old.pm" },
+                 { "path": "README" } ] }
 
-`docs` is optional: a backend that renders documentation (Perl's POD, for
-one) gives the file's whole documentation, after the commit, in file order:
-one entry per section of its split that the file still has and that has
-documentation, touched or not, or one entry for all of it when the file has
-no sections. `lines` are the entry's documentation lines (a section's
-documentation may be in its `ranges`, as a documentation heading that is a
-section of its own is, or its `doc_ranges`); `section` is the section's id
-when the commit touched it, as in `sections`, and null otherwise, so the page
-can mark the documentation of the sections the commit touched. A backend may
-leave out documentation it cannot render. The HTML must be safe to insert
-into the page: no raw HTML from the reviewed file, no links that leave the
-page, no element ids. With no `docs`, or none in it, the page offers no
-documentation view. 404 for an unknown file.
+Files sorted by path. With `base`, a changed file has `status` `A`, `M`, `R`
+(with `old_path`) or `D` (a file deleted since `base`, listed too); an
+unchanged one has none. `R` and `B` may be any revision names; 400 without
+`rev`, 404 for an unknown revision.
 
-### `GET /api/diff/ID`
+### `GET /api/file?rev=R&base=B&path=P&old_path=O`
 
-The file change's diff, `{"binary": false, "hunks": [hunk]}`. A hunk is
-`{old_start, old_count, new_start, new_count, lines}`; a line is
-`{type, text, old, new}` with `type` one of `" "`, `"-"`, `"+"` and `old`
-and `new` its line numbers, null on the side it does not exist. The diff
-follows [FORMAT.md](FORMAT.md), "Diff convention". An empty diff (a rename
-or mode change alone) has no hunks.
+One file at `R`, and with `B`, as it was there (at `O` for a rename) and the
+diff between them:
 
-### `GET /api/resolution/ID`
+    { "path": "lib/Foo.pm", "rev": "<REV>", "base": "<REV or null>",
+      "blob": "<blob or null>", "kind": "perl", "binary": false,
+      "content": "...", "breakdown": [ ...block ], "docs": { "foo": "<p>...</p>" },
+      "old": { "blob": "...", "kind": "perl", "binary": false, "content": "...",
+               "breakdown": null },
+      "hunks": [ hunk ] }
 
-A merge's conflict resolutions and other changes made in the merge:
-`{"commit": "<REV>", "files": [{path, old_path, status, binary, hunks}]}`,
-hunks as in `/api/diff`, within the iteration's path specs. ID is a commit
-entry id; 404 when it is unknown, not in the repository, or not a merge. A
-clean merge has no files.
+- `blob` is null when the file is not at `R` (deleted); `old` is there only
+  with `base`, its `blob` null when the file was not at `B` (added).
+- `kind` is the file's kind (by extension, name, or `#!` line); `binary` true
+  when a NUL byte is in its first 8000 bytes. A binary file or an image has
+  no `content`, `breakdown` or `docs`; fetch it from `/api/content`.
+- `content` is the text, decoded as UTF-8 with replacements.
+- `breakdown` is the blob's breakdown ([FORMAT.md](FORMAT.md)), or null.
+- `docs` is optional: a backend that renders a block's documentation (Perl's
+  POD, for one) gives it as HTML by block name. The HTML must be safe to
+  insert into the page: no raw HTML from the reviewed file, no links that
+  leave the page, no element ids. The page renders Markdown and JSDoc itself.
+- `hunks` is the diff from `B` to `R`, empty without `base` or when the
+  content is the same. A hunk is `{old_start, old_count, new_start,
+  new_count, lines}`; a line is `{type, text, old, new}` with `type` one of
+  `" "`, `"-"`, `"+"` and `old` and `new` its line numbers, null on the side
+  it does not exist. The diff follows [FORMAT.md](FORMAT.md), "Diff
+  convention".
+
+400 without `rev` or `path`, or for an unsafe path (as for `/static`); 404
+when the file is at neither revision.
 
 ### `GET /api/content/REV/PATH`
 
@@ -201,60 +175,24 @@ is in its first 8000 bytes. 404 for an unsafe path (as for `/static`) or a
 file not at that revision. Content fetches name a revision and a path, never
 a location on disk, so a backend without a checkout can serve them.
 
-### `GET /api/feedback`
+### `POST /api/comment`
 
-The feedback export ([FORMAT.md](FORMAT.md), "Feedback export"), as
-`feedback FILE` prints it.
+Add a comment: `{body, kind, parent, anchor}`, as in [FORMAT.md](FORMAT.md),
+"`discussion/<id>.json`"; `body` is required. The server records the
+reviewer as `author` and the time. A comment on a note marks the note seen by
+the reviewer. Returns `{"id": "..."}`. 400 for a bad field, a `parent` or
+note that does not exist, or an anchor whose blob is not in the repository.
 
-### `POST /api/feedback`
+### `POST /api/comment/ID`
 
-Add feedback. Body:
+Edit a comment: `{body, status}`, either or both. Only its author may (403
+otherwise); 404 for an unknown id. Returns `{}`.
 
-    { "iteration": 2, "target": "line", "commit": "<REV>", "topic": null, "path": "lib/Foo.pm",
-      "section": { "name": "sub bar", "package": "Foo" }, "line": 42, "side": "new", "body": "..." }
+### `POST /api/seen`
 
-- `iteration` is optional (default: the latest).
-- `target` is one of `review`, `commit`, `file`, `section`, `line`, `flag`.
-- `review` needs nothing more. The others need `commit`, a revision in the
-  iteration. In a squashed iteration split into topics, a `commit` target
-  names its `topic` (null for the files not yet in a topic); otherwise
-  `topic` is omitted or null.
-- `file`, `section` and `line` need `path`, a file the commit changed (in a
-  topic split, the topic holding it). `section` needs `section`, a section
-  the commit changed; `line` may name one too.
-- `line` needs `line`, a positive integer, and `side`, `old` or `new`.
-- A `flag` target gives only `flag`, the note id of a flag of the iteration;
-  the server stores the flag's sentence, commit and path (and topic, for a
-  whole-commit flag) with it, and marks the flag seen by the reviewer.
-- `body` is required text.
-
-Returns `{"id": ID}`; 400 for bad input. The feedback records the reviewer.
-
-### `POST /api/feedback/ID`
-
-Edit feedback: `{"body": "...", "status": "addressed"}`, either or both;
-`status` is one of `open`, `addressed`, `declined`. Only the reviewer who
-wrote it may edit it, or anyone when it has no reviewer (403 otherwise).
-Returns `{}`; 404 for an unknown id. There is no route to delete feedback or
-to edit a request.
-
-### `POST /api/request`
-
-Add a request: `{iteration, kind, target, commit, topic, path, section,
-note}`. `kind` is `debate` or `split`; `target` one of `review`, `commit`,
-`file`, `section`, anchored as for feedback. A `split` must target a file
-the fill sheet gives a split item: a text file its commit added or changed a
-line of (400 otherwise). `note` is optional text. Returns `{"id": ID}`.
-
-### `POST /api/flag/ID`
-
-`{"seen": true}` or `false`: set or remove the reviewer's seen mark on the
-flag (a mark already there keeps its time). Returns `{"seen": [{reviewer,
-at}]}` as in `/api/review`; 404 for an unknown flag.
-
-### `POST /api/close`
-
-Close the review, as `close FILE` does. Returns `{}`.
+Mark a note seen, or not, by the reviewer: `{"note": "<id>", "seen": true}`.
+A mark already there keeps its time. Returns `{"seen": [{reviewer, time}]}`
+for that note. 404 for an unknown note.
 
 ## Extensions
 

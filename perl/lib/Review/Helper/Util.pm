@@ -4,7 +4,7 @@ use v5.36;
 our $VERSION = '0.003';
 
 use Exporter 'import';
-our @EXPORT_OK = qw/json_encode json_decode gen_uuid now share_dir/;
+our @EXPORT_OK = qw/json_encode json_decode gen_uuid now share_dir default_reviewer/;
 
 use Cpanel::JSON::XS();
 use Cwd();
@@ -27,6 +27,14 @@ sub share_dir() {
 
     require File::ShareDir;
     return File::ShareDir::dist_dir('Review-Helper');
+}
+
+# Who is reviewing: $REVIEW_HELPER_REVIEWER, else the repository user, else
+# the login name, else "unknown".
+sub default_reviewer($vcs) {
+    my $env = $ENV{REVIEW_HELPER_REVIEWER};
+    return $env if defined($env) && $env =~ m/\S/;
+    return $vcs->user // scalar(getpwuid($<)) // getlogin() // 'unknown';
 }
 
 1;
@@ -78,10 +86,16 @@ The current time in integer Unix epoch seconds.
 =item $dir = share_dir()
 
 The distribution's share directory: F<ux> holds the page, F<skills> the
-shipped skills and F<standards> the specifications and the schema. In a source
+shipped skills and F<standards> the specifications. In a source
 checkout it is F<share/> beside F<lib/>, whose entries are symlinks to the
 repository's top-level F<ux>, F<skills> and F<standards> directories;
 otherwise it is the installed distribution's share directory.
+
+=item $who = default_reviewer($vcs)
+
+Who is reviewing: C<$REVIEW_HELPER_REVIEWER>, else the repository user's
+name and email (L<Review::Helper::VCS/user>), else the login name, else
+C<unknown>.
 
 =back
 

@@ -6,11 +6,10 @@ our $VERSION = '0.003';
 use Role::Tiny;
 
 requires qw{
-    find root user state_dir shared_state_dir is_internal_path
-    resolve empty_revision has_revision revision_name revisions parents revision_info change_id
-    range_changes range_diff resolution_changes resolution_diff
-    file file_id
-    pin_name pin pins unpin
+    find root main_root user
+    resolve empty_revision has_revision merge_base revisions parents revision_info
+    range_changes range_diff
+    file file_id files has_blob blob hash_file
 };
 
 # Git is the only implementation; another would be tried here in turn.
@@ -39,7 +38,7 @@ ref or option. L<Review::Helper::VCS::Git> is the only implementation.
 C<detect> picks the implementation for a path; it is where another one would
 be added.
 
-The terms used below (revision, empty revision, path spec, pin, change id)
+The terms used below (revision, empty revision, path spec, blob)
 are defined in the format specification, F<standards/FORMAT.md> in the share
 directory, "Repository conventions", with their git meaning.
 
@@ -94,21 +93,11 @@ Absolute path of the working tree's top directory.
 The user's identity in this repository, C<< Name <email> >>, either part
 alone, or undef when none is set.
 
-=item $dir = $vcs->state_dir()
+=item $dir = $vcs->main_root()
 
-Absolute path of Review::Helper's private directory for this working tree,
-outside the tracked files. Review files and the journal go here by default.
-It may not exist yet.
-
-=item $dir = $vcs->shared_state_dir()
-
-Absolute path of Review::Helper's private directory shared by every working
-tree of the repository; the registry lives here. It may not exist yet.
-
-=item $bool = $vcs->is_internal_path($path)
-
-True when the absolute C<$path> is inside the VCS's own directories, where
-nothing is ever tracked.
+Absolute path of the main working tree, the one every other working tree
+of the repository was added from. Reviews live in its F<reviews/>
+directory, shared by every working tree.
 
 =back
 
@@ -128,9 +117,9 @@ The empty revision's id.
 
 True when the revision is in the repository.
 
-=item $name = $vcs->revision_name($rev)
+=item $rev = $vcs->merge_base($a, $b)
 
-The branch or tag name C<$rev> stands for, or undef when it is not one.
+The best common ancestor of two revisions, or undef when they have none.
 
 =item $revs = $vcs->revisions($base, $head)
 
@@ -147,10 +136,6 @@ Hashref with C<revision> (the full id), C<parent> (first parent, undef for none)
 C<subject>, C<message>, C<author> (C<< Name <email> >>) and C<authored>
 (epoch seconds).
 
-=item $id = $vcs->change_id($rev)
-
-A stable id of the revision's change: equal for the same change rebased
-elsewhere. Undef when the revision changes nothing.
 
 =back
 
@@ -172,20 +157,6 @@ limited to the path specs when given.
 The unified diff of one file between two revisions, its path taken
 literally. Pass C<$old_path> for a rename so both sides pair up.
 
-=item $changes = $vcs->resolution_changes($rev)
-
-=item $changes = $vcs->resolution_changes($rev, \@path_specs)
-
-=item $bytes = $vcs->resolution_diff($rev, $path)
-
-=item $bytes = $vcs->resolution_diff($rev, $path, $old_path)
-
-A merge's own changes: from what the VCS's merge of its parents would make,
-conflicts included, to what was recorded, so the hand-made conflict
-resolutions. C<resolution_changes> lists the files (without line counts);
-it is empty for a clean merge, a revision that is not a merge, or a VCS
-that cannot tell. C<resolution_diff> is one file's diff.
-
 =back
 
 =head2 Files
@@ -202,28 +173,24 @@ at that path, a directory, or another repository's entry).
 An id of the content at that path in that revision, or undef when nothing is
 there. Equal ids mean identical content.
 
-=back
+=item $paths = $vcs->files($rev)
 
-=head2 Pins
+Arrayref of the path of every file in that revision, sorted. Directories
+and other repositories' entries are left out.
 
-=over 4
+=item $bool = $vcs->has_blob($id)
 
-=item $name = $vcs->pin_name($review_id, $number)
+True when the repository holds content with that id.
 
-The pin name of iteration C<$number> of a review, as stored in its
-C<iteration.pin>.
+=item $bytes = $vcs->blob($id)
 
-=item $vcs->pin($name, $rev)
+The content with that id. Croaks when there is none.
 
-Keep C<$rev> alive under C<$name>, creating or moving the pin.
+=item $id = $vcs->hash_file($path)
 
-=item $names = $vcs->pins($review_id)
-
-Arrayref of the names of every pin the review has.
-
-=item $vcs->unpin($name)
-
-Remove a pin.
+Stores the working tree's file at C<$path> (relative to C<root>) as
+content in the repository and returns its id, so a note can anchor to code
+not yet committed.
 
 =back
 

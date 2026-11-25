@@ -3,75 +3,73 @@ use v5.36;
 use Test2::V0;
 use lib 't/lib';
 
-use TestRepo qw/make_repo/;
+use TestRepo qw/make_repo commit_file make_review write_file/;
 use TestCLI qw/cli/;
+use Review::Helper::Store;
 use Review::Helper::VCS;
-use Review::Helper::Journal;
 
-my $dir     = make_repo();
-my $journal = Review::Helper::Journal->new(repo => Review::Helper::VCS->detect($dir));
-my @note    = (qw{--flag red --kind note --path lib/Foo.pm --sentence}, 'Looks wrong.');
+my $dir   = make_repo();
+my $c1    = commit_file($dir, 'Start', 'lib/Foo.pm' => "package Foo;\n1;\n");
+my $vcs   = Review::Helper::VCS->detect($dir);
+my $store = Review::Helper::Store->find($vcs, make_review($dir, 'r', head => $c1));
 
-subtest record => sub {
-    my ($exit, $out, $err) = cli($dir, 'note', @note, '--unit', 'bar', '--detail=More.');
+sub note_of($out) {
+    chomp(my $id = $out);
+    return $store->note($id);
+}
+
+subtest flag => sub {
+    my ($exit, $out, $err) = cli($dir, qw{note r --flag red --kind deviation --path lib/Foo.pm --rev HEAD --lines 1-2 --sentence}, 'Looks wrong.', '--detail=More.');
     is([$exit, $err], [0, ''], 'succeeds');
     like($out, qr/^[0-9a-f-]{36}\n\z/, 'prints the id');
-
-    chomp(my $id = $out);
     is(
-        $journal->notes,
-        [{
-            id       => $id,
-            created  => match qr/^\d+$/,
-            flag     => 'red',
-            kind     => 'note',
-            path     => 'lib/Foo.pm',
-            unit     => 'bar',
-            snippet  => undef,
+        note_of($out),
+        {
+            id       => D(),
+            time     => D(),
+            color    => 'red',
+            kind     => 'deviation',
             sentence => 'Looks wrong.',
             detail   => 'More.',
-        }],
-        'journal note written',
+            anchors  => [{path => 'lib/Foo.pm', blob => $vcs->file_id($c1, 'lib/Foo.pm'), lines => [[1, 2]]}],
+        },
+        'a flag anchored at a commit',
     );
 };
 
+subtest journal => sub {
+    my ($exit, $out, $err) = cli($dir, qw{note r --sentence}, 'Worth knowing.');
+    is([$exit, $err], [0, ''],                                                                 'succeeds');
+    is(note_of($out), {id => D(), time => D(), kind => 'other', sentence => 'Worth knowing.'}, 'a journal entry on the whole review');
+
+    write_file($dir, 'lib/Foo.pm', "package Foo;\n2;\n");
+    ($exit, $out, $err) = cli($dir, qw{note r --path lib/Foo.pm --sentence}, 'Not committed yet.');
+    is($vcs->blob(note_of($out)->{anchors}[0]{blob}), "package Foo;\n2;\n", 'without --rev, the file as it is now');
+};
+
 subtest non_ascii => sub {
-    # Arguments arrive as the UTF-8 bytes a shell passes.
-    my ($exit, $out, $err) = cli($dir, 'note', qw{--path}, "lib/caf\xc3\xa9.pm", '--sentence', "Caf\xc3\xa9 \xe2\x9c\x93");
-    is([$exit, $err], [0, ''], 'succeeds');
-    chomp(my $id = $out);
-
-    my ($note) = grep { $_->{id} eq $id } @{$journal->notes};
-    is([@{$note}{qw/path sentence kind flag/}], ["lib/caf\x{e9}.pm", "Caf\x{e9} \x{2713}", 'other', undef], 'stored as the text given, kind other by default, a journal entry without --flag');
-
-    open(my $fh, '<:raw', $journal->path) or die $!;
-    my $raw = do { local $/; <$fh> };
-    like($raw, qr/"sentence":"Caf\xc3\xa9 \xe2\x9c\x93"/, 'the journal holds the UTF-8 encoding once');
-
-    ($exit, $out, $err) = cli($dir, 'note', @note[0 .. 5], '--sentence', "caf\xe9");
-    is([$exit, $err], [1, "review-helper note: The value of --sentence is not valid UTF-8\n"], 'text that is not UTF-8 is refused');
-
-    $journal->remove($id);
+    my ($exit, $out, $err) = cli($dir, qw{note r --sentence}, "Caf\xc3\xa9 \xe2\x9c\x93");
+    is([$exit, $err],             [0, ''],              'succeeds');
+    is(note_of($out)->{sentence}, "Caf\x{e9} \x{2713}", 'stored as the text given');
 };
 
 subtest errors => sub {
-    my ($exit, $out, $err) = cli($dir, 'note', @note[0 .. 5]);
-    is($exit, 1, 'missing sentence fails');
-    like($err, qr/^review-helper note: Note field 'sentence' is required/, 'reported');
-
-    (undef, undef, $err) = cli($dir, 'note', @note, '--flag', 'green');
-    like($err, qr/flag must be one of: yellow red/, 'color validated');
-
-    (undef, undef, $err) = cli($dir, 'note', @note, '--kind', 'guess');
-    like($err, qr/kind must be one of:/, 'kind validated');
-
-    (undef, undef, $err) = cli($dir, 'note', @note, '--severity', '3');
-    is($err, "review-helper note: '--severity' is not a valid option.\n", 'unknown option');
-
-    (undef, undef, $err) = cli($dir, 'note', @note, 'extra');
-    like($err, qr/Unexpected arguments: extra/, 'positional arguments refused');
-
-    is(scalar(@{$journal->notes}), 1, 'nothing recorded on error');
+    my %bad = (
+        'needs a review'     => [[qw{note --sentence x}],                               qr/Usage: review-helper note REVIEW/],
+        'needs a sentence'   => [[qw{note r}],                                          qr/--sentence is required/],
+        'a known color'      => [[qw{note r --flag blue --sentence x}],                 qr/--flag must be yellow or red/],
+        'a known kind'       => [[qw{note r --kind odd --sentence x}],                  qr/--kind must be one of/],
+        'lines need a path'  => [[qw{note r --lines 1 --sentence x}],                   qr/--rev and --lines need --path/],
+        'a file at the rev'  => [[qw{note r --path nope --rev HEAD --sentence x}],      qr/No file 'nope' at 'HEAD'/],
+        'lines as a list'    => [[qw{note r --path lib/Foo.pm --lines x --sentence x}], qr/Bad line range 'x'/],
+        'an existing review' => [[qw{note nope --sentence x}],                          qr/No review 'nope'/],
+    );
+    for my $name (sort keys %bad) {
+        my ($args, $want) = @{$bad{$name}};
+        my ($exit, $out, $err) = cli($dir, @$args);
+        is($exit, 1, "$name: fails");
+        like($err, $want, "$name: says why");
+    }
 };
 
 done_testing;

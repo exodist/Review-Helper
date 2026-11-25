@@ -243,6 +243,8 @@ test('blockStatuses: added, changed, unchanged and deleted blocks', () => {
 
     assert.deepEqual([...blockStatuses(blocks, null, runs, 'M').of.values()], ['unchanged', 'changed', 'changed', 'changed'], 'without an old breakdown nothing is added');
     assert.deepEqual([...blockStatuses(blocks, null, [], 'A').of.values()], ['added', 'added', 'added', 'added'], "an added file's blocks are added");
+    const renamed = blockStatuses([{ name: 'add', renamed_from: 'add_item', lines: [[1, 2]] }], [{ name: 'add_item', lines: [[1, 2]] }], [], 'M');
+    assert.deepEqual([[...renamed.of], renamed.deleted], [[['add', 'changed']], []], 'a renamed block is changed, not added and deleted');
     assert.equal(blockAt(blocks, 11).name, 'mid');
     assert.equal(blockAt(blocks, 17), null);
 });

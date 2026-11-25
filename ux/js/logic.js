@@ -310,11 +310,13 @@ export function rangesOverlap(first, last, ranges) {
 // Each block of a file's breakdown with how the change treats it: added
 // (not in the old breakdown), changed (a run touches its lines or
 // documentation), or unchanged; and the old blocks the file no longer has,
-// deleted. Without an old breakdown a block is changed or unchanged only.
+// deleted. A block naming its old name in renamed_from is that block,
+// renamed. Without an old breakdown a block is changed or unchanged only.
 // status is the file's, an added file's blocks all being added.
 export function blockStatuses(blocks, oldBlocks, runs, status) {
     const oldNames = new Set((oldBlocks ?? []).map(b => b.name));
-    const newNames = new Set((blocks ?? []).map(b => b.name));
+    const oldName = b => (b.renamed_from && oldNames.has(b.renamed_from) ? b.renamed_from : b.name);
+    const newNames = new Set((blocks ?? []).map(oldName));
     const touches = b => runs.some(r => {
         const ranges = [...(b.lines ?? []), ...(b.doc_lines ?? [])];
         if (r.new) return rangesOverlap(r.new[0], r.new[1], ranges);
@@ -323,8 +325,8 @@ export function blockStatuses(blocks, oldBlocks, runs, status) {
     const touchesOld = b => runs.some(r => r.old && rangesOverlap(r.old[0], r.old[1], [...(b.lines ?? []), ...(b.doc_lines ?? [])]));
     const of = new Map();
     for (const b of blocks ?? []) {
-        if (status === 'A' || (oldBlocks && !oldNames.has(b.name))) of.set(b.name, 'added');
-        else if (touches(b) || (oldBlocks ?? []).some(o => o.name === b.name && touchesOld(o))) of.set(b.name, 'changed');
+        if (status === 'A' || (oldBlocks && !oldNames.has(oldName(b)))) of.set(b.name, 'added');
+        else if (oldName(b) !== b.name || touches(b) || (oldBlocks ?? []).some(o => o.name === oldName(b) && touchesOld(o))) of.set(b.name, 'changed');
         else of.set(b.name, 'unchanged');
     }
     const deleted = (oldBlocks ?? []).filter(b => status === 'D' || !newNames.has(b.name));

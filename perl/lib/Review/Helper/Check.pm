@@ -222,6 +222,8 @@ sub _check_breakdown($self, $where, $blocks, $lines) {
         my $at = "$where block '$name'";
         $self->_problem($at, 'repeats a name') if $names{$name}++;
 
+        $self->_problem($at, "'renamed_from' must be a non-empty string") if exists($block->{renamed_from}) && !$self->_string($block->{renamed_from});
+
         my $code = $self->_check_ranges($at, 'lines', $block->{lines}, scalar @$lines);
         my $docs = !exists($block->{doc_lines}) || $self->_check_ranges($at, 'doc_lines', $block->{doc_lines}, scalar @$lines);
         $self->_check_first_line($at, $block, $lines) if $code;

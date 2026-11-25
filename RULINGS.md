@@ -73,6 +73,9 @@ support 1 level of breakout for now".
 - A file with no breakdown simply has no navigation below it; `check` does
   not require one.
 
+Owner, 2026-11-25: a renamed block names its old name in `renamed_from`, which
+the agent writes; the tool detects no renames.
+
 Rules out: nested packages or classes in the tree, a `package` field,
 blocks covering every line, deleted units and `old_lines`. Revisit if one
 level proves too flat for large multi-class files.

@@ -81,7 +81,7 @@ async function blockNodes(path, root) {
                 hideTreeOnPhone();
                 go({ block: b.name, ...(status === 'deleted' ? { view: 'diff' } : {}) });
             },
-        }, b.name));
+        }, b.name, delta && status !== 'deleted' && b.renamed_from ? el('span', { class: 'was' }, ` ← ${b.renamed_from}`) : null));
 
     const items = blocks.map(b => node(b, st.of.get(b.name)));
     if (delta && state.view === 'diff') items.push(...st.deleted.map(b => node(b, 'deleted')));

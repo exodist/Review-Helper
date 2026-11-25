@@ -110,6 +110,9 @@ subtest breakdowns => sub {
 
     json_file("breakdowns/$blob.json", '[{"name":"one","lines":[[3,5]],"first_line":"sub one {"},{"name":"two","lines":[[5,6]],"first_line":"}"}]');
     is(problems(), ["breakdowns/$blob.json (Foo.pm) block 'two': line 5 is also in block 'one'"], 'blocks may not share lines');
+
+    json_file("breakdowns/$blob.json", '[{"name":"one","lines":[[3,5]],"first_line":"sub one {","renamed_from":""}]');
+    is(problems(), ["breakdowns/$blob.json (Foo.pm) block 'one': 'renamed_from' must be a non-empty string"], 'a rename names the old block');
     unlink("$dir/reviews/breakdowns/$blob.json");
 };
 

@@ -202,7 +202,9 @@ by `logic.js` `blockStatuses` (a block not in the old breakdown is added; one
 a change touches, its code or its documentation, is changed); deleted blocks
 show only in the diff view. A renamed file shows its old name after
 its new one (`Basket.pm ← Cart.pm`; the old path when it moved directories).
-A renamed block shows as its old name deleted and its new one added. Clicking a file shows it; clicking a block shows
+A block whose breakdown gives `renamed_from` shows as changed, its old
+name after its new one (`add ← add_item`); without it, a renamed block
+shows as its old name deleted and its new one added. Clicking a file shows it; clicking a block shows
 its file scrolled to it, its lines marked.
 
 The tree opens and closes as the previous page's did: a tall `›` tab on the

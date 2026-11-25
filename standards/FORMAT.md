@@ -161,6 +161,8 @@ navigate to and to show their documentation beside them:
   its language does (`Foo->foo` in Perl, `Foo.foo` where `.` is used).
 - `lines` are the block's code; `first_line` is the text of its first line,
   whitespace at the ends aside, to catch an offset.
+- `renamed_from`, when given, is the block's name in the previous content of
+  the file, so a renamed sub shows as changed rather than deleted and added.
 - `doc_lines`, when given, are its documentation wherever it is (POD after
   `__END__`, a comment block above). The page shows them with the block
   only; where they sit in the file it shows a placeholder.

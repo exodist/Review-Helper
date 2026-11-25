@@ -209,7 +209,56 @@ function syncHeader() {
     $('range_from').value = String(state.from);
     $('range_to').value = String(state.to);
     for (const id of ['mode_toggle', 'order_toggle', 'layout_toggle']) $(id).sync?.();
-    $('order_toggle').hidden = state.mode !== 'delta';
+    // Disabled, not hidden, so nothing in the header moves.
+    for (const b of $('order_toggle').querySelectorAll('button')) b.disabled = state.mode !== 'delta';
+    $('order_toggle').title = state.mode === 'delta' ? 'Order of the tree' : 'Order of the tree: as is, nothing changed comes first';
+}
+
+// ---- the tree's tabs and grip ----
+
+const phone = matchMedia('(max-width: 700px)');
+
+// The tree starts open. Opened or closed by its tabs, it stays so on the
+// next visit, except at phone width, where it is an overlay that always
+// starts closed and closes when a file is picked.
+function setTreeHidden(hidden, remember) {
+    document.body.classList.toggle('tree-hidden', hidden);
+    $('tree_open').setAttribute('aria-expanded', String(!hidden));
+    $('tree_close').setAttribute('aria-expanded', String(!hidden));
+    if (remember) pref.set('tree-open', hidden ? '0' : '1');
+}
+
+export function hideTreeOnPhone() {
+    if (phone.matches) setTreeHidden(true, false);
+}
+
+function setupTree() {
+    setTreeHidden(phone.matches || pref.get('tree-open', '1') !== '1', false);
+    const width = Number(pref.get('tree-width', 0));
+    if (width) document.body.style.setProperty('--tree-w', width + 'px');
+
+    $('tree_open').addEventListener('click', () => {
+        setTreeHidden(false, !phone.matches);
+        $('tree_close').focus();
+    });
+    $('tree_close').addEventListener('click', () => {
+        setTreeHidden(true, !phone.matches);
+        $('tree_open').focus();
+    });
+
+    const grip = $('tree_grip');
+    grip.addEventListener('pointerdown', e => {
+        grip.setPointerCapture(e.pointerId);
+        const move = ev => {
+            const w = Math.max(120, Math.min(ev.clientX, window.innerWidth * 0.6));
+            document.body.style.setProperty('--tree-w', Math.round(w) + 'px');
+        };
+        grip.addEventListener('pointermove', move);
+        grip.addEventListener('pointerup', () => {
+            grip.removeEventListener('pointermove', move);
+            pref.set('tree-width', parseInt(getComputedStyle(document.body).getPropertyValue('--tree-w')));
+        }, { once: true });
+    });
 }
 
 // ---- start ----
@@ -223,6 +272,7 @@ function trackHeader() {
 
 async function start() {
     trackHeader();
+    setupTree();
     try {
         review = await getJSON('api/review');
     }

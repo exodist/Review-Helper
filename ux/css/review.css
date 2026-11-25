@@ -3,6 +3,7 @@
 :root {
     --header-h: 48px;
     --tree-w: 300px;
+    --tab-w: 16px;
     --bg: white;
     --link: #000080;
     --hover: #D0E0F0;
@@ -146,6 +147,58 @@ code, pre, table.code, table.diff {
     background: #FAFBFC;
 }
 
+#tree_grip {
+    position: fixed;
+    top: var(--header-h);
+    bottom: 0;
+    left: var(--tree-w);
+    width: 6px;
+    cursor: col-resize;
+    z-index: 6;
+    touch-action: none;
+}
+
+#tree_grip:hover {
+    background: var(--hover);
+}
+
+body.tree-hidden #tree,
+body.tree-hidden #tree_grip,
+body.tree-hidden #tree_close,
+body:not(.tree-hidden) #tree_open {
+    display: none;
+}
+
+/* A tall tab on the tree's right edge, or on the page's left edge when the
+   tree is closed, in the gap left of the main column so it covers nothing. */
+.tree-tab {
+    position: fixed;
+    top: calc((100vh + var(--header-h)) / 2);
+    transform: translateY(-50%);
+    left: 0;
+    width: var(--tab-w);
+    height: 120px;
+    padding: 0;
+    border: 1px solid var(--active-border);
+    border-left: none;
+    border-radius: 0 8px 8px 0;
+    background: var(--active-bg);
+    color: var(--link);
+    font-size: 1.2em;
+    font-weight: bold;
+    line-height: 1;
+    cursor: pointer;
+    z-index: 7;
+}
+
+.tree-tab:hover {
+    background: var(--hover);
+}
+
+#tree_close {
+    left: calc(var(--tree-w) + 1px);
+}
+
 .tree-list {
     list-style: none;
     margin: 0;
@@ -196,8 +249,13 @@ code, pre, table.code, table.diff {
 /* ---- main ---- */
 
 #main {
-    margin-left: var(--tree-w);
-    padding: calc(var(--header-h) + 12px) 16px 40vh;
+    margin-left: calc(var(--tree-w) + var(--tab-w) + 6px);
+    padding: calc(var(--header-h) + 12px) 16px 40vh 0;
+    min-width: 0;
+}
+
+body.tree-hidden #main {
+    margin-left: calc(var(--tab-w) + 6px);
 }
 
 #error {
@@ -358,21 +416,25 @@ tr[id] {
 /* ---- phone width ---- */
 
 @media (max-width: 700px) {
-    :root {
-        --tree-w: 0px;
-    }
-
     #tree {
-        position: static;
-        width: auto;
-        max-height: 40vh;
-        margin-top: var(--header-h);
-        border-right: none;
-        border-bottom: 1px solid var(--ctl-border);
+        z-index: 8;
+        width: min(85vw, 360px);
+        box-shadow: 4px 0 12px rgba(0, 0, 0, 0.2);
     }
 
-    #main {
-        padding-top: 12px;
+    #tree_grip {
+        display: none;
+    }
+
+    #tree_close {
+        left: min(85vw, 360px);
+        z-index: 9;
+    }
+
+    #main,
+    body.tree-hidden #main {
+        margin-left: calc(var(--tab-w) + 6px);
+        padding-right: 6px;
     }
 }
 
@@ -403,4 +465,16 @@ table.diff.split td.src {
 .node.root {
     font-weight: bold;
     margin-bottom: 4px;
+}
+
+.node .was {
+    color: var(--muted);
+    font-size: 0.85em;
+}
+
+.switch button:disabled {
+    color: var(--muted);
+    cursor: default;
+    background: white;
+    font-weight: normal;
 }

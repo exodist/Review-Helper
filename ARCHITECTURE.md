@@ -184,8 +184,8 @@ mode, the view, the file and the block; back, forward and reload restore it.
 - **Mode:** **delta** (the default) shows what changed between those
   revisions; **as is** shows the files at the last one, nothing about
   changes.
-- **Tree order:** A–Z, or changed first (delta only); remembered per
-  browser.
+- **Tree order:** A–Z, or changed first; remembered per browser. In as-is
+  mode it is disabled, not hidden, so nothing in the header moves.
 - **Diff layout:** unified or side by side; remembered per browser.
 - The title, and whose review it is (`identity`).
 
@@ -200,8 +200,15 @@ change is blue and starts open. Directories open and close by hand. The file
 shown lists its breakdown's blocks under it, one level, colored the same way
 by `logic.js` `blockStatuses` (a block not in the old breakdown is added; one
 a change touches, its code or its documentation, is changed); deleted blocks
-show only in the diff view. Clicking a file shows it; clicking a block shows
+show only in the diff view. A renamed file shows its old name after
+its new one (`Basket.pm ← Cart.pm`; the old path when it moved directories).
+A renamed block shows as its old name deleted and its new one added. Clicking a file shows it; clicking a block shows
 its file scrolled to it, its lines marked.
+
+The tree opens and closes as the previous page's did: a tall `›` tab on the
+page's left edge opens it, a `‹` tab on its right edge closes it, a grip
+between resizes it, and both are remembered per browser. At phone width it
+is an overlay that starts closed and closes when a file or block is picked.
 
 ### The file
 

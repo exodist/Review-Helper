@@ -21,6 +21,36 @@ see `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-11-25 — Breakdowns: one flat level of named blocks
+
+**Ruling (owner): a file gets a breakdown only when it has distinct parts a
+human cares about: subs, methods and functions in code, top-level headings in
+Markdown. A breakdown is one flat list of blocks, each
+`{name, lines, first_line, doc_lines}`.** The owner: "We only need to
+support 1 level of breakout for now".
+
+- **Names.** A file defining one package, module or object names its blocks
+  plainly (`method_a`). One defining several qualifies them in the
+  language's own way, `Foo->method_a` in Perl, `Foo.method_a` where `.` is
+  used, instead of a tree.
+- **Not every line needs a block.** Code between subs and the like shows in
+  the file and diff without a block. Global variables may have blocks, and a
+  header (`package` and `use` lines) or a footer (`__END__`, `__DATA__`) may
+  where the language suggests it.
+- **Docs show once.** Documentation in a block's `doc_lines` shows only with
+  that block; where it sits in the file (POD after `__END__`, say) the page
+  shows `[... Docs for foo ...]`, which goes to the block.
+- **The agent writes them; the tool has no parser** (owner, 2026-11-10:
+  "identifying sections is the kind of thing an agent is good at"; brace,
+  PPI and Markdown splitters were built and dropped, their corpus results
+  in git history).
+- A file with no breakdown simply has no navigation below it; `check` does
+  not require one.
+
+Rules out: nested packages or classes in the tree, a `package` field,
+blocks covering every line, deleted units and `old_lines`. Revisit if one
+level proves too flat for large multi-class files.
+
 ## 2026-11-25 — The revision is prototyped in Perl first
 
 **Ruling (owner): the page and storage rework in `revision` is built in the
@@ -724,146 +754,6 @@ Details, as built:
 Revisit if: agents choose topics poorly enough that reviewers regroup them
 by hand, or commit-level feedback moving to the review on a topics refill
 loses context reviewers needed.
-
-## 2026-11-11 — Sections cover the whole file; the agent-sections walk
-
-**Rulings (owner, walk of the follow-ups to "Sections are the agent's"):**
-
-- **R0a.** File cards have no "Split: agent" fact: every split is the
-  agent's. Only "No sections yet" shows, for a file not split yet.
-- **D1 (a, refined).** A split is either empty (`[]`: the file is one unit;
-  the page shows the file and its diff, no section notes) or covers every
-  line of the file with sections the agent named; deleted sections cover
-  old-side lines. `fill` rejects a split that covers only part of the file.
-  No section is made automatically (no `[body]` runs): the agent has the
-  context to name the header, imports or a constant between subs usefully.
-- **D2 (a).** Section feedback whose section disappears on a re-split moves
-  to the file and keeps its old section name as context, which the page
-  shows ("was on: sub foo"). Nothing is appended to the agent's response.
-- **D3 (a).** An orphaned split request (its commit gone after a rebase) is
-  always closed with the note "(closed: its commit was rewritten)"; it is
-  not re-anchored by patch-id or to a new squashed entry. This applies to
-  squashed pairs too.
-- **D4 (a).** The server sends the kind of each file the page shows whole
-  at a commit that did not change it (`content_kinds` in `/api/review`); the
-  page keeps no extension table of its own.
-- **D5 (b + A2).** A changed file is re-split whole by the agent, as built.
-  While a file needs a split, its item gives the previous split as stored,
-  with its commit and its lines at that commit; nothing is moved through
-  the diff or marked changed, and the agent may map lines itself. The skill
-  tells the agent to start from it and keep names and boundaries unless the
-  code changed.
-- **D6+ (skill).** A short secondary package or class in another package's
-  file (about 100 lines or less) is one section named `package Foo::Bar` or
-  `class Foo::Bar`; a long one is split into its subs or methods; the
-  file's main package is never a section.
-- **D7 (a).** Naming conventions always win; the previous split guides
-  boundaries, and its names are kept only when they follow the conventions.
-- **D8 (owner's idea).** A POD block shared by several methods (a bare
-  method list, or several `=item` lines sharing one description) is its own
-  section, named descriptively (`POD: method list`; the prefix is a
-  suggestion). Documentation lines still never overlap; no validation
-  change.
-- **D9 (a).** `package` is agent-decided free text; the skill states it is
-  the namespace the code is declared in (`package Foo::Bar;`), or none.
-- **D10 (a + addition).** No split item for a file whose content did not
-  change (pure rename, mode-only change): it is one unit with no section
-  rows. Renames show clearly: the file row, card and tree show
-  `old/path → new/path` with a badge, `renamed` or `renamed + changed`.
-
-The owner's principles for the walk: simple to maintain; human data
-(feedback, requests, reviewed marks) deterministic; the page works without
-an agent; the format is a standard, so `standards/FORMAT.md` describes the
-data and its validation exactly.
-
-Details (owner-confirmed, F2):
-
-- A covering split may leave blank lines out; a run of blank lines in no
-  section joins the section before it (after it at the top of the file).
-  Only a line with text must be in a section; requiring blank lines too
-  would reject most splits over the blank lines between subs. The coverage error
-  is reported only when the sections are otherwise valid.
-- The "was on" context reuses `section_name`/`section_package` on the
-  moved feedback's `file` target, which the format already allows as
-  context; no column or export field of its own.
-- `content_kinds` is keyed `REV:PATH` and covers guide `view` steps and
-  flags whose commit did not change the file; the kind is computed as for
-  a file change (extension, Perl shebang, `binary` for a NUL in the first
-  8000 bytes, null when absent). The page falls back to plain text.
-- The rename badge reads the line counts and sizes, so a binary renamed
-  with different bytes of the same size shows as `renamed`.
-
-Revisit if: agents leave text lines out often enough that covering splits
-cost more fills than they save, previous splits mislead agents on files
-whose sections were mostly untouched, or a reader needs the kind of files
-other than the ones the page shows whole.
-
-## 2026-11-10 — Sections are the agent's
-
-**Ruling (owner, option a): the agent filling the review defines each file's
-sections; there is no programmatic splitter. `build` splits nothing; the fill
-sheet's `split` item asks for every changed text file's sections, and `fill`
-validates them strictly.** The owner, verbatim: "I wonder if the programatic
-approach to building sections may be the wrong one. It is still a lot of
-parsing and edge cases. But identifying sections is the kind of thing an
-agent is good at, and this is already about having an agent provide code
-review guidance. It already needs to pull everything into context, and needs
-to comment on each section. Maybe it is better to just have the agent denote
-the sections with a skill guiding it that subs, methods, braced constructs,
-but not containers or flow control, and docs/comments for a sub attach to it
-as its guidelines. Then also maybe note it can define additional sections if
-something specific needs to be highlighted, such as something in a body
-should get extra explanation, or split a sub into multiple groups that need
-different commentary. I think the programmatic splitter does little to save
-tokens when the agent already has so much context anyway." Then: "No need
-to prototype, I think it is fine to proceed with it."
-
-Rules out: splitting files in the tool by parsing, braces or indentation.
-Brace, PPI and Markdown splitters were built and dropped for this; their
-corpus results are in git history.
-
-As built (the design agreed with the owner, and what follows from it):
-
-- A split section is `{name, package, lines, first_line, doc_lines,
-  old_lines, old_first_line}`. `fill` rejects ranges outside the file,
-  overlaps (code or docs, and on the old side), a `first_line` that is not
-  the file's text there (whitespace at the ends aside), and empty or
-  repeated names. A section with only `old_lines` is a deleted unit;
-  `old_lines` on a live one claim lines removed at its edge. Every other `-`
-  line goes to the section holding the next new-side line.
-- Every split is the agent's: the page offers only a `split` request, and
-  `split_source` is `none` or `agent`.
-- The page says when a file has no sections yet, and renders a unit's
-  documentation as POD only when it is POD.
-
-Details (owner-confirmed, D6):
-
-- A repeated name in a package is rejected, not numbered automatically:
-  the agent adds ` (2)`.
-- `lines`, `doc_lines` and `old_lines` are all range lists, so a sub with a
-  part carved out as its own section keeps the lines around it.
-- A changed file is split again whole: unchanged units are not kept at
-  moved positions without the agent; the agent restates them, starting from
-  the previous split, and explains them afresh.
-- Splits are optional in a squashed iteration, like its sections and
-  reading order; deleted files get no split and no sections.
-- No CLI command for numbered lines: `git grep -a -h -n '' <sha> --
-  ':(top,literal)<path>'`, already allowed to the skills, prints them (`-h`
-  drops the `<sha>:<path>:` prefix from every line, `:(top,literal)` keeps
-  glob characters in the path from matching other files from any
-  directory, `-a` reads a file marked binary). The tool's own per-file
-  diffs use `:(literal)` too, with git's pathspec mode variables cleared.
-- Section feedback stays on its iteration's commit; "reviewed marks" exist
-  only on flags.
-- `fill` also rejects a first line given without its ranges, and an
-  overlap error names the other section. A section with a bad name still
-  claims its lines, so overlaps with it show in the same fill.
-- `doc_html` renders only when every doc range starts as POD, so comments
-  after a `=cut` are not dropped from the docs panel.
-
-Revisit if: agents split badly or inconsistently enough that sections
-drift between iterations, or the token cost of splitting large files shows
-in practice.
 
 ## 2026-11-10 — A flag lives on a file its commit changed
 

@@ -71,7 +71,7 @@ this PR and leave any others null.
 As in review-build, with these additions:
 
 - **summary** — `what` says what the PR claims and what it actually does,
-  noting any gap. `why` gives the request from the linked issue and
+  noting any mismatch. `why` gives the request from the linked issue and
   discussion. `how` as usual.
 - Mention reviewers' existing comments that remain unaddressed, at the level
   they concern.

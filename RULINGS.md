@@ -905,7 +905,7 @@ Details (owner-confirmed, F2):
 - A covering split may leave blank lines out; a run of blank lines in no
   section joins the section before it (after it at the top of the file).
   Only a line with text must be in a section; requiring blank lines too
-  would reject most splits over the gaps between subs. The coverage error
+  would reject most splits over the blank lines between subs. The coverage error
   is reported only when the sections are otherwise valid.
 - The "was on" context reuses `section_name`/`section_package` on the
   moved feedback's `file` target, which the format already allows as

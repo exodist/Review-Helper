@@ -754,7 +754,7 @@ you. Give your agent the PR URL and ask it to use review-pr.
 The agent reads the PR description, its discussion and reviews, and the issues
 it links. It fetches the PR's commits, builds a review with a link back to the
 PR, and fills it in. Nobody recorded author notes, so the agent flags what you
-should check: suspected problems and gaps between what the PR claims or the
+should check: suspected problems and mismatches between what the PR claims or the
 issue asked and what the code does are red, choices you may object to yellow;
 points merely worth knowing go in the journal. Existing reviewer comments that
 remain unaddressed are mentioned where they apply.

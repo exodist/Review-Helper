@@ -145,7 +145,7 @@ and flags carry forward by patch-id; feedback anchors to commits that stay
 pinned. Since closed: split requests orphaned by a rebase are closed
 (RULINGS.md "Sections cover the whole file; the agent-sections walk"), and
 carried flags move with their lines. Squashed iterations carry forward too
-(RULINGS.md). Known gap to close: feedback on a rebased-away commit not
+(RULINGS.md). Known missing case: feedback on a rebased-away commit not
 following its code to the new commit. Section text no longer carries by
 content at all (RULINGS.md "Whole splits are stored; explanations never
 carry by content").

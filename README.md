@@ -9,7 +9,7 @@ human-written code, and they were never great at that either.
 Opinion swings between two extremes: let the AI review all the code, or have
 humans read every line. Neither works. There is too much code for a human to
 read the trivial parts, and an agent reviewing its own work will not catch
-itself going off the rails. Review Helper aims to bridge that gap: point the
+itself going off the rails. Review Helper aims to close that divide: point the
 human at the parts that matter or look questionable, without burying them in
 volume and trivia.
 

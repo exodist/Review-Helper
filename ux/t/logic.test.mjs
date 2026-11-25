@@ -283,7 +283,6 @@ test('groupUnits: code beside its docs, docs elsewhere as one line each', () => 
     const units = [u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(10), { new: 11, old: 11, changed: true }, u(12), u(13), { new: null, old: 20 }];
     const sig = g => (g.code ? `code ${g.code} ${g.units.map(x => x.new ?? 'o' + x.old).join(',')}` : g.docs ? `docs ${g.docs}${g.changed ? ' changed' : ''}` : `plain ${g.units.map(x => x.new ?? 'o' + x.old).join(',')}`);
     assert.deepEqual(groupUnits(units, blocks, old).map(sig), ['plain 1,2', 'code foo 3,4,5', 'code bar 6,7', 'plain 8', 'docs foo changed', 'plain 13', 'code gone o20']);
-    assert.deepEqual(groupUnits(units, blocks, old, new Set(['foo'])).map(sig)[3], 'plain 8,10,11,12,13', 'docs shown inline stay where they are');
 });
 
 test('docDiffRows: a block\'s docs now, with what was removed from them', () => {

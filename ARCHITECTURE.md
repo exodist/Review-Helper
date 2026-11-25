@@ -239,11 +239,13 @@ A block of the file's breakdown that has `doc_lines` shows its documentation
 beside its code, in a panel that stays in view while its block scrolls by.
 Where the documentation sits in the file (POD after `__END__`, say), a line
 `[... Docs for foo ...]` stands in for it and goes to the block; it says
-"changed" when a change touches those lines. Each block's documentation has
-its own mode, picked in its panel:
+"changed" when a change touches those lines; it stays whatever the block's
+mode. Each block's documentation has its own mode, picked in its panel (a
+change of mode keeps the block where it is on screen):
 
 - **collapsed:** one line above the block, `▸ Docs for foo`, which opens it;
-- **inline:** the documentation lines where they are in the file, as code;
+- **inline:** its lines as code above the block, at their own line numbers
+  (their diff in the diff view), out of place, with the mode switch over them;
 - **diff:** the documentation's diff, from the file's hunks: its lines now,
   as context or added, with the lines removed from the old block's
   documentation (by name, or `renamed_from`) where they were; only with an

@@ -401,8 +401,8 @@ export function identityLine(identity) {
 // ---- documentation beside the code ----
 
 // How a block's documentation shows: collapsed to one line above the block,
-// inline where it is in the file, or beside the block as its diff, its raw
-// lines, or rendered.
+// inline as code above the block (at its own line numbers), or beside the
+// block as its diff, its raw lines, or rendered.
 export const DOC_MODES = ['collapsed', 'inline', 'diff', 'raw', 'rendered'];
 
 // The mode a block's documentation shows in: the reader's choice for it,
@@ -424,18 +424,18 @@ function ownerOf(line, blocks, field) {
 // The rows of a view grouped for showing documentation beside the code. A
 // unit is a row or a change, { new, old, changed }: its first line on each
 // side (null where it has none). Units of a block's code group as { code:
-// name, units }; units of its documentation, unless that block shows inline,
-// as one { docs: name, changed } per stretch, which the page shows as a
-// line pointing to the block; the rest as { units }. A unit with a new line
+// name, units }; units of its documentation as one { docs: name, changed }
+// per stretch, which the page shows as a line pointing to the block; the
+// rest as { units }. A unit with a new line
 // is placed by the new breakdown, one with only an old line by the old.
-export function groupUnits(units, blocks, oldBlocks, inline = new Set()) {
+export function groupUnits(units, blocks, oldBlocks) {
     const groups = [];
     for (const u of units) {
         const [line, list] = u.new != null ? [u.new, blocks] : [u.old, oldBlocks];
         const code = ownerOf(line, list, 'lines');
         const doc = code ? null : ownerOf(line, list, 'doc_lines');
         const last = groups.at(-1);
-        if (doc && !inline.has(doc.name)) {
+        if (doc) {
             if (last?.docs === doc.name) last.changed ||= !!u.changed;
             else groups.push({ docs: doc.name, changed: !!u.changed });
         }

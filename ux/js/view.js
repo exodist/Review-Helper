@@ -233,9 +233,51 @@ function modeOf(ctx, name) {
     return docMode(docModes.get(`${ctx.data.path}|${name}`), defaultMode(ctx), ctx.canDiff);
 }
 
-function setMode(ctx, name, mode) {
+// A block's region stays where it is on screen as its mode changes.
+async function setMode(ctx, name, mode) {
+    const find = () => document.querySelector(`.region[data-block="${CSS.escape(name)}"]`);
+    const before = find()?.getBoundingClientRect().top;
     docModes.set(`${ctx.data.path}|${name}`, mode);
-    redrawView();
+    await redrawView();
+    const after = find()?.getBoundingClientRect().top;
+    if (before != null && after != null) scrollBy(0, after - before);
+}
+
+function modeSwitch(ctx, block, mode) {
+    return el('span', { class: 'switch doc-modes', role: 'radiogroup', 'aria-label': `Documentation of ${block.name}` },
+        DOC_MODES.map(m => el('button', {
+            type: 'button',
+            role: 'radio',
+            'aria-checked': String(m === mode),
+            class: m === mode ? 'active' : null,
+            disabled: m === 'diff' && !ctx.canDiff,
+            onclick: () => setMode(ctx, block.name, m),
+        }, m)));
+}
+
+// A block's documentation as code, above the block, at its own line
+// numbers: as its diff in the diff view, else as it is.
+function inlineDocs(ctx, block) {
+    const isNew = (ctx.data.breakdown ?? []).includes(block);
+    const oldBlock = (ctx.data.old?.breakdown ?? []).find(b => b.name === (block.renamed_from ?? block.name));
+    const rows = ctx.view === 'diff' && isNew
+        ? docDiffRows(ctx.data.hunks, block, oldBlock)
+        : (block.doc_lines ?? []).flatMap(([a, z]) => Array.from({ length: z - a + 1 }, (_, i) => ({ type: ' ', old: isNew ? null : a + i, new: isNew ? a + i : null })));
+    const htmlOf = r => (r.new != null ? ctx.newHtml[r.new - 1] : ctx.oldHtml[r.old - 1]) ?? '';
+    const cls = r => `line docs-inline ${r.type === ' ' ? '' : CLS[r.type]}`;
+    const cols = ctx.view === 'diff' ? (ui.layout === 'split' ? 4 : 3) : 3;
+    const body = el('tbody', {}, el('tr', { class: 'docs-bar' }, el('td', { colspan: String(cols) }, el('span', { class: 'docs-name' }, `Docs for ${block.name}`), ' ', modeSwitch(ctx, block, 'inline'))));
+    for (const r of rows) {
+        if (ctx.view !== 'diff') body.append(row(cls(r), r.new ?? r.old, htmlOf(r)));
+        else if (ui.layout === 'split') {
+            const left = r.type !== '+';
+            body.append(el('tr', { class: cls(r) },
+                el('td', { class: 'num' }, left ? r.old ?? '' : ''), el('td', { class: 'src', html: left && r.type === '-' ? htmlOf(r) : r.type === ' ' ? htmlOf(r) : '' }),
+                el('td', { class: 'num' }, r.type !== '-' ? r.new : ''), el('td', { class: 'src', html: r.type !== '-' ? htmlOf(r) : '' })));
+        }
+        else body.append(el('tr', { class: cls(r) }, el('td', { class: 'num' }, r.old ?? ''), el('td', { class: 'num' }, r.new ?? ''), el('td', { class: 'src', html: htmlOf(r) })));
+    }
+    return body;
 }
 
 // The view's units in regions: a block's code with its documentation beside
@@ -244,10 +286,9 @@ function setMode(ctx, name, mode) {
 function regions(ctx, units) {
     const blocks = ctx.data.breakdown ?? [];
     const oldBlocks = ctx.data.old?.breakdown ?? [];
-    const inline = new Set([...blocks, ...oldBlocks].filter(b => modeOf(ctx, b.name) === 'inline').map(b => b.name));
     const tableClass = ctx.view === 'diff' ? `diff ${ui.layout === 'split' ? 'split' : 'unified'}` : 'code';
-    const table = us => {
-        const t = el('table', { class: tableClass });
+    const table = (us, head = null) => {
+        const t = el('table', { class: tableClass }, head);
         let body = null;
         for (const u of us) {
             if (u.body) {
@@ -261,7 +302,7 @@ function regions(ctx, units) {
         return el('div', { class: 'scroll' }, t);
     };
 
-    return groupUnits(units, blocks, oldBlocks, inline).map(g => {
+    return groupUnits(units, blocks, oldBlocks).map(g => {
         if (g.docs) {
             g.changed &&= !!ctx.data.old?.blob;
             return el('button', { type: 'button', class: `docs-pointer ${g.changed ? 'changed' : ''}`, title: 'Go to the block these document', onclick: () => go({ block: g.docs }) },
@@ -272,7 +313,8 @@ function regions(ctx, units) {
         const block = blocks.find(b => b.name === g.code) ?? oldBlocks.find(b => b.name === g.code);
         const mode = modeOf(ctx, block.name);
         const region = el('div', { class: 'region', 'data-block': block.name });
-        if (!(block.doc_lines ?? []).length || mode === 'inline') region.append(table(g.units));
+        if (!(block.doc_lines ?? []).length) region.append(table(g.units));
+        else if (mode === 'inline') region.append(table(g.units, inlineDocs(ctx, block)));
         else if (mode === 'collapsed') {
             const open = defaultMode(ctx) === 'collapsed' ? 'rendered' : defaultMode(ctx);
             region.append(
@@ -293,15 +335,7 @@ function docsPanel(ctx, block, mode) {
     const side = isNew ? data : data.old;
     const html = isNew ? ctx.newHtml : ctx.oldHtml;
 
-    const buttons = el('span', { class: 'switch doc-modes', role: 'radiogroup', 'aria-label': `Documentation of ${block.name}` },
-        DOC_MODES.map(m => el('button', {
-            type: 'button',
-            role: 'radio',
-            'aria-checked': String(m === mode),
-            class: m === mode ? 'active' : null,
-            disabled: m === 'diff' && !ctx.canDiff,
-            onclick: () => setMode(ctx, block.name, m),
-        }, m)));
+    const buttons = modeSwitch(ctx, block, mode);
 
     let body;
     if (mode === 'diff') {

@@ -614,3 +614,27 @@ table.code td.num, table.diff.unified td.num {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
+
+/* The toggle column has one width, toggle or not, so code lines up. */
+table.code td.mark {
+    width: 3.2em;
+    min-width: 3.2em;
+}
+
+tr.docs-bar td {
+    padding: 2px 6px;
+    background: #FAF3E4;
+    border-top: 1px solid #CDAE72;
+    border-bottom: 1px solid #CDAE72;
+}
+
+tr.docs-inline td.src {
+    background: #FFFDF6;
+}
+
+tr.docs-inline.add td.src { background: var(--add-bg); }
+tr.docs-inline.del td.src { background: var(--del-bg); }
+
+.region {
+    scroll-margin-top: calc(var(--header-h) + 48px);
+}

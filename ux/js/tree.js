@@ -1,8 +1,9 @@
 // The tree on the left: directories, files, and the blocks of the file
 // shown. In delta mode what changed is colored (added green, deleted red,
 // changed blue) and can come first; as is, nothing is.
-import { $, el, state, ui, go, fileData, hideTreeOnPhone } from './app.js';
-import { treeEntries, statusClass, parentDirs, changeRuns, blockStatuses } from './logic.js';
+import { $, el, state, ui, go, fileData, hideTreeOnPhone, review } from './app.js';
+import { treeEntries, statusClass, parentDirs, changeRuns, blockStatuses, rangesOverlap } from './logic.js';
+import { flagBadge, isFlag, anchorsOn } from './notes.js';
 
 // Directories opened or closed by hand, by path; others follow the default:
 // open when something under them changed, in delta mode.
@@ -47,7 +48,8 @@ export async function renderTree(root) {
                     hideTreeOnPhone();
                     go({ path: file.path, block: null });
                 },
-            }, file.name, delta && file.old_path ? el('span', { class: 'was' }, ` ← ${wasName(file)}`) : null),
+            }, file.name, delta && file.old_path ? el('span', { class: 'was' }, ` ← ${wasName(file)}`) : null,
+            flagBadge(review.notes.filter(n => isFlag(n) && anchorsOn(n, file.path, file.blob).length))),
             current ? blocks : null);
     };
 
@@ -81,7 +83,8 @@ async function blockNodes(path, root) {
                 hideTreeOnPhone();
                 go({ block: b.name, ...(status === 'deleted' ? { view: 'diff' } : {}) });
             },
-        }, b.name, delta && status !== 'deleted' && b.renamed_from ? el('span', { class: 'was' }, ` ← ${b.renamed_from}`) : null));
+        }, b.name, delta && status !== 'deleted' && b.renamed_from ? el('span', { class: 'was' }, ` ← ${b.renamed_from}`) : null,
+        flagBadge(blockFlags(b, status === 'deleted' ? data.old?.blob : data.blob))));
 
     const items = blocks.map(b => node(b, st.of.get(b.name)));
     if (delta && state.view === 'diff') items.push(...st.deleted.map(b => node(b, 'deleted')));
@@ -93,6 +96,11 @@ async function blockNodes(path, root) {
 function wasName(file) {
     const dir = p => p.slice(0, p.lastIndexOf('/') + 1);
     return dir(file.old_path) === dir(file.path) ? file.old_path.slice(dir(file.path).length) : file.old_path;
+}
+
+// The flags on a block's lines, in the content it is in.
+function blockFlags(block, blob) {
+    return review.notes.filter(n => isFlag(n) && anchorsOn(n, state.path, blob).some(a => a.lines && rangesOverlap(a.lines[0][0], a.lines.at(-1)[1], [...(block.lines ?? []), ...(block.doc_lines ?? [])])));
 }
 
 function findFile(dir, path) {

@@ -173,9 +173,10 @@ at that path, a directory, or another repository's entry).
 An id of the content at that path in that revision, or undef when nothing is
 there. Equal ids mean identical content.
 
-=item $paths = $vcs->files($rev)
+=item $files = $vcs->files($rev)
 
-Arrayref of the path of every file in that revision, sorted. Directories
+Arrayref of every file in that revision, sorted by path, each
+C<< {path, blob} >>: its path and the id of its content. Directories
 and other repositories' entries are left out.
 
 =item $bool = $vcs->has_blob($id)

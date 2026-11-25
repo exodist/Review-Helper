@@ -124,11 +124,12 @@ The review: what it covers, and every record in it.
 Every file at revision `R`; with `B`, what changed between `B` and `R`:
 
     { "rev": "<REV>", "base": "<REV or null>",
-      "files": [ { "path": "lib/Foo.pm", "status": "M" },
-                 { "path": "lib/New.pm", "status": "R", "old_path": "lib/Old.pm" },
-                 { "path": "README" } ] }
+      "files": [ { "path": "lib/Foo.pm", "blob": "<blob>", "status": "M" },
+                 { "path": "lib/New.pm", "blob": "<blob>", "status": "R", "old_path": "lib/Old.pm" },
+                 { "path": "lib/Gone.pm", "status": "D" },
+                 { "path": "README", "blob": "<blob>" } ] }
 
-Files sorted by path. With `base`, a changed file has `status` `A`, `M`, `R`
+Files sorted by path. `blob` is the content's id at `R` (a deleted file has none). With `base`, a changed file has `status` `A`, `M`, `R`
 (with `old_path`) or `D` (a file deleted since `base`, listed too); an
 unchanged one has none. `R` and `B` may be any revision names; 400 without
 `rev`, 404 for an unknown revision.

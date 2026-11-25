@@ -248,18 +248,18 @@ subtest review => sub {
 };
 
 subtest tree => sub {
-    is(get_json("/api/tree?rev=$c2")->{files}, [map { +{path => $_} } qw{README data.bin lib/Foo.pm notes.txt share/logo.png}], 'as it is: every file, no status');
+    is(get_json("/api/tree?rev=$c2")->{files}, [map { +{path => $_, blob => $vcs->file_id($c2, $_)} } qw{README data.bin lib/Foo.pm notes.txt share/logo.png}], 'as it is: every file with its content id, no status');
 
     my $delta = get_json("/api/tree?rev=$c2&base=$c0");
     is(
         $delta->{files},
         [
-            {path => 'README'},
-            {path => 'data.bin'},
+            {path => 'README',         blob => D()},
+            {path => 'data.bin',       blob => D()},
             {path => 'gone.txt',       status => 'D'},
-            {path => 'lib/Foo.pm',     status => 'A'},
-            {path => 'notes.txt',      status => 'A'},
-            {path => 'share/logo.png', status => 'A'},
+            {path => 'lib/Foo.pm',     blob => D(), status => 'A'},
+            {path => 'notes.txt',      blob => D(), status => 'A'},
+            {path => 'share/logo.png', blob => D(), status => 'A'},
         ],
         'the delta: what changed since the base, deleted files too',
     );

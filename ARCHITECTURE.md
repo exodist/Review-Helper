@@ -266,6 +266,40 @@ browser; a place or form picked for a block holds for it while the page
 lives. Rows are grouped into blocks by `logic.js` `groupUnits`; a change
 shown as it is now splits into its lines so each stays with its block.
 
+### Flags, comments and the journal
+
+`notes.js`. A record shows wherever its anchor's blob is one of the file's
+two sides shown (the last revision, or the base in delta mode).
+
+- **Flags** (notes with a color). Each anchor's lines get a bar of the flag's
+  color in the line-number gutter, and its first line shown a `⚑` icon,
+  which opens a panel in a row right above that line: color, kind,
+  sentence, detail, the reason for the last color change, who has seen it,
+  **Mark seen / Mark unseen**, its comments and a box to add one. Opening a
+  panel marks the flag seen. Open panels are held by the page, not the URL.
+  The file's flags no line shows (on the whole file, on lines the view
+  leaves out, or on another version of the file) are listed under the
+  file's head, each opening its panel there.
+- **Badges.** A file in the tree, and a block under it, carry a `⚑N` badge
+  of their flags (red when any is red) with a dot while some are unseen by
+  this reviewer.
+- **Comments.** Clicking a line number opens a box under that line; it asks
+  what the comment is on: the line, the change holding it, or the block
+  holding it. **Comment** sends it; **Ask for an explanation** sends it as an
+  `explain` comment (with no text, "Please explain …"). Each change also has
+  a `?` button beside its toggle that opens the box below the change, set to
+  the change. A comment shows under the last line of its anchor that the
+  view shows; a comment on a block's documentation (the docs bar's
+  **comment** button) under the bar; on a flag, in its panel. Each shows its
+  author, time, whether it asks for an explanation or is resolved, and its
+  replies, with **reply**; its author can **resolve** or **reopen** it. What
+  is typed in a box is kept while the page lives.
+- **The summary** lists the flags, red then yellow, each with a link to
+  where it is, which opens its file with its panel open; the discussion of
+  the whole review with a box to add to it; every comment on code, with a
+  link to it, so each can be found from here; and the journal, each entry
+  behind a disclosure arrow with its kind, where it is and its detail.
+
 ### Highlighting and diffs
 
 - highlight.js (BSD-3), vendored in `ux/js/` with its license.
@@ -281,10 +315,8 @@ shown as it is now splits into its lines so each stays with its block.
 
 ### Still to come in the rework
 
-Flags and comments, the journal, the
-guide, the flag walker, speech, and the explanation request. The previous
-page's designs for flags, the walker, the guide and speech are in git
-history and are brought back as each lands.
+The guide, the flag walker and speech. The previous page's designs for
+them are in git history and are brought back as each lands.
 
 ---
 

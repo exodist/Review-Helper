@@ -604,8 +604,8 @@ table.code td.num, table.diff.unified td.num {
 
 /* The toggle column has one width, toggle or not, so code lines up. */
 table.code td.mark {
-    width: 3.2em;
-    min-width: 3.2em;
+    width: 4.6em;
+    min-width: 4.6em;
 }
 
 .docs-bar {
@@ -646,4 +646,228 @@ tr.docs-inline.del td.src { background: var(--del-bg); }
     padding: 2px 12px 2px 4em;
     background: #FFFDF6;
     border-left: 3px solid #CDAE72;
+}
+
+/* ---- flags and comments ---- */
+
+.flag-red    { --flag: var(--flag-red); }
+.flag-yellow { --flag: var(--flag-yellow); }
+
+.flag-icon {
+    border: none;
+    background: none;
+    padding: 0 3px 0 0;
+    color: var(--flag);
+    font-size: 1.05em;
+    line-height: 1;
+    cursor: pointer;
+    float: left;
+}
+
+.flag-icon:not(.seen) {
+    text-shadow: 0 0 3px var(--flag);
+}
+
+tr.flagged-yellow td.num { box-shadow: inset -3px 0 0 var(--flag-yellow); }
+tr.flagged-red    td.num { box-shadow: inset -3px 0 0 var(--flag-red); }
+
+td.num {
+    cursor: pointer;
+}
+
+td.num:hover {
+    color: var(--link);
+    text-decoration: underline;
+}
+
+tr.note-row > td {
+    padding: 4px 6px 4px 4em;
+    font-family: system-ui, sans-serif;
+    white-space: normal;
+}
+
+.flag-panel {
+    border: 1px solid var(--flag);
+    border-left: 4px solid var(--flag);
+    border-radius: 6px;
+    padding: 4px 10px;
+    margin: 2px 0;
+    background: #FFFDF2;
+}
+
+.flag-panel.flag-red {
+    background: #FFF6F6;
+}
+
+.flag-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+}
+
+.flag-color {
+    color: var(--flag);
+    font-weight: bold;
+}
+
+.flag-head .close {
+    margin-left: auto;
+}
+
+.kind, .why, .reason, .seen-by, .time, .meta {
+    color: var(--muted);
+    font-size: 0.9em;
+}
+
+.tool {
+    border: 1px solid var(--ctl-border);
+    border-radius: 4px;
+    background: white;
+    color: var(--link);
+    font-size: 0.85em;
+    padding: 0 6px;
+    cursor: pointer;
+}
+
+.tool:hover {
+    background: var(--hover);
+}
+
+.tool.explain {
+    border-color: #9A9ADC;
+}
+
+.thread {
+    margin: 4px 0;
+}
+
+.comment {
+    border-left: 3px solid #9A9ADC;
+    padding: 2px 8px;
+    margin: 4px 0;
+    background: #F7F7FC;
+    border-radius: 0 6px 6px 0;
+}
+
+.comment.resolved {
+    opacity: 0.7;
+}
+
+.comment-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    align-items: baseline;
+}
+
+.comment .author {
+    font-weight: bold;
+}
+
+.tag {
+    font-size: 0.8em;
+    padding: 0 5px;
+    border-radius: 8px;
+    background: #E8E8F4;
+}
+
+.tag.explain {
+    background: #E4E4FF;
+}
+
+.replies {
+    margin-left: 14px;
+}
+
+.prose p {
+    margin: 4px 0;
+}
+
+.write-box {
+    margin: 4px 0;
+    max-width: 60em;
+}
+
+.write-box textarea {
+    width: 100%;
+    box-sizing: border-box;
+    font: inherit;
+}
+
+.write-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+}
+
+.badge {
+    margin-left: 6px;
+    padding: 0 4px;
+    border-radius: 6px;
+    font-size: 0.8em;
+    color: white;
+    background: var(--flag);
+}
+
+.unseen-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-left: 3px;
+    border-radius: 50%;
+    background: white;
+}
+
+.file-flags {
+    margin: 6px 0;
+}
+
+.file-flag .flag-icon {
+    float: none;
+}
+
+.link {
+    border: none;
+    background: none;
+    padding: 0;
+    color: var(--link);
+    cursor: pointer;
+    text-decoration: underline;
+    font: inherit;
+}
+
+.link.where {
+    font-family: monospace;
+    font-size: 0.9em;
+}
+
+.overview section {
+    margin-top: 16px;
+}
+
+.overview .flags li.unseen {
+    font-weight: bold;
+}
+
+.journal details {
+    margin: 4px 0;
+}
+
+.block-comments:empty {
+    display: none;
+}
+
+.block-comments {
+    padding-left: 4em;
+}
+
+.run-tools {
+    display: inline-flex;
+    gap: 2px;
+}
+
+.run-toggle.ask {
+    font-weight: bold;
 }

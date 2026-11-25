@@ -149,12 +149,13 @@ sub file_id($self, $sha, $path) {
 
 # Files only: a submodule entry is a commit, a symlink is still a blob.
 sub files($self, $sha) {
-    my @paths;
+    my @files;
     for my $entry (split /\0/ => $self->_git(qw/ls-tree -r -z --full-tree --end-of-options/, $sha)) {
         my ($info, $path) = split /\t/ => $entry, 2;
-        push @paths => decode('UTF-8', $path) if (split / / => $info)[1] eq 'blob';
+        my (undef, $type, $blob) = split / / => $info;
+        push @files => {path => decode('UTF-8', $path), blob => $blob} if $type eq 'blob';
     }
-    return [sort @paths];
+    return [sort { $a->{path} cmp $b->{path} } @files];
 }
 
 sub has_blob($self, $id) {

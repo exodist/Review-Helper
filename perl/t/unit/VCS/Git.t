@@ -226,7 +226,8 @@ subtest file => sub {
     isnt($repo->file_id($root, 'a.txt'), $repo->file_id($second, 'a.txt'), 'other content, other id');
     is($repo->file_id($second, 'img.bin'), undef, 'absent at that commit');
 
-    is($repo->files($second), ['a.txt', 'lib/b.txt'], 'the files at a commit');
+    is([map { $_->{path} } @{$repo->files($second)}], ['a.txt', 'lib/b.txt'], 'the files at a commit');
+    is($repo->files($second)->[0]{blob}, $repo->file_id($second, 'a.txt'), 'each with its content id');
     my $blob = $repo->file_id($root, 'a.txt');
     ok($repo->has_blob($blob),     'a blob is there');
     ok(!$repo->has_blob('0' x 40), 'an unknown id is not');

@@ -91,6 +91,26 @@ export function contentUrl(rev, path) {
     return `api/content/${rev}/${path.split('/').map(encodeURIComponent).join('/')}`;
 }
 
+// The review again from the server, after a write.
+export async function reloadReview() {
+    cache.delete('api/review');
+    review = await getJSON('api/review');
+}
+
+// Draw the page again as it is.
+export async function refresh() {
+    const y = scrollY;
+    await apply();
+    scrollTo(0, y);
+}
+
+export async function postJSON(url, data) {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error ?? `${url}: ${res.status}`);
+    return body;
+}
+
 // Change what is shown: a new history entry, then a redraw.
 export function go(changes) {
     const next = { ...state, ...changes };

@@ -6,9 +6,10 @@ import hljs from './languages.js';
 import { $, el, state, ui, go, review, shown, fileData, contentUrl, switchGroup } from './app.js';
 import {
     highlightChunks, changeRuns, splitRuns, fileSegments, escapeHtml, unifiedRows, splitRows, statusClass,
-    DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText,
+    DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, blockAt,
 } from './logic.js';
 import { renderDocs } from './docs.js';
+import { decorate, listenLines, openBox, fileFlags, blockComments, blockCommentButton, summaryNotes, scrollToJump } from './notes.js';
 
 // The changes shown as their diff, by file and revisions: a set of run
 // indexes.
@@ -32,8 +33,11 @@ export async function renderView(root) {
     const file = findFile(root, state.path);
     if (!file) return view.replaceChildren(el('p', { class: 'missing' }, `${state.path} is not in these commits.`));
     const data = await fileData(file.path, file.old_path ?? null);
-    view.replaceChildren(fileHead(file, data), fileBody(file, data));
+    const body = fileBody(file, data);
+    view.replaceChildren(fileHead(file, data), body);
+    if (body.ctx) view.querySelector('.file-head').after(fileFlags(body.ctx) ?? '');
     showBlock(data);
+    scrollToJump();
 }
 
 function redrawView() {
@@ -55,7 +59,8 @@ function overview() {
             el('div', { class: 'subject' }, c.subject),
             el('div', { class: 'meta' }, `${c.revision.slice(0, 10)} · ${c.author} · ${new Date(c.authored * 1000).toLocaleString()}`),
             c.message.trim() !== c.subject ? el('pre', { class: 'message' }, c.message.replace(/^[^\n]*\n\n?/, '')) : null))),
-        el('p', { class: 'hint' }, 'Pick a file in the tree.'));
+        el('p', { class: 'hint' }, 'Pick a file in the tree.'),
+        ...summaryNotes());
 }
 
 // ---- a file ----
@@ -103,8 +108,24 @@ function fileBody(file, data) {
     };
     const box = el('div', { class: 'file-body' });
     const runs = diffs ? splitRuns(changeRuns(data.hunks), data.breakdown, data.old?.breakdown) : [];
-    const draw = () => box.replaceChildren(...regions(ctx, ctx.view === 'diff' ? diffUnits(ctx) : fileUnits(ctx, runs, draw)));
+    // What a comment at a line can be on: the line, the change holding it,
+    // the block holding it.
+    const choicesAt = (side, n) => {
+        const out = [{ label: `line ${n}`, anchor: { lines: [[n, n]] } }];
+        const run = runs.find(r => (side === 'new' ? r.new : r.old) && n >= (side === 'new' ? r.new : r.old)[0] && n <= (side === 'new' ? r.new : r.old)[1]);
+        const range = run && (side === 'new' ? run.new : run.old);
+        if (range) out.push({ label: range[1] > range[0] ? `this change (lines ${range[0]}-${range[1]})` : `this change (line ${range[0]})`, anchor: { lines: [range] } });
+        const block = blockAt(side === 'new' ? data.breakdown : data.old?.breakdown, n);
+        if (block) out.push({ label: `block ${block.name}`, anchor: { lines: block.lines } });
+        return out;
+    };
+    const draw = () => {
+        box.replaceChildren(...regions(ctx, ctx.view === 'diff' ? diffUnits(ctx) : fileUnits(ctx, runs, draw)));
+        decorate(box, ctx, choicesAt);
+    };
+    listenLines(box);
     draw();
+    box.ctx = ctx;
     return box;
 }
 
@@ -113,8 +134,11 @@ function lines(side, kind) {
     return side?.content != null ? highlightChunks(hljs, side.content, kind, side.breakdown) : [];
 }
 
-function row(cls, num, html, id = null, extra = null) {
-    return el('tr', { class: cls, id }, el('td', { class: 'num' }, num ?? ''), el('td', { class: 'mark' }, extra), el('td', { class: 'src', html }));
+// A row of code. Its line on each side is in data-new and data-old, for
+// flags and comments to find it; an id L<n> or O<n> gives one.
+function row(cls, num, html, id = null, extra = null, lines = null) {
+    lines ??= id ? { [id[0] === 'L' ? 'new' : 'old']: num } : {};
+    return el('tr', { class: cls, id, 'data-new': lines.new ?? null, 'data-old': lines.old ?? null }, el('td', { class: 'num' }, num ?? ''), el('td', { class: 'mark' }, extra), el('td', { class: 'src', html }));
 }
 
 // The file as it is, as units: each line, and each change, tinted, with a
@@ -144,15 +168,19 @@ function fileUnits(ctx, runs, draw) {
                 draw();
             },
         }, showDiff ? (seg.run.new ? 'now' : 'hide') : 'diff');
+        // Ask the agent to explain this change, in one click and a send.
+        const at = seg.run.new ? ['new', seg.run.new[1]] : ['old', seg.run.old[1]];
+        const ask = el('button', { type: 'button', class: 'run-toggle ask', title: 'Ask the agent to explain this change', onclick: () => openBox({ key: `line:${at[0]}:${at[1]}`, side: at[0], n: at[1], prefer: 1 }) }, '?');
+        const tools = el('span', { class: 'run-tools' }, toggle, ask);
         // Shown as it is now, a change is its lines, so a block's lines stay
         // with the block; shown as a diff, it is one unit.
         if (!showDiff && seg.run.new) {
             for (let n = seg.run.new[0]; n <= seg.run.new[1]; n++) {
-                units.push({ new: n, old: null, changed: true, node: row('line chg', n, newHtml[n - 1], `L${n}`, n === seg.run.new[0] ? toggle : null) });
+                units.push({ new: n, old: null, changed: true, node: row('line chg', n, newHtml[n - 1], `L${n}`, n === seg.run.new[0] ? tools : null) });
             }
             continue;
         }
-        units.push({ new: seg.run.new?.[0] ?? null, old: seg.run.old?.[0] ?? null, changed: true, body: runBody(seg.run, showDiff, newHtml, oldHtml, toggle) });
+        units.push({ new: seg.run.new?.[0] ?? null, old: seg.run.old?.[0] ?? null, changed: true, body: runBody(seg.run, showDiff, newHtml, oldHtml, tools) });
     }
     return units;
 }
@@ -205,7 +233,7 @@ function diffUnits(ctx) {
                 new: r.right?.line ?? null,
                 old: r.left?.line ?? null,
                 changed: r.left?.type === '-' || r.right?.type === '+',
-                node: el('tr', { class: 'line' }, ...side(r.left, true), ...side(r.right, false)),
+                node: el('tr', { class: 'line', 'data-old': r.left?.line ?? null, 'data-new': r.right?.line ?? null }, ...side(r.left, true), ...side(r.right, false)),
             });
         }
         return units;
@@ -219,7 +247,7 @@ function diffUnits(ctx) {
             new: r.type === '-' ? null : r.new,
             old: r.old,
             changed: r.type !== ' ',
-            node: el('tr', { class: `line ${CLS[r.type]}`, id: r.type === '-' ? `O${r.old}` : `L${r.new}` },
+            node: el('tr', { class: `line ${CLS[r.type]}`, id: r.type === '-' ? `O${r.old}` : `L${r.new}`, 'data-old': r.old, 'data-new': r.new },
                 el('td', { class: 'num' }, r.old ?? ''),
                 el('td', { class: 'num' }, r.new ?? ''),
                 el('td', { class: 'src', html: (r.type === '-' ? oldHtml[r.old - 1] : newHtml[r.new - 1]) ?? '' })),
@@ -277,7 +305,7 @@ function docsBar(ctx, block, open, place, form) {
         'aria-expanded': String(open),
         title: open ? 'Hide the documentation' : 'Show the documentation',
         onclick: e => {
-            if (!e.target.closest('.doc-modes')) choose(ctx, name, docClosed, open);
+            if (!e.target.closest('.doc-modes, button')) choose(ctx, name, docClosed, open);
         },
         onkeydown: e => {
             if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
@@ -289,7 +317,8 @@ function docsBar(ctx, block, open, place, form) {
     el('span', { class: 'twisty', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
     el('span', { class: 'docs-name' }, `Docs for ${name}`),
     switchOf(ctx, block, DOC_PLACES, place, docPlaces, 'Place'),
-    switchOf(ctx, block, DOC_FORMS.filter(f => f !== 'rendered' || renderedDocs(ctx, block) != null), form, docForms, 'Form'));
+    switchOf(ctx, block, DOC_FORMS.filter(f => f !== 'rendered' || renderedDocs(ctx, block) != null), form, docForms, 'Form'),
+    blockCommentButton(block));
 }
 
 function isNewBlock(ctx, block) {
@@ -326,13 +355,14 @@ function inlinedDocs(ctx, block, form) {
     const body = el('tbody', { class: 'docs-inline' });
     for (const r of docLines(ctx, block, form)) {
         const cls = `line docs-inline ${r.type === ' ' ? '' : CLS[r.type]}`;
-        if (ctx.view !== 'diff') body.append(row(cls, r.new ?? r.old, lineHtml(ctx, r)));
+        const at = { 'data-new': r.new, 'data-old': r.old };
+        if (ctx.view !== 'diff') body.append(row(cls, r.new ?? r.old, lineHtml(ctx, r), null, null, { new: r.new, old: r.old }));
         else if (ui.layout === 'split') {
-            body.append(el('tr', { class: cls },
+            body.append(el('tr', { class: cls, ...at },
                 el('td', { class: 'num' }, r.type !== '+' ? r.old ?? '' : ''), el('td', { class: 'src', html: r.type !== '+' ? lineHtml(ctx, r) : '' }),
                 el('td', { class: 'num' }, r.type !== '-' ? r.new ?? '' : ''), el('td', { class: 'src', html: r.type !== '-' ? lineHtml(ctx, r) : '' })));
         }
-        else body.append(el('tr', { class: cls }, el('td', { class: 'num' }, r.old ?? ''), el('td', { class: 'num' }, r.new ?? ''), el('td', { class: 'src', html: lineHtml(ctx, r) })));
+        else body.append(el('tr', { class: cls, ...at }, el('td', { class: 'num' }, r.old ?? ''), el('td', { class: 'num' }, r.new ?? ''), el('td', { class: 'src', html: lineHtml(ctx, r) })));
     }
     return { body };
 }
@@ -342,7 +372,7 @@ function docsPanel(ctx, block, form) {
     const html = form === 'rendered' ? renderedDocs(ctx, block) : null;
     const body = html != null
         ? el('div', { class: 'rendered', html })
-        : el('table', { class: 'doc-lines' }, el('tbody', {}, docLines(ctx, block, form).map(r => el('tr', { class: `line ${CLS[r.type]}` },
+        : el('table', { class: 'doc-lines' }, el('tbody', {}, docLines(ctx, block, form).map(r => el('tr', { class: `line ${CLS[r.type]}`, 'data-new': r.new, 'data-old': r.old },
             el('td', { class: 'num' }, r.new ?? r.old),
             el('td', { class: 'src', html: lineHtml(ctx, r) })))));
     return el('aside', { class: 'docs' }, body);
@@ -388,7 +418,7 @@ function regions(ctx, units) {
         const open = !docClosed.get(key(ctx, block.name));
         const place = placeOf(ctx, block.name);
         const form = formOf(ctx, block);
-        region.append(docsBar(ctx, block, open, place, form));
+        region.append(docsBar(ctx, block, open, place, form), blockComments(ctx, block, isNewBlock(ctx, block) ? ctx.data.blob : ctx.data.old?.blob));
         if (!open) region.append(table(g.units));
         else if (place === 'inlined') {
             const docs = inlinedDocs(ctx, block, form);

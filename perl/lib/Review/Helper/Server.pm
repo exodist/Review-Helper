@@ -150,7 +150,7 @@ sub api_review($self, $req, $match) {
 sub api_tree($self, $req, $match) {
     my $rev   = $self->_rev($req, 'rev') // $self->_fail(400, "'rev' is required");
     my $base  = $self->_rev($req, 'base');
-    my @files = map { +{path => $_} } @{$self->{+VCS}->files($rev)};
+    my @files = @{$self->{+VCS}->files($rev)};
 
     if (defined $base) {
         my %change = map { ($_->{path} => $_) } @{$self->{+VCS}->range_changes($base, $rev)};

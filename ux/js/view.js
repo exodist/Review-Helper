@@ -237,8 +237,10 @@ function placeOf(ctx, name) {
     return docPlace(docPlaces.get(key(ctx, name)), ui.docsPlace);
 }
 
-function formOf(ctx, name) {
-    return docForm(docForms.get(key(ctx, name)), ctx.view === 'diff' ? ui.docsDiff : ui.docsFile, ctx.canDiff);
+// Rendered only where the documentation can be; else its source.
+function formOf(ctx, block) {
+    const form = docForm(docForms.get(key(ctx, block.name)), ctx.view === 'diff' ? ui.docsDiff : ui.docsFile, ctx.canDiff);
+    return form === 'rendered' && renderedDocs(ctx, block) == null ? 'source' : form;
 }
 
 // Pick a block's place or form; the block stays where it is on screen.
@@ -286,7 +288,7 @@ function docsBar(ctx, block, open, place, form) {
     el('span', { class: 'twisty', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
     el('span', { class: 'docs-name' }, `Docs for ${name}`),
     switchOf(ctx, block, DOC_PLACES, place, docPlaces, 'Place'),
-    switchOf(ctx, block, DOC_FORMS, form, docForms, 'Form'));
+    switchOf(ctx, block, DOC_FORMS.filter(f => f !== 'rendered' || renderedDocs(ctx, block) != null), form, docForms, 'Form'));
 }
 
 function isNewBlock(ctx, block) {
@@ -384,7 +386,7 @@ function regions(ctx, units) {
         }
         const open = !docClosed.get(key(ctx, block.name));
         const place = placeOf(ctx, block.name);
-        const form = formOf(ctx, block.name);
+        const form = formOf(ctx, block);
         region.append(docsBar(ctx, block, open, place, form));
         if (!open) region.append(table(g.units));
         else if (place === 'inlined') {

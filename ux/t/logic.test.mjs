@@ -269,7 +269,7 @@ test('state round trip', () => {
 });
 
 test('docPlace and docForm: the reader\'s choice, else the default; diff only with an old side', () => {
-    assert.deepEqual([DOC_PLACES, DOC_FORMS], [['beside', 'inlined'], ['source', 'diff', 'rendered']]);
+    assert.deepEqual([DOC_PLACES, DOC_FORMS], [['beside', 'inlined'], ['rendered', 'source', 'diff']]);
     assert.equal(docPlace(undefined, 'beside'), 'beside');
     assert.equal(docPlace('inlined', 'beside'), 'inlined');
     assert.equal(docPlace('junk', 'junk'), 'beside');

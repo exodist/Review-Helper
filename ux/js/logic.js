@@ -401,10 +401,10 @@ export function identityLine(identity) {
 // ---- documentation beside the code ----
 
 // Where a block's documentation shows, under its bar: beside the block, or
-// inlined above it, across; and in what form: its source lines, its diff, or
-// rendered.
+// inlined above it, across; and in what form: rendered, its source lines, or
+// its diff.
 export const DOC_PLACES = ['beside', 'inlined'];
-export const DOC_FORMS = ['source', 'diff', 'rendered'];
+export const DOC_FORMS = ['rendered', 'source', 'diff'];
 
 // The place a block's documentation shows in: the reader's choice for it,
 // else the default.

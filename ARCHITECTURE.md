@@ -248,13 +248,13 @@ change keeps the block where it is on screen):
   panel that stays in view while its block scrolls by; or **inlined**,
   across, above the code, out of place: as code at its own line numbers, or
   rendered.
-- **Form:** **source**, its lines highlighted; **diff**, from the file's
-  hunks: its lines now, as context or added, with the lines removed from the
-  old block's documentation (by name, or `renamed_from`) where they were,
-  only with an old side to compare; or **rendered**: POD by the server,
-  Markdown and JSDoc by the page (`docs.js`, with marked), raw HTML shown as
-  text, links as their text and images as their alt text; anything else as
-  its source.
+- **Form:** **rendered**, first, offered only where the documentation can
+  be rendered (else the form is source): POD by the server, Markdown and
+  JSDoc by the page (`docs.js`, with marked), raw HTML shown as text, links as
+  their text and images as their alt text; **source**, its lines
+  highlighted; or **diff**, from the file's hunks: its lines now, as context
+  or added, with the lines removed from the old block's documentation (by
+  name, or `renamed_from`) where they were, only with an old side to compare.
 
 The header's **Docs** menu sets the defaults: the place (beside), the form
 in the file view (rendered) and in the diff view (diff), remembered per

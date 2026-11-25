@@ -17,6 +17,8 @@ const openRuns = new Map();
 // name.
 const docPlaces = new Map();
 const docForms = new Map();
+// The blocks whose documentation is closed, by path and block name.
+const docClosed = new Map();
 // The tree last drawn, so a mode change can draw the view again.
 let lastRoot = null;
 
@@ -261,12 +263,30 @@ function switchOf(ctx, block, values, current, choices, label) {
         }, v)));
 }
 
-function docsBar(ctx, block, place, form) {
-    return [
-        el('span', { class: 'docs-name' }, `Docs for ${block.name}`),
-        switchOf(ctx, block, DOC_PLACES, place, docPlaces, 'Place'),
-        switchOf(ctx, block, DOC_FORMS, form, docForms, 'Form'),
-    ];
+// The bar over a block that has documentation: across, as a line. Clicking
+// it opens or closes the documentation; its switches pick the place and form.
+function docsBar(ctx, block, open, place, form) {
+    const name = block.name;
+    return el('div', {
+        class: `docs-bar ${open ? 'open' : ''}`,
+        role: 'button',
+        tabindex: '0',
+        'aria-expanded': String(open),
+        title: open ? 'Hide the documentation' : 'Show the documentation',
+        onclick: e => {
+            if (!e.target.closest('.doc-modes')) choose(ctx, name, docClosed, open);
+        },
+        onkeydown: e => {
+            if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+                e.preventDefault();
+                choose(ctx, name, docClosed, open);
+            }
+        },
+    },
+    el('span', { class: 'twisty', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
+    el('span', { class: 'docs-name' }, `Docs for ${name}`),
+    switchOf(ctx, block, DOC_PLACES, place, docPlaces, 'Place'),
+    switchOf(ctx, block, DOC_FORMS, form, docForms, 'Form'));
 }
 
 function isNewBlock(ctx, block) {
@@ -295,16 +315,12 @@ function lineHtml(ctx, r) {
     return (r.new != null ? ctx.newHtml[r.new - 1] : ctx.oldHtml[r.old - 1]) ?? '';
 }
 
-// A block's documentation inlined: above the block, in the view's table, at
-// its own line numbers, or rendered across it.
+// A block's documentation inlined, across: rendered, or as rows of the view's
+// table at their own line numbers.
 function inlinedDocs(ctx, block, form) {
-    const cols = ctx.view === 'diff' && ui.layout === 'split' ? 4 : 3;
-    const body = el('tbody', {}, el('tr', { class: 'docs-bar' }, el('td', { colspan: String(cols) }, docsBar(ctx, block, 'inlined', form))));
     const html = form === 'rendered' ? renderedDocs(ctx, block) : null;
-    if (html != null) {
-        body.append(el('tr', { class: 'docs-inline' }, el('td', { colspan: String(cols) }, el('div', { class: 'rendered', html }))));
-        return body;
-    }
+    if (html != null) return { div: el('div', { class: 'docs-inline rendered', html }) };
+    const body = el('tbody', { class: 'docs-inline' });
     for (const r of docLines(ctx, block, form)) {
         const cls = `line docs-inline ${r.type === ' ' ? '' : CLS[r.type]}`;
         if (ctx.view !== 'diff') body.append(row(cls, r.new ?? r.old, lineHtml(ctx, r)));
@@ -315,10 +331,10 @@ function inlinedDocs(ctx, block, form) {
         }
         else body.append(el('tr', { class: cls }, el('td', { class: 'num' }, r.old ?? ''), el('td', { class: 'num' }, r.new ?? ''), el('td', { class: 'src', html: lineHtml(ctx, r) })));
     }
-    return body;
+    return { body };
 }
 
-// A block's documentation beside it.
+// A block's documentation beside it, in the right half.
 function docsPanel(ctx, block, form) {
     const html = form === 'rendered' ? renderedDocs(ctx, block) : null;
     const body = html != null
@@ -326,12 +342,13 @@ function docsPanel(ctx, block, form) {
         : el('table', { class: 'doc-lines' }, el('tbody', {}, docLines(ctx, block, form).map(r => el('tr', { class: `line ${CLS[r.type]}` },
             el('td', { class: 'num' }, r.new ?? r.old),
             el('td', { class: 'src', html: lineHtml(ctx, r) })))));
-    return el('aside', { class: 'docs' }, el('div', { class: 'docs-head' }, docsBar(ctx, block, 'beside', form)), body);
+    return el('aside', { class: 'docs' }, body);
 }
 
-// The view's units in regions: a block's code with its documentation beside
-// it, inlined above it, or collapsed above it, and a line pointing to a block
-// where its documentation sits in the file.
+// The view's units in regions: a block's code under the bar of its
+// documentation, which shows below the bar, beside the code or across above
+// it, and a line pointing to a block where its documentation sits in the
+// file.
 function regions(ctx, units) {
     const blocks = ctx.data.breakdown ?? [];
     const oldBlocks = ctx.data.old?.breakdown ?? [];
@@ -365,19 +382,16 @@ function regions(ctx, units) {
             region.append(table(g.units));
             return region;
         }
+        const open = !docClosed.get(key(ctx, block.name));
         const place = placeOf(ctx, block.name);
         const form = formOf(ctx, block.name);
-        if (place === 'inlined') region.append(table(g.units, inlinedDocs(ctx, block, form)));
-        else if (place === 'collapsed') {
-            const open = ui.docsPlace === 'collapsed' ? 'beside' : ui.docsPlace;
-            region.append(
-                el('button', { type: 'button', class: 'docs-collapsed', title: 'Show the documentation', onclick: () => choose(ctx, block.name, docPlaces, open) }, `▸ Docs for ${block.name}`),
-                table(g.units));
+        region.append(docsBar(ctx, block, open, place, form));
+        if (!open) region.append(table(g.units));
+        else if (place === 'inlined') {
+            const docs = inlinedDocs(ctx, block, form);
+            region.append(...(docs.div ? [docs.div, table(g.units)] : [table(g.units, docs.body)]));
         }
-        else {
-            region.classList.add('with-docs');
-            region.append(table(g.units), docsPanel(ctx, block, form));
-        }
+        else region.append(el('div', { class: 'with-docs' }, table(g.units), docsPanel(ctx, block, form)));
         return region;
     });
 }

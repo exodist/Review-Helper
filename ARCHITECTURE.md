@@ -235,18 +235,19 @@ scrolls the page.
 
 ### Documentation beside the code
 
-A block of the file's breakdown that has `doc_lines` shows its documentation
-beside its code, in a panel that stays in view while its block scrolls by.
-Where the documentation sits in the file (POD after `__END__`, say), a line
-`[... Docs for foo ...]` stands in for it and goes to the block; it says
-"changed" when a change touches those lines; it stays wherever the docs
-show. Each block's documentation has a place and a form, picked apart by two
-switches over it (a change keeps the block where it is on screen):
+A block of the file's breakdown that has `doc_lines` has a documentation bar
+across the top of its code, like a line: `▾ Docs for foo` and two switches.
+Clicking the bar opens or closes the documentation below it; closed, only
+the bar shows. It starts open. Where the documentation sits in the file (POD
+after `__END__`, say), a line `[... Docs for foo ...]` stands in for it and
+goes to the block; it says "changed" when a change touches those lines; it
+stays wherever the docs show. The switches pick a place and a form apart (a
+change keeps the block where it is on screen):
 
-- **Place:** **collapsed**, one line above the block, `▸ Docs for foo`,
-  which opens it; **beside** it (the default); or **inlined** above it, out
-  of place, as code at its own line numbers (or rendered across the code
-  column).
+- **Place:** **beside** (the default), in the right half next to the code, a
+  panel that stays in view while its block scrolls by; or **inlined**,
+  across, above the code, out of place: as code at its own line numbers, or
+  rendered.
 - **Form:** **source**, its lines highlighted; **diff**, from the file's
   hunks: its lines now, as context or added, with the lines removed from the
   old block's documentation (by name, or `renamed_from`) where they were,

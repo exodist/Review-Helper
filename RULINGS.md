@@ -21,6 +21,82 @@ see `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-11-25 — The revision is prototyped in Perl first
+
+**Ruling (owner): the page and storage rework in `revision` is built in the
+Perl backend first; the Go backend is brought into line only once the owner
+accepts the final shape in Perl. The work is a prototyping session: the
+documents are changed as it goes, and the owner tweaks the result after
+seeing it.** Rules out a design pass ahead of code and keeping both backends
+in step while the shape still moves. Revisit when the owner accepts the
+shape.
+
+## 2026-11-25 — No agent explanations
+
+**Ruling (owner): the agent no longer writes what/why/how summaries for the
+review, its commits, files or sections, nor a reading order.** After using
+the tool, the owner found the flags with the journal, and the guided tour,
+the valuable parts. Rules out the sheet items, storage and page panels for
+those explanations. Revisit if reviewers miss them in the new page.
+
+## 2026-11-25 — Rendered documentation: POD, Markdown, JSDoc
+
+**Ruling (owner): documentation shows `rendered` for POD, Markdown and JSDoc;
+any other format falls back to `raw`.** Revisit when another language's
+documentation is wanted rendered.
+
+## 2026-11-25 — A review is a directory of plain files
+
+**Ruling (owner, after the complexity auditor's flags): a review is a named,
+living directory of JSON files, not a SQLite file.** It holds:
+
+- **Target** (`review.json`): a branch, a commit or a range, with a title
+  and state. It changes as history does, and goes from a branch to a range
+  when the branch is merged.
+- **Notes** (`notes/<id>.json`): flags (a note with a color) and journal
+  entries (none), each with a list of anchors `{path, blob, lines}`.
+- **Discussion** (`discussion/<id>.json`): comments by people and agents; a
+  reply is its own file naming its `parent`. An anchor is lines, a note, or
+  the review.
+- **Seen marks** (`seen/<reviewer>.json`) and the **guide** (`guide.json`).
+- **Breakdowns**, shared by every review: `reviews/breakdowns/<blob>.json`,
+  each block's name, package, lines and documentation lines for one file
+  content.
+
+`reviews/` sits at the root of the main checkout, shared by every worktree:
+either gitignored, or a worktree of its own unrelated history when reviews
+are to be tracked, pushed and pulled. Export and import is a tarball of a
+review's directory and the breakdowns it uses.
+
+- **Anchors key on the git blob**, the file's exact content, whose line
+  numbers never move: every commit with that content shares the anchor and
+  the breakdown, and a rewrite that keeps a file's content needs nothing.
+- **One file per record**, so pushes and pulls do not conflict and history
+  changes move no files.
+- **The agent maintains anchors and breakdowns.** When a commit changes a
+  flagged file, or history is rewritten, the agent adds the new anchor; for
+  a new file content it copies the previous breakdown and adjusts it. The
+  tool maps no lines through diffs (the auditor: that is the old
+  carry-forward machinery under a new name).
+- **Agents write the files directly** to the shapes the standard documents.
+  `review-helper check <review>` validates a whole review (anchors fit their
+  blob, first lines match, ids unique); the skills run it after writing.
+  Other commands stay only where they do mechanical work (an id, the blob of
+  a path at a commit).
+- **A review starts with the work:** the agent creates it for its branch
+  and writes notes into it directly; no separate journal, no placement step.
+- File contents, diffs and images are still read live from the repository.
+
+Rules out: the SQLite file and its schema, the fill sheet and `fill`,
+iterations and carry-forward, pins, the registry, `prune` and
+`review-cleanup`, the JSON export, and `format_version` checks (a version in
+`review.json` may return when needed). Caveat: an anchor on a commit a
+rewrite discarded is re-anchored by the agent from its last anchor and
+snippet, while git still holds the old blob.
+
+Revisit if agents re-anchor badly or slowly enough to want tool-side
+mapping, or concurrent writers corrupt records.
+
 ## 2026-11-22 — The agent's notes open inline; tabs replace the list view
 
 **Ruling (owner, after using the page): the main pane shows each commit or
@@ -174,31 +250,6 @@ Evidence: the README review found the README promised the agent would start
 the server while every skill told the user to run it. Revisit if users want
 to start servers themselves by default, or agents lose track of the servers
 they started.
-
-## 2026-11-12 — Flags of a rewritten commit carry pending
-
-**Ruling (owner, option A): in a history review, a flag whose commit gets no
-partner in the new iteration (by change id, or by revision for a commit with
-an empty diff: amended, rebased with changes, or dropped) carries as pending
-onto the new iteration's last commit that changes the same path, its lines
-moved through the diff from the old commit where the diff keeps any, else on
-the whole file. With no commit changing the path, or no path, it goes pending
-on the iteration's last commit (a flag with a path flags the whole file there,
-and its sheet item reports the file as having left the change, as the squashed
-rule does). The sheet's flag item asks keep, recolor or retire as usual and
-says the commit was rewritten (`about.rewritten`); seen marks go, as for any
-pending flag.** Feedback on the flag keeps working through its note id.
-Owner, 2026-11-19: a renamed file is followed first: when the VCS finds the
-flag's file renamed between its old commit and the new head, the rule above
-applies to the new path.
-
-Rules out: dropping such flags silently (the behaviour before), and
-reporting them only on standard error. Evidence: the CLI conformance work
-found that amending a flagged commit and iterating lost every flag on it,
-red ones included, with nothing said; the flags' journal notes were gone, so
-the agent could not place them again. Revisit if the last commit changing
-the path proves the wrong home often enough that agents keep moving the
-flags by hand.
 
 ## 2026-11-12 — When the standard's version changes
 
@@ -409,19 +460,6 @@ Evidence: with Walk new and Walk all in it, a one-line header cut the
 identity to a few characters at 1280 pixels. Revisit if the controls alone
 need more than one line at desktop width.
 
-## 2026-11-11 — No warning on where a review file is kept
-
-**Ruling (owner, final phase-2 walk F1, option B): build and import do not
-warn when a review file inside the worktree is tracked or not ignored, and
-the VCS role has no `is_tracked` or `is_ignored`.** A file outside both the
-worktree and the VCS's own directories is still refused. This rules out
-checking the VCS's ignore rules for a review file.
-
-Evidence: the phase-2 complexity audit; the two role methods served only
-these two warnings, and an agent or human already sees an untracked review
-file in `git status`. The default location never dirties a working tree.
-Revisit if review files turn up in commits.
-
 ## 2026-11-11 — Flag walks start as Walk new or Walk all
 
 **Ruling (owner, dogfood6 item 7, option A): a flag walk starts from one of
@@ -509,21 +547,6 @@ source-control role, implement Git as one implementation, obvious way to add
 others later; rename/restructure now." Revisit when a second VCS is added
 (detection order, and whether the interface fits it).
 
-## 2026-11-11 — The schema is a file of the standard
-
-**Ruling (owner, D2): the review file's schema is `standards/review.sql`,
-not code in a backend.** `Review::Helper::DB` reads it from the share
-directory (`standards/review.sql` there, as the page assets are found, from
-a checkout or an install) and runs it as is. The format specification names
-that file as the schema and describes the tables and columns in prose
-without repeating the DDL.
-
-Rules out: inlining the schema in Perl, and a DDL copy in the spec.
-
-Evidence: dogfood6 review #2 (owner): the schema belongs in a file other
-tools can read, not inside a Perl module. Revisit if the schema must be
-built rather than read.
-
 ## 2026-11-11 — The standard is Markdown
 
 **Ruling (owner, D3): the Review File Format (`standards/FORMAT.md`), and
@@ -601,85 +624,6 @@ command and per-forge recipes, generic git recipes in five skills, repeated
 permission and severity boilerplate, and checks on fill input the agent and
 page cope with. Revisit if the app gains users who drive it without an
 agent.
-
-## 2026-11-11 — A flag on a file that left the change goes pending
-
-**Ruling (owner, A on dogfood6 item 8):** when an iteration carries a flag
-whose path no entry of its commit changes any more (a squashed change to the
-file reverted, so the file now equals the base), the flag is pending even
-if its lines are unchanged, without seen marks. The sheet's flag item says
-so (`about.left_change`); the agent keeps, recolors or retires it (usually
-retires). A kept flag stays on its path, shown on its topic or commit card.
-It goes pending only in the iteration its file leaves the change; once
-kept, later iterations carry it settled with its seen marks (re-pending it
-every iteration lost the marks). Owner, 2026-11-19: that holds after a
-rebase too: a whole-file flag on a file in neither the old nor the new
-commit, nor their parents, counts as on a file that reads the same, so it
-carries settled with its marks.
-
-Rules out: carrying such a flag silently as settled, or dropping it.
-
-Revisit if: flags on reverted files turn out to be worth keeping as a rule.
-
-## 2026-11-11 — Fill checks trimmed where the agent or the page copes
-
-**Rulings (owner, agent-overlap audit 2):** `fill` has no checks or sheet
-context an agent already handles, or whose failure only makes the review
-slightly worse:
-
-- **A3.** Guide view and highlight lines are checked for shape only
-  (`[start, end]`, side), not against the file's length; the page marks
-  only lines that exist. A view step still needs side `new` and a file
-  that exists at its commit.
-- **A4.** Split items do not give the changed line ranges; the agent reads
-  the diff anyway.
-- **A7.** A deleted section's `old_lines` need not hold a removed line;
-  such a section stores with zero counts and is simply not shown.
-- **A5.** Section names may start with `[` (an INI block such as `[server]`
-  is a fine name), and a name may be a JSON number. Whitespace around
-  section, package and topic names is trimmed instead of rejected; the
-  topic-name control-character ban stays.
-- **A8.** A guide target's or note placement's `commit` is a full revision
-  id, matched exactly: no hex pattern, no unique-prefix lookup, no ambiguity
-  handling. Every revision the agent sees in `about` is full.
-- **A9.** A flag `keep` or `retire` ignores `color` and `reason`, null or
-  not, instead of rejecting them; only `recolor` uses them.
-
-Rules out: re-adding these checks without a case where their absence lost
-data or broke the page.
-
-Revisit if: bad guide lines or deleted sections confuse reviewers in
-practice.
-
-## 2026-11-11 — Review files are never upgraded or schema-checked
-
-**Ruling (owner, D1 and A11):** no code upgrades or converts review files,
-and opening one checks only `format` and `format_version` in `meta`. The
-owner, verbatim: "was code written to upgrade/convert old files? if so we
-should not do that, the code is not needed and adds unnecessary
-complexity"; and of a full schema comparison, for an unreleased tool, "just
-added complexity".
-
-The format is unreleased, so version 1 still changes and nothing needs
-carrying forward: a file an earlier build wrote fails with SQLite errors and
-is rebuilt. Once the format is released, every schema change bumps
-`format_version`. Imports keep one small check (A11): an export whose table
-lacks a column this version has, or lacks a table this version exports, is
-refused with "This review export was built by a different version of
-review-helper; ...", since that column would otherwise load as null without
-a word. A column the file lacks fails the insert loudly; unknown tables are
-ignored. Data only older files could hold is not tolerated either: every
-section is a unit with no kind, `split_source` is `none` or `agent`, and
-request kinds are `debate` and `split`, in the schema, sheet, builder,
-server and page.
-
-Rules out: upgrading or converting files, comparing a file's or an export's
-schema with this version's beyond that missing-column check, and
-read-only fallbacks for old files.
-
-Revisit if: format version 1 is released (from then on an older file needs
-a defined path: an upgrade or a clear refusal by format version), or stale
-files cause confusing errors in practice.
 
 ## 2026-11-11 — Every flag a badge counts shows on its card
 
@@ -780,74 +724,6 @@ Details, as built:
 Revisit if: agents choose topics poorly enough that reviewers regroup them
 by hand, or commit-level feedback moving to the review on a topics refill
 loses context reviewers needed.
-
-## 2026-11-11 — Whole splits are stored; explanations never carry by content
-
-**Rulings (owner, follow-ups to "Sections cover the whole file; the
-agent-sections walk", after two reviews of that work):**
-
-- **F1.** Every section of a split is stored, touched or not; a section is
-  untouched when no `+` or `-` line falls in it. The page shows touched
-  sections only, and the previous split given to the agent is therefore
-  complete. The skill treats the previous split as context: use it while it
-  fits, change or drop it freely when it does not. The owner: "it was not so
-  that it adheres to it strictly ... the new agent can decide the previous
-  split was not adequate or no longer applies".
-- **F3 (c).** Nothing carries by content: a re-split file gets fresh
-  explanations from the agent. A file whose change is identical between
-  iterations still keeps its whole split and its text. **Principle (owner):
-  "carry-forward is only important for human feedback on a review."**
-  Carrying the agent's own text is worth it only where it is cheap and exact
-  (F4); otherwise the agent writes it again.
-- **F4 (a).** Commit and file explanations carry by patch-id, and identical
-  files carry in squashed pairs: cheap, and saves agent work. A pure rename
-  keeps its file text and, when unchanged across iterations, its split, by
-  patch-id as any file.
-- **F5 (b).** A commit that renames files says so in its facts,
-  "Renamed: 3 files (2 changed)"; nothing is filtered.
-
-Details, as built:
-
-- "Touched" is derived, not stored: a section is touched when it is
-  deleted or one of its `added`/`removed`/`changed` counts is not 0, which
-  is exactly when it owns a `+` or `-` line. No column.
-- Only touched sections get a sheet `section` item, come back from
-  `GET /api/file`, and may be named by a guide `section` or `diff` step
-  ("has no change to show" otherwise); the split item's `about.sections` and
-  `about.previous` list them all.
-- A re-split moves section-targeted debate requests whose section is gone
-  to the file, keeping the section as context, the same as feedback; the
-  page shows "was on" for them too.
-- A split request on a file with no split item (a rename or mode change
-  alone, besides deleted, image and binary files) is refused by the server
-  (400) and not offered by the page, the same rule as the split item.
-- `previous_split` gives none when its commit is not in the repository (an
-  imported review whose earlier iterations were never fetched) rather than
-  failing the sheet.
-- `content_kinds` keeps each kind found per `REV:PATH` for the server's
-  life; a VCS failure gives `text` for that load and is not kept.
-- The renames fact counts `(0 changed)` too, so its shape is always the
-  same: "Renamed: 1 file (0 changed)".
-- The binary rename badge reads counts and sizes, so a same-size edited
-  binary reads `renamed`; a fix needs a stored "same content" bit.
-- A re-split keeps section feedback and debate requests only on a section
-  with the same name and package that is still touched; on one it left
-  untouched they move to the file, as for a section that is gone, since the
-  page would no longer show them. The server refuses new feedback or
-  requests on an untouched section (400, "has no section ... with a change
-  to show").
-- A guide step naming a section that a later re-split removed or left
-  untouched makes the guide item not done (derived, no column), so the
-  sheet asks for the guide again with its steps as they are; resubmitting
-  them gives the usual "has no change to show" or "no section" error. Until
-  the agent refills it the page plays that step as one whose target is
-  missing: it shows its commentary without moving, and the tour goes on.
-  Chosen over a page fallback to the file: the agent, not the page, decides
-  what the step should show.
-
-Revisit if: re-explaining re-split files costs agents noticeably more than
-carrying by content would save, or stored untouched sections grow review
-files enough to matter.
 
 ## 2026-11-11 — Sections cover the whole file; the agent-sections walk
 
@@ -1082,26 +958,6 @@ step expanded open, so a tour slowly expanded the whole page.
 Revisit if: the record grows the URL past what browsers keep, or readers
 want a step's layout kept after leaving it.
 
-## 2026-11-10 — `sheet --all` reopens filled items for rewriting
-
-**Ruling: `review-helper sheet --all` also lists the latest iteration's
-filled items with their current field values and revisions, so `fill` can
-replace them; the existing revision check still rejects overwriting a change
-made since the sheet was taken. No new subcommand.** Summaries, commits,
-reading orders, files, sections, splits, flags, finished debates and the
-guide come back. Placed notes are flags by then and do not. Feedback stays
-listed only while open, since its status may be the reviewer's; human text
-(feedback bodies, request notes) is never a field. Skills use `--all` only
-when the user asks for a rewrite or to correct text the agent itself got
-wrong.
-
-A filled item dropped out of the sheet and so had no revision, and `fill`
-refused it: an agent could not sharpen its own text, and rewriting a review
-meant clearing the database by hand.
-
-Revisit if: agents start rewriting text unasked, or human-edited
-explanations become possible (they would need protecting from `--all`).
-
 ## 2026-11-10 — Capture::Tiny for Perl-level output; git keeps fork and exec
 
 **Ruling: in the Perl backend, Capture::Tiny captures output where it is
@@ -1125,27 +981,6 @@ an in-memory STDOUT.
 
 Revisit if: Capture::Tiny gains descriptor-level capture without layers, and
 input.
-
-## 2026-11-10 — Squashed iterations carry as one entry
-
-**Ruling: when the previous and the new iteration are both squashed with
-the same base and pathspecs, their combined entries are matched for
-carry-forward, by topic name when split into topics ("Squashed reviews split
-by topic").** Flags carry by the flag rules ("Flags are yellow or red; every
-other note is the journal"). A file's explanations carry only when its
-content is identical. The entry's what/why/how carries only when every file
-of the entry reads the same after both; otherwise it, and the review
-summary, are left for the agent to rewrite. Reading order carries only when
-the entry lists the same paths. An open split request on the old entry is
-closed, not moved. With another base or pathspecs, or when either side is
-not squashed, nothing is matched.
-
-Carry-forward matched commits by patch-id, which a squashed entry lacks, so
-every iterate of a squashed review lost everything: one real review went
-from 167 flags to none, with its reviewed marks. The pairing reuses the
-existing carry; only the matching step differs.
-
-Revisit if: iterating onto a new base should still carry.
 
 ## 2026-11-10 — Only the author edits their feedback
 
@@ -1173,20 +1008,6 @@ mechanical addition is a location prefix when a line comment cannot anchor.
 
 Revisit if: the skill ever adds or rewrites text.
 
-## 2026-11-10 — Share reviews through a JSON export, not the SQLite file
-
-**Ruling: reviews are shared with `review-helper export` / `import`: a
-standard text JSON form of the review file, committed on the PR branch at
-`.review-helper/<name>.json` or attached to the PR.**
-
-Chosen over sharing the `.sqlite` file plus an `adopt` subcommand (the
-complexity auditor's recommendation: no second representation), over
-committing the SQLite file, the journal alone, or git notes. The export is
-diffable and readable by any implementation of the format. It leaves out
-feedback and requests: each reviewer keeps their own.
-
-Revisit if: keeping the export in step with the schema proves costly.
-
 ## 2026-11-09 — One static page, vanilla JS, JSON API
 
 **Ruling: the UI is one static HTML shell plus vanilla JavaScript that talks
@@ -1200,31 +1021,3 @@ jQuery provided. View state lives in the URL so back and reload work with no
 server session. With no build step the same files serve from every backend.
 
 Revisit if: the server needs to render dynamic page content.
-
-## 2026-11-09 — Review content comes from the repository; pins keep iterations
-
-**Ruling: the review file stores only review data. Diffs, file contents, and
-images are read live from the repository under review, through the VCS
-(git specifics in `Review::Helper::VCS::Git`).**
-
-- One SQLite file per review, inside that repository. Default, for git,
-  `$(git rev-parse --git-path review-helper)/<name>.sqlite`, which is
-  per-worktree; any path inside the worktree also works. The repository is
-  found from the file's location, never stored.
-- Stored: revisions, metadata, agent explanations, feedback, debates,
-  iterations. Diffs are generated with fixed options, ignoring user diff
-  config, so line anchors stay stable.
-- Agents never write the database directly: `review-helper sheet` emits a
-  JSON fill sheet, `review-helper fill` validates and imports it.
-- Each iteration's head is pinned (git: `refs/review-helper/<review-id>/<n>`,
-  the shared ref store) so rebases and gc do not erase earlier iterations. A
-  registry in the common git dir maps review ids to file paths.
-- `review-helper prune` is the only cleanup path: it removes the pins of
-  closed reviews and of reviews whose file is gone, takes no ref or path
-  arguments, and never deletes review files. It is narrow enough to allow
-  outright, and the build skill runs it automatically.
-
-Rejected: a self-contained file (JSON or tarball) carrying all content —
-larger, duplicated, and JSON cannot take incremental writes safely.
-
-Revisit if: reviews must be shared or viewed without the repository.

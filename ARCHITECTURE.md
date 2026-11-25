@@ -222,7 +222,11 @@ for a changed text file in delta mode, a **File | Diff** switch.
   is tinted with a bar, and has its own toggle showing its diff in its place
   (the removed lines, then the added) or the code as it is now; each toggles
   alone. A change that only removes lines shows as one line saying how many
-  were removed, which toggles to show them.
+  were removed, which toggles to show them. Where breakdowns exist, a change is
+  split where its lines belong to different blocks (`logic.js` `splitRuns`):
+  git pairs any removed lines with the added lines after them, so a sub
+  deleted beside a new one would read as one change; split, the deleted sub
+  shows as its own line, `pin_name removed here (9 lines)`.
 - **Diff:** the diff from the base to the last revision, unified or side by
   side. A deleted file shows only this.
 - **As is:** the file, no tint, no toggles.

@@ -11,7 +11,7 @@ import {
     identityLine, speechSentences, SPEECH_MAX,
     buildTree, treeEntries, statusClass, parentDirs, changeRuns, fileSegments, blockStatuses, blockAt, rangeOf,
     emptyState, encodeState, decodeState,
-    DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, jsdocToMarkdown, chunkRanges, highlightChunks,
+    DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, jsdocToMarkdown, chunkRanges, highlightChunks, splitRuns,
 } from '../js/logic.js';
 
 hljs.registerLanguage('perl', perl);
@@ -337,4 +337,29 @@ test('chunkRanges and highlightChunks: each block highlighted apart', () => {
     assert.ok(lines.every(balanced), 'every line balanced');
     assert.match(lines[6], /hljs-keyword[^>]*>sub</, 'the code after the docs highlights as code');
     assert.equal(highlightChunks(hljs, 'a\n\nb\n', 'perl', [{ lines: [[3, 3]] }]).length, 3, 'a chunk ending in a blank line keeps it');
+});
+
+test('splitRuns: a deleted sub next to a new one is two changes', () => {
+    const runs = changeRuns([{
+        old_start: 10, old_count: 4, new_start: 10, new_count: 3,
+        lines: [
+            { type: '-', old: 10, text: 'sub pin {' },
+            { type: '-', old: 11, text: '}' },
+            { type: '-', old: 12, text: 'sub keep {' },
+            { type: '+', new: 10, text: 'sub files {' },
+            { type: '+', new: 11, text: '}' },
+            { type: '+', new: 12, text: 'sub keep { 1' },
+            { type: ' ', old: 13, new: 13, text: '}' },
+        ],
+    }]);
+    const old = [{ name: 'pin', lines: [[10, 11]] }, { name: 'keep', lines: [[12, 13]] }];
+    const now = [{ name: 'files', lines: [[10, 11]] }, { name: 'keep', lines: [[12, 13]] }];
+    const parts = splitRuns(runs, now, old);
+    assert.deepEqual(parts.map(p => [p.old, p.new, p.at, p.removed ?? null]), [
+        [[10, 11], null, 10, 'pin'],
+        [[12, 12], [12, 12], 12, null],
+        [null, [10, 11], 10, null],
+    ]);
+    assert.equal(splitRuns(runs, [], []).length, 1, 'without breakdowns a run stays whole');
+    assert.equal(splitRuns(runs, [{ name: 'files', renamed_from: 'pin', lines: [[10, 11]] }, now[1]], old).length, 2, 'a renamed block stays with what it was');
 });

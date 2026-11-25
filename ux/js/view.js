@@ -5,7 +5,7 @@
 import hljs from './languages.js';
 import { $, el, state, ui, go, review, shown, fileData, contentUrl, switchGroup } from './app.js';
 import {
-    highlightChunks, changeRuns, fileSegments, unifiedRows, splitRows, statusClass,
+    highlightChunks, changeRuns, splitRuns, fileSegments, escapeHtml, unifiedRows, splitRows, statusClass,
     DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText,
 } from './logic.js';
 import { renderDocs } from './docs.js';
@@ -102,7 +102,7 @@ function fileBody(file, data) {
         oldLines: (data.old?.content ?? '').split('\n'),
     };
     const box = el('div', { class: 'file-body' });
-    const runs = diffs ? changeRuns(data.hunks) : [];
+    const runs = diffs ? splitRuns(changeRuns(data.hunks), data.breakdown, data.old?.breakdown) : [];
     const draw = () => box.replaceChildren(...regions(ctx, ctx.view === 'diff' ? diffUnits(ctx) : fileUnits(ctx, runs, draw)));
     draw();
     return box;
@@ -176,7 +176,8 @@ function runBody(run, showDiff, newHtml, oldHtml, toggle) {
     }
     if (!run.new) {
         const n = run.lines.length;
-        body.append(row('line removed', '', `<span class="removed-note">${n} line${n === 1 ? '' : 's'} removed here</span>`, null, mark()));
+        const what = run.removed ? `${escapeHtml(run.removed)} removed here (${n} line${n === 1 ? '' : 's'})` : `${n} line${n === 1 ? '' : 's'} removed here`;
+        body.append(row('line removed', '', `<span class="removed-note">${what}</span>`, null, mark()));
         return body;
     }
     return body;

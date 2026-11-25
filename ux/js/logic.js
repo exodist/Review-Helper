@@ -533,3 +533,44 @@ export function highlightChunks(hljs, text, kind, blocks) {
     if (!(blocks ?? []).length) return highlightLines(hljs, text, kind);
     return chunkRanges(lines.length, blocks).flatMap(([a, z]) => highlightText(hljs, lines.slice(a - 1, z).join('\n'), kind));
 }
+
+// Change runs split where they join different blocks: git pairs any removed
+// lines with the added lines after them, so a sub deleted next to a new one
+// reads as one change. Each line's block (a removed line's in the old
+// breakdown, an added line's in the new, a renamed block counting as the
+// one it was) makes a run of its own, in order; a run left only removing
+// lines sits before the run's first added line. A run that removes lines of
+// one block only carries its name as `removed`.
+export function splitRuns(runs, blocks, oldBlocks) {
+    const ownerOld = l => ownerOf(l.old, oldBlocks, 'lines')?.name ?? ownerOf(l.old, oldBlocks, 'doc_lines')?.name ?? '';
+    const ownerNew = l => {
+        const b = ownerOf(l.new, blocks, 'lines') ?? ownerOf(l.new, blocks, 'doc_lines');
+        return b ? (b.renamed_from ?? b.name) : '';
+    };
+    const out = [];
+    for (const run of runs) {
+        const groups = new Map();
+        for (const l of run.lines) {
+            const k = l.type === '-' ? ownerOld(l) : ownerNew(l);
+            if (!groups.has(k)) groups.set(k, []);
+            groups.get(k).push(l);
+        }
+        if (groups.size < 2) {
+            out.push(run);
+            continue;
+        }
+        for (const [k, lines] of groups) {
+            const old = lines.filter(l => l.type === '-').map(l => l.old);
+            const add = lines.filter(l => l.type === '+').map(l => l.new);
+            const part = {
+                old: old.length ? [old[0], old.at(-1)] : null,
+                new: add.length ? [add[0], add.at(-1)] : null,
+                at: add.length ? add[0] : run.new?.[0] ?? run.at,
+                lines,
+            };
+            if (!add.length && k && !(blocks ?? []).some(b => (b.renamed_from ?? b.name) === k)) part.removed = k;
+            out.push(part);
+        }
+    }
+    return out;
+}

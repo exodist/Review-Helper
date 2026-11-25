@@ -392,3 +392,108 @@ export function identityLine(identity) {
     const line = [who, identity.repo].filter(Boolean).join(' · ');
     return line || null;
 }
+
+// ---- documentation beside the code ----
+
+// How a block's documentation shows: collapsed to one line above the block,
+// inline where it is in the file, or beside the block as its diff, its raw
+// lines, or rendered.
+export const DOC_MODES = ['collapsed', 'inline', 'diff', 'raw', 'rendered'];
+
+// The mode a block's documentation shows in: the reader's choice for it,
+// else the default for the view; diff only where there is an old side.
+export function docMode(chosen, dflt, canDiff) {
+    const mode = DOC_MODES.includes(chosen) ? chosen : DOC_MODES.includes(dflt) ? dflt : 'rendered';
+    return mode === 'diff' && !canDiff ? 'rendered' : mode;
+}
+
+function inRanges(line, ranges) {
+    return line != null && (ranges ?? []).some(([a, z]) => line >= a && line <= z);
+}
+
+// The block whose code, or whose documentation, holds a line.
+function ownerOf(line, blocks, field) {
+    return (blocks ?? []).find(b => inRanges(line, b[field])) ?? null;
+}
+
+// The rows of a view grouped for showing documentation beside the code. A
+// unit is a row or a change, { new, old, changed }: its first line on each
+// side (null where it has none). Units of a block's code group as { code:
+// name, units }; units of its documentation, unless that block shows inline,
+// as one { docs: name, changed } per stretch, which the page shows as a
+// line pointing to the block; the rest as { units }. A unit with a new line
+// is placed by the new breakdown, one with only an old line by the old.
+export function groupUnits(units, blocks, oldBlocks, inline = new Set()) {
+    const groups = [];
+    for (const u of units) {
+        const [line, list] = u.new != null ? [u.new, blocks] : [u.old, oldBlocks];
+        const code = ownerOf(line, list, 'lines');
+        const doc = code ? null : ownerOf(line, list, 'doc_lines');
+        const last = groups.at(-1);
+        if (doc && !inline.has(doc.name)) {
+            if (last?.docs === doc.name) last.changed ||= !!u.changed;
+            else groups.push({ docs: doc.name, changed: !!u.changed });
+        }
+        else if (code) {
+            if (last?.code === code.name) last.units.push(u);
+            else groups.push({ code: code.name, units: [u] });
+        }
+        else if (last && !last.code && !last.docs) last.units.push(u);
+        else groups.push({ units: [u] });
+    }
+    return groups;
+}
+
+// A block's documentation as a diff, from the file's hunks: its lines now,
+// as context or added, with the lines removed from its old documentation
+// before the line they sat before. [{ type, old, new }].
+export function docDiffRows(hunks, block, oldBlock) {
+    const added = new Set();
+    const removed = [];
+    for (const h of hunks ?? []) {
+        let next = h.new_count === 0 ? h.new_start + 1 : h.new_start;
+        for (const l of h.lines) {
+            if (l.type === '+') added.add(l.new);
+            if (l.type === '-' && inRanges(l.old, oldBlock?.doc_lines)) removed.push({ type: '-', old: l.old, new: null, at: next });
+            if (l.type !== '-') next = l.new + 1;
+        }
+    }
+    const rows = [];
+    let r = 0;
+    for (const [a, z] of block?.doc_lines ?? []) {
+        for (let n = a; n <= z; n++) {
+            while (r < removed.length && removed[r].at <= n) rows.push(strip(removed[r++]));
+            rows.push({ type: added.has(n) ? '+' : ' ', old: null, new: n });
+        }
+    }
+    while (r < removed.length) rows.push(strip(removed[r++]));
+    return rows;
+}
+
+function strip({ type, old, new: n }) {
+    return { type, old, new: n };
+}
+
+// The text of a block's documentation, from the file's lines.
+export function docText(lines, block) {
+    return (block?.doc_lines ?? []).map(([a, z]) => lines.slice(a - 1, z).join('\n')).join('\n');
+}
+
+// A JSDoc comment as Markdown: the comment's markers gone, and each tag a
+// list item with its name in bold.
+export function jsdocToMarkdown(text) {
+    const lines = String(text).replace(/^\s*\/\*\*?/, '').replace(/\*\/\s*$/, '').split('\n').map(l => l.replace(/^\s*\* ?/, ''));
+    const out = [];
+    let tags = false;
+    for (const line of lines) {
+        const m = /^@(\w+)\s*(.*)$/.exec(line);
+        if (m) {
+            if (!tags) out.push('');
+            tags = true;
+            out.push(`- **@${m[1]}** ${m[2]}`);
+        }
+        else if (tags && line.trim()) out[out.length - 1] += ' ' + line.trim();
+        else out.push(line);
+    }
+    return out.join('\n').trim();
+}

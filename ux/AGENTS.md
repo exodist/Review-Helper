@@ -16,6 +16,9 @@ tests and these notes). Read the top-level `AGENTS.md` first.
   (`~/projects/Test2/Test2-Harness-UI/share/`); read its assets before
   writing new ones.
 - highlight.js is vendored, minified, with its license, in `js/highlight/`.
+  marked (Markdown, and JSDoc through it) is vendored with its license in
+  `js/marked/`; `js/docs.js` configures it so reviewed text runs nothing
+  and links nowhere.
 - Pure functions live in `js/logic.js` and are unit tested in
   `t/logic.test.mjs`: `node --test ux/t/` from the top of the repository.
   `package.json` only tells node that `js/` holds ES modules; older node

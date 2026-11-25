@@ -1,25 +1,40 @@
 // The view on the right: the commits shown when no file is picked, else the
 // file. In delta mode a changed file shows as the file, its changed lines
-// tinted, each change able to show its diff in place; or as its diff.
+// tinted, each change able to show its diff in place; or as its diff. A
+// block's documentation shows beside its code, in the mode picked for it.
 import hljs from './languages.js';
 import { $, el, state, ui, go, review, shown, fileData, contentUrl, switchGroup } from './app.js';
-import { highlightLines, changeRuns, fileSegments, unifiedRows, splitRows, statusClass } from './logic.js';
+import {
+    highlightLines, changeRuns, fileSegments, unifiedRows, splitRows, statusClass,
+    DOC_MODES, docMode, groupUnits, docDiffRows, docText,
+} from './logic.js';
+import { renderDocs } from './docs.js';
 
 // The changes shown as their diff, by file and revisions: a set of run
 // indexes.
 const openRuns = new Map();
+// The documentation mode picked for a block, by path and block name.
+const docModes = new Map();
+// The tree last drawn, so a mode change can draw the view again.
+let lastRoot = null;
 
 const STATUS = { A: 'added', D: 'deleted', M: 'changed', R: 'renamed' };
 
 export async function renderView(root) {
+    lastRoot = root;
     const view = $('view');
     if (!state.path) return view.replaceChildren(overview());
 
     const file = findFile(root, state.path);
     if (!file) return view.replaceChildren(el('p', { class: 'missing' }, `${state.path} is not in these commits.`));
     const data = await fileData(file.path, file.old_path ?? null);
-    view.replaceChildren(fileHead(file, data), el('div', { class: 'scroll' }, fileBody(file, data)));
+    view.replaceChildren(fileHead(file, data), fileBody(file, data));
     showBlock(data);
+}
+
+function redrawView() {
+    const y = scrollY;
+    return renderView(lastRoot).then(() => scrollTo(0, y));
 }
 
 function findFile(dir, path) {
@@ -73,8 +88,20 @@ function fileBody(file, data) {
     if (data.binary || data.old?.binary) return el('p', { class: 'missing' }, 'A binary file.');
 
     const diffs = canDiff(file, data);
-    if (diffs && (file.status === 'D' || state.view === 'diff')) return diffTable(data);
-    return codeTable(data, diffs ? changeRuns(data.hunks) : []);
+    const ctx = {
+        data,
+        canDiff: diffs && !!data.old?.blob && !!data.blob,
+        view: diffs && (file.status === 'D' || state.view === 'diff') ? 'diff' : 'file',
+        newHtml: lines(data, data.kind),
+        oldHtml: diffs ? lines(data.old, data.old?.kind ?? data.kind) : [],
+        newLines: (data.content ?? '').split('\n'),
+        oldLines: (data.old?.content ?? '').split('\n'),
+    };
+    const box = el('div', { class: 'file-body' });
+    const runs = diffs ? changeRuns(data.hunks) : [];
+    const draw = () => box.replaceChildren(...regions(ctx, ctx.view === 'diff' ? diffUnits(ctx) : fileUnits(ctx, runs, draw)));
+    draw();
+    return box;
 }
 
 function lines(side, kind) {
@@ -85,21 +112,18 @@ function row(cls, num, html, id = null, extra = null) {
     return el('tr', { class: cls, id }, el('td', { class: 'num' }, num ?? ''), el('td', { class: 'mark' }, extra), el('td', { class: 'src', html }));
 }
 
-// The file as it is, each change tinted with a toggle to show its diff in
-// its place, the rest of the file around it as it was.
-function codeTable(data, runs) {
-    const newHtml = lines(data, data.kind);
-    const oldHtml = runs.length ? lines(data.old, data.old?.kind ?? data.kind) : [];
+// The file as it is, as units: each line, and each change, tinted, with a
+// toggle to show its diff in its place.
+function fileUnits(ctx, runs, draw) {
+    const { data, newHtml, oldHtml } = ctx;
     const key = `${data.path}|${data.base}|${data.rev}`;
     const open = openRuns.get(key) ?? new Set();
     openRuns.set(key, open);
 
-    const table = el('table', { class: 'code' });
+    const units = [];
     for (const seg of fileSegments(newHtml.length, runs)) {
         if (seg.lines) {
-            const body = el('tbody', {});
-            for (let n = seg.lines[0]; n <= seg.lines[1]; n++) body.append(row('line', n, newHtml[n - 1], `L${n}`));
-            table.append(body);
+            for (let n = seg.lines[0]; n <= seg.lines[1]; n++) units.push({ new: n, old: null, node: row('line', n, newHtml[n - 1], `L${n}`) });
             continue;
         }
         const i = runs.indexOf(seg.run);
@@ -112,16 +136,24 @@ function codeTable(data, runs) {
             onclick: () => {
                 if (open.has(i)) open.delete(i);
                 else open.add(i);
-                table.replaceWith(codeTable(data, runs));
+                draw();
             },
         }, showDiff ? (seg.run.new ? 'now' : 'hide') : 'diff');
-        table.append(runBody(seg.run, showDiff, newHtml, oldHtml, toggle));
+        // Shown as it is now, a change is its lines, so a block's lines stay
+        // with the block; shown as a diff, it is one unit.
+        if (!showDiff && seg.run.new) {
+            for (let n = seg.run.new[0]; n <= seg.run.new[1]; n++) {
+                units.push({ new: n, old: null, changed: true, node: row('line chg', n, newHtml[n - 1], `L${n}`, n === seg.run.new[0] ? toggle : null) });
+            }
+            continue;
+        }
+        units.push({ new: seg.run.new?.[0] ?? null, old: seg.run.old?.[0] ?? null, changed: true, body: runBody(seg.run, showDiff, newHtml, oldHtml, toggle) });
     }
-    return table;
+    return units;
 }
 
-// One change: its new lines tinted, or its diff (removed lines then added
-// ones). A change that only removes lines shows as a line saying so.
+// One change as its diff (removed lines then added ones), or, for a change
+// that only removes lines, as a line saying so.
 function runBody(run, showDiff, newHtml, oldHtml, toggle) {
     const body = el('tbody', { class: `run ${showDiff ? 'as-diff' : ''}` });
     let first = true;
@@ -142,46 +174,153 @@ function runBody(run, showDiff, newHtml, oldHtml, toggle) {
         body.append(row('line removed', '', `<span class="removed-note">${n} line${n === 1 ? '' : 's'} removed here</span>`, null, mark()));
         return body;
     }
-    for (let n = run.new[0]; n <= run.new[1]; n++) body.append(row('line chg', n, newHtml[n - 1], `L${n}`, mark()));
     return body;
 }
 
-function diffTable(data) {
-    const newHtml = lines(data, data.kind);
-    const oldHtml = lines(data.old, data.old?.kind ?? data.kind);
-    const htmlOf = (type, n) => (type === '-' ? oldHtml[n - 1] : newHtml[n - 1]) ?? '';
-    const cls = { ' ': 'ctx', '-': 'del', '+': 'add' };
+const CLS = { ' ': 'ctx', '-': 'del', '+': 'add' };
 
+// The diff, unified or side by side, as units.
+function diffUnits(ctx) {
+    const { data, newHtml, oldHtml } = ctx;
+    const units = [];
     if (ui.layout === 'split') {
-        const table = el('table', { class: 'diff split' });
         for (const r of splitRows(data.hunks)) {
             if (r.kind === 'hunk') {
-                table.append(el('tr', { class: 'hunk' }, el('td', { colspan: '4' }, r.header)));
+                units.push({ new: null, old: null, node: el('tr', { class: 'hunk' }, el('td', { colspan: '4' }, r.header)) });
                 continue;
             }
             const side = (s, left) => (s
                 ? [
-                    el('td', { class: `num ${cls[s.type]}`, id: left ? (s.type === '-' ? `O${s.line}` : null) : `L${s.line}` }, s.line),
-                    el('td', { class: `src ${cls[s.type]}`, html: (left ? oldHtml : newHtml)[s.line - 1] ?? '' }),
+                    el('td', { class: `num ${CLS[s.type]}`, id: left ? (s.type === '-' ? `O${s.line}` : null) : `L${s.line}` }, s.line),
+                    el('td', { class: `src ${CLS[s.type]}`, html: (left ? oldHtml : newHtml)[s.line - 1] ?? '' }),
                 ]
                 : [el('td', { class: 'num empty' }), el('td', { class: 'src empty' })]);
-            table.append(el('tr', { class: 'line' }, ...side(r.left, true), ...side(r.right, false)));
+            units.push({
+                new: r.right?.line ?? null,
+                old: r.left?.line ?? null,
+                changed: r.left?.type === '-' || r.right?.type === '+',
+                node: el('tr', { class: 'line' }, ...side(r.left, true), ...side(r.right, false)),
+            });
         }
-        return table;
+        return units;
     }
-
-    const table = el('table', { class: 'diff unified' });
     for (const r of unifiedRows(data.hunks)) {
         if (r.kind === 'hunk') {
-            table.append(el('tr', { class: 'hunk' }, el('td', { colspan: '3' }, r.header)));
+            units.push({ new: null, old: null, node: el('tr', { class: 'hunk' }, el('td', { colspan: '3' }, r.header)) });
             continue;
         }
-        table.append(el('tr', { class: `line ${cls[r.type]}`, id: r.type === '-' ? `O${r.old}` : `L${r.new}` },
-            el('td', { class: 'num' }, r.old ?? ''),
-            el('td', { class: 'num' }, r.new ?? ''),
-            el('td', { class: 'src', html: htmlOf(r.type, r.type === '-' ? r.old : r.new) })));
+        units.push({
+            new: r.type === '-' ? null : r.new,
+            old: r.old,
+            changed: r.type !== ' ',
+            node: el('tr', { class: `line ${CLS[r.type]}`, id: r.type === '-' ? `O${r.old}` : `L${r.new}` },
+                el('td', { class: 'num' }, r.old ?? ''),
+                el('td', { class: 'num' }, r.new ?? ''),
+                el('td', { class: 'src', html: (r.type === '-' ? oldHtml[r.old - 1] : newHtml[r.new - 1]) ?? '' })),
+        });
     }
-    return table;
+    return units;
+}
+
+// ---- documentation beside the code ----
+
+function defaultMode(ctx) {
+    return ctx.view === 'diff' ? ui.docsDiff : ui.docsFile;
+}
+
+function modeOf(ctx, name) {
+    return docMode(docModes.get(`${ctx.data.path}|${name}`), defaultMode(ctx), ctx.canDiff);
+}
+
+function setMode(ctx, name, mode) {
+    docModes.set(`${ctx.data.path}|${name}`, mode);
+    redrawView();
+}
+
+// The view's units in regions: a block's code with its documentation beside
+// it (or collapsed above it), and a line pointing to a block where its
+// documentation sits in the file.
+function regions(ctx, units) {
+    const blocks = ctx.data.breakdown ?? [];
+    const oldBlocks = ctx.data.old?.breakdown ?? [];
+    const inline = new Set([...blocks, ...oldBlocks].filter(b => modeOf(ctx, b.name) === 'inline').map(b => b.name));
+    const tableClass = ctx.view === 'diff' ? `diff ${ui.layout === 'split' ? 'split' : 'unified'}` : 'code';
+    const table = us => {
+        const t = el('table', { class: tableClass });
+        let body = null;
+        for (const u of us) {
+            if (u.body) {
+                t.append(u.body);
+                body = null;
+                continue;
+            }
+            if (!body) t.append(body = el('tbody'));
+            body.append(u.node);
+        }
+        return el('div', { class: 'scroll' }, t);
+    };
+
+    return groupUnits(units, blocks, oldBlocks, inline).map(g => {
+        if (g.docs) {
+            g.changed &&= !!ctx.data.old?.blob;
+            return el('button', { type: 'button', class: `docs-pointer ${g.changed ? 'changed' : ''}`, title: 'Go to the block these document', onclick: () => go({ block: g.docs }) },
+                `[... Docs for ${g.docs}${g.changed ? ' (changed)' : ''} ...]`);
+        }
+        if (!g.code) return table(g.units);
+
+        const block = blocks.find(b => b.name === g.code) ?? oldBlocks.find(b => b.name === g.code);
+        const mode = modeOf(ctx, block.name);
+        const region = el('div', { class: 'region', 'data-block': block.name });
+        if (!(block.doc_lines ?? []).length || mode === 'inline') region.append(table(g.units));
+        else if (mode === 'collapsed') {
+            const open = defaultMode(ctx) === 'collapsed' ? 'rendered' : defaultMode(ctx);
+            region.append(
+                el('button', { type: 'button', class: 'docs-collapsed', title: 'Show the documentation', onclick: () => setMode(ctx, block.name, open) }, `▸ Docs for ${block.name}`),
+                table(g.units));
+        }
+        else {
+            region.classList.add('with-docs');
+            region.append(table(g.units), docsPanel(ctx, block, mode));
+        }
+        return region;
+    });
+}
+
+function docsPanel(ctx, block, mode) {
+    const { data } = ctx;
+    const isNew = (data.breakdown ?? []).includes(block);
+    const side = isNew ? data : data.old;
+    const html = isNew ? ctx.newHtml : ctx.oldHtml;
+
+    const buttons = el('span', { class: 'switch doc-modes', role: 'radiogroup', 'aria-label': `Documentation of ${block.name}` },
+        DOC_MODES.map(m => el('button', {
+            type: 'button',
+            role: 'radio',
+            'aria-checked': String(m === mode),
+            class: m === mode ? 'active' : null,
+            disabled: m === 'diff' && !ctx.canDiff,
+            onclick: () => setMode(ctx, block.name, m),
+        }, m)));
+
+    let body;
+    if (mode === 'diff') {
+        const oldBlock = (data.old?.breakdown ?? []).find(b => b.name === (block.renamed_from ?? block.name));
+        const rows = isNew ? docDiffRows(data.hunks, block, oldBlock) : [];
+        body = el('table', { class: 'doc-diff' }, el('tbody', {}, rows.map(r => el('tr', { class: `line ${CLS[r.type]}` },
+            el('td', { class: 'num' }, r.old ?? r.new),
+            el('td', { class: 'src', html: (r.type === '-' ? ctx.oldHtml[r.old - 1] : ctx.newHtml[r.new - 1]) ?? '' })))));
+    }
+    else {
+        const rendered = mode === 'rendered' ? (side.docs?.[block.name] ?? renderDocs(side.kind, docText(isNew ? ctx.newLines : ctx.oldLines, block))) : null;
+        body = rendered != null
+            ? el('div', { class: 'rendered', html: rendered })
+            : el('table', { class: 'doc-raw' }, el('tbody', {}, (block.doc_lines ?? []).flatMap(([a, z]) => {
+                const out = [];
+                for (let n = a; n <= z; n++) out.push(el('tr', {}, el('td', { class: 'num' }, n), el('td', { class: 'src', html: html[n - 1] ?? '' })));
+                return out;
+            })));
+    }
+    return el('aside', { class: 'docs' }, el('div', { class: 'docs-head' }, el('span', { class: 'docs-name' }, block.name), buttons), body);
 }
 
 // Scroll to the block picked in the tree, and mark its lines.
@@ -194,7 +333,7 @@ function showBlock(data) {
     for (const [a, z] of block.lines ?? []) {
         for (let n = a; n <= z; n++) document.getElementById(`${prefix}${n}`)?.classList.add('picked');
     }
+    const region = document.querySelector(`.region[data-block="${CSS.escape(block.name)}"]`);
     const first = (block.lines ?? [])[0]?.[0];
-    const target = first && (document.getElementById(`${prefix}${first}`) ?? [...document.querySelectorAll('tr.picked')][0]);
-    target?.scrollIntoView({ block: 'start' });
+    (region ?? (first && document.getElementById(`${prefix}${first}`)))?.scrollIntoView({ block: 'start' });
 }

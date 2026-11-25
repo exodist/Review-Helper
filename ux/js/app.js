@@ -2,7 +2,7 @@
 // picks the commits and the mode, the tree on the left the file and block,
 // and the view on the right shows the file. Everything shown is in the URL
 // fragment (logic.js encodeState), so back, forward and reload restore it.
-import { buildTree, decodeState, encodeState, identityLine, rangeOf, inlineCode, textBlocks } from './logic.js';
+import { buildTree, decodeState, encodeState, identityLine, rangeOf, inlineCode, textBlocks, DOC_MODES } from './logic.js';
 import { renderTree } from './tree.js';
 import { renderView } from './view.js';
 
@@ -48,6 +48,8 @@ export let state = null;
 export const ui = {
     order: pref.get('order', 'az'),
     layout: pref.get('layout', 'unified'),
+    docsFile: pref.get('docs-file', 'rendered'),
+    docsDiff: pref.get('docs-diff', 'diff'),
 };
 
 const cache = new Map();
@@ -158,6 +160,16 @@ function setupHeader() {
     };
     $('range_from').addEventListener('change', range);
     $('range_to').addEventListener('change', range);
+
+    for (const [id, key, pkey] of [['docs_file', 'docsFile', 'docs-file'], ['docs_diff', 'docsDiff', 'docs-diff']]) {
+        const select = $(id);
+        select.replaceChildren(...DOC_MODES.filter(m => id === 'docs_diff' || m !== 'diff').map(m => el('option', { value: m, selected: m === ui[key] }, m)));
+        select.addEventListener('change', () => {
+            ui[key] = select.value;
+            pref.set(pkey, select.value);
+            apply();
+        });
+    }
 
     switchGroup('mode_toggle', () => state.mode, mode => go({ mode }));
     switchGroup('order_toggle', () => ui.order, order => {

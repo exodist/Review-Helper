@@ -233,6 +233,32 @@ for a changed text file in delta mode, a **File | Diff** switch.
 Diffs and code scroll sideways inside their box, so the mouse wheel always
 scrolls the page.
 
+### Documentation beside the code
+
+A block of the file's breakdown that has `doc_lines` shows its documentation
+beside its code, in a panel that stays in view while its block scrolls by.
+Where the documentation sits in the file (POD after `__END__`, say), a line
+`[... Docs for foo ...]` stands in for it and goes to the block; it says
+"changed" when a change touches those lines. Each block's documentation has
+its own mode, picked in its panel:
+
+- **collapsed:** one line above the block, `▸ Docs for foo`, which opens it;
+- **inline:** the documentation lines where they are in the file, as code;
+- **diff:** the documentation's diff, from the file's hunks: its lines now,
+  as context or added, with the lines removed from the old block's
+  documentation (by name, or `renamed_from`) where they were; only with an
+  old side to compare;
+- **raw:** its lines, highlighted;
+- **rendered:** POD rendered by the server; Markdown and JSDoc by the page
+  (`docs.js`, with marked), raw HTML shown as text, links as their text and
+  images as their alt text; anything else raw.
+
+The header's **Docs** menu sets the defaults, one for the file view
+(rendered) and one for the diff view (diff), remembered per browser; a
+mode picked for a block holds for that block while the page lives. Rows are
+grouped into blocks by `logic.js` `groupUnits`; a change shown as it is now
+splits into its lines so each stays with its block.
+
 ### Highlighting and diffs
 
 - highlight.js (BSD-3), vendored in `ux/js/` with its license.
@@ -244,8 +270,7 @@ scrolls the page.
 
 ### Still to come in the rework
 
-Documentation beside the code it documents (with collapsed, inline, diff,
-raw and rendered modes per block), flags and comments, the journal, the
+Flags and comments, the journal, the
 guide, the flag walker, speech, and the explanation request. The previous
 page's designs for flags, the walker, the guide and speech are in git
 history and are brought back as each lands.
@@ -442,7 +467,7 @@ share/{ux,skills,standards}          symlinks to the shared parts
 Dependencies: Plack, Router::Simple, File::ShareDir, UUID, Path::Tiny,
 Cpanel::JSON::XS, Object::HashBase, Role::Tiny, Getopt::Yath, Capture::Tiny
 (the port command's output in `serve`). External: `git`. Vendored:
-highlight.js, in `ux/js/highlight/`.
+highlight.js, in `ux/js/highlight/`, and marked (MIT), in `ux/js/marked/`.
 
 ---
 

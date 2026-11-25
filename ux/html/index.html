@@ -29,6 +29,13 @@
             <span class="switch" id="order_toggle" title="Order of the tree" role="radiogroup" aria-label="Tree order">
                 <button data-value="az" role="radio">A&ndash;Z</button><button data-value="changed" role="radio">Changed first</button>
             </span>
+            <details id="docs_menu" class="head-menu">
+                <summary title="How documentation shows unless picked for a block">Docs &#9662;</summary>
+                <span class="menu">
+                    <label>In the file view <select id="docs_file"></select></label>
+                    <label>In the diff view <select id="docs_diff"></select></label>
+                </span>
+            </details>
             <span class="switch" id="layout_toggle" title="Diff layout" role="radiogroup" aria-label="Diff layout">
                 <button data-value="unified" role="radio">Unified</button><button data-value="split" role="radio">Side by side</button>
             </span>

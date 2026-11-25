@@ -11,6 +11,7 @@ import {
     identityLine, speechSentences, SPEECH_MAX,
     buildTree, treeEntries, statusClass, parentDirs, changeRuns, fileSegments, blockStatuses, blockAt, rangeOf,
     emptyState, encodeState, decodeState,
+    DOC_MODES, docMode, groupUnits, docDiffRows, docText, jsdocToMarkdown,
 } from '../js/logic.js';
 
 hljs.registerLanguage('perl', perl);
@@ -265,4 +266,59 @@ test('state round trip', () => {
     assert.match(hash, /f=lib\/Foo/);
     assert.deepEqual(decodeState('#' + hash, 3), s);
     assert.deepEqual(decodeState('#c=9-1&m=x&v=y&b=z', 3), { ...emptyState(3), from: 2, to: 2 }, 'junk is clamped or dropped; a block needs a file');
+});
+
+test('docMode: the reader\'s choice, else the view\'s default; diff only with an old side', () => {
+    assert.deepEqual(DOC_MODES, ['collapsed', 'inline', 'diff', 'raw', 'rendered']);
+    assert.equal(docMode(undefined, 'rendered', true), 'rendered');
+    assert.equal(docMode('raw', 'rendered', true), 'raw');
+    assert.equal(docMode(undefined, 'diff', false), 'rendered');
+    assert.equal(docMode('junk', 'junk', true), 'rendered');
+});
+
+test('groupUnits: code beside its docs, docs elsewhere as one line each', () => {
+    const blocks = [{ name: 'foo', lines: [[3, 5]], doc_lines: [[10, 12]] }, { name: 'bar', lines: [[6, 7]] }];
+    const old = [{ name: 'gone', lines: [[20, 21]] }];
+    const u = n => ({ new: n, old: null });
+    const units = [u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(10), { new: 11, old: 11, changed: true }, u(12), u(13), { new: null, old: 20 }];
+    const sig = g => (g.code ? `code ${g.code} ${g.units.map(x => x.new ?? 'o' + x.old).join(',')}` : g.docs ? `docs ${g.docs}${g.changed ? ' changed' : ''}` : `plain ${g.units.map(x => x.new ?? 'o' + x.old).join(',')}`);
+    assert.deepEqual(groupUnits(units, blocks, old).map(sig), ['plain 1,2', 'code foo 3,4,5', 'code bar 6,7', 'plain 8', 'docs foo changed', 'plain 13', 'code gone o20']);
+    assert.deepEqual(groupUnits(units, blocks, old, new Set(['foo'])).map(sig)[3], 'plain 8,10,11,12,13', 'docs shown inline stay where they are');
+});
+
+test('docDiffRows: a block\'s docs now, with what was removed from them', () => {
+    const hunks = [{
+        old_start: 9, old_count: 4, new_start: 9, new_count: 4,
+        lines: [
+            { type: ' ', old: 9, new: 9 },
+            { type: '-', old: 10 },
+            { type: '+', new: 10 },
+            { type: ' ', old: 11, new: 11 },
+            { type: ' ', old: 12, new: 12 },
+        ],
+    }];
+    const rows = docDiffRows(hunks, { doc_lines: [[10, 13]] }, { doc_lines: [[10, 12]] });
+    assert.deepEqual(rows.map(r => `${r.type}${r.new ?? 'o' + r.old}`), ['-o10', '+10', ' 11', ' 12', ' 13']);
+    assert.deepEqual(docDiffRows([], { doc_lines: [[2, 3]] }, null).map(r => r.type), [' ', ' '], 'unchanged docs are all context');
+});
+
+test('docText and jsdocToMarkdown', () => {
+    assert.equal(docText(['a', 'b', 'c', 'd'], { doc_lines: [[2, 2], [4, 4]] }), 'b\nd');
+    assert.equal(
+        jsdocToMarkdown('/**\n * Adds two numbers.\n *\n * @param {number} a the first\n *   and more\n * @returns {number}\n */'),
+        'Adds two numbers.\n\n\n- **@param** {number} a the first and more\n- **@returns** {number}',
+    );
+});
+
+test('renderDocs: Markdown and JSDoc, with nothing of the reviewed text run or linked', async () => {
+    const { renderDocs } = await import('../js/docs.js');
+    const html = renderDocs('markdown', '# Title\n\nSee [the site](https://evil.example/) and ![a pic](https://evil.example/x.png).\n\n<script>alert(1)</script>\n\n<b onclick="x()">bold</b>');
+    assert.match(html, /<h1>Title<\/h1>/);
+    assert.doesNotMatch(html, /<a\b|<img\b|<script|<b /, 'no links, images or raw tags');
+    assert.match(html, /the site/);
+    assert.match(html, /a pic/);
+    assert.match(html, /&lt;script&gt;/);
+    assert.match(renderDocs('javascript', '/**\n * Adds.\n * @param {number} a\n */'), /<strong>@param<\/strong>/);
+    assert.equal(renderDocs('javascript', '// not JSDoc'), null);
+    assert.equal(renderDocs('perl', '=item foo'), null, 'the server renders POD');
 });

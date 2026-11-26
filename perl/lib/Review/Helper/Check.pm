@@ -243,6 +243,8 @@ sub _check_target($self, $where, $step) {
     }
     $self->_problem($where, "'view' must be file or diff")
         if defined($target->{view}) && $target->{view} !~ m/\A(?:file|diff)\z/;
+    $self->_problem($where, "'mode' must be delta or asis")
+        if defined($target->{mode}) && $target->{mode} !~ m/\A(?:delta|asis)\z/;
     $self->_problem($where, "'block' needs 'path'")
         if defined($target->{block}) && !defined($target->{path});
     $self->_check_ranges($where, 'highlight', $step->{highlight}, 1e9)

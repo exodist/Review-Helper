@@ -593,7 +593,7 @@ export function stepState(target, commits) {
     return {
         from: i >= 0 ? i : 0,
         to: i >= 0 ? i : last,
-        mode: 'delta',
+        mode: target?.mode === 'asis' ? 'asis' : 'delta',
         view: target?.view === 'diff' ? 'diff' : 'file',
         path: target?.path ?? null,
         block: target?.path ? target.block ?? null : null,

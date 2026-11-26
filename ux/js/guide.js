@@ -181,5 +181,14 @@ export function setupGuide() {
 
 export function afterDraw() {
     syncButtons();
+    // A walk step reached by its URL (a reload, back or forward) opens its
+    // flag as a step taken by the bar does.
+    const note = state.walk && state.step != null ? walkFlags()[state.step] : null;
+    if (note && !openFlags.has(note.id)) {
+        openFlags.add(note.id);
+        flagJump(note.id);
+        go({});
+        return;
+    }
     showGuide();
 }

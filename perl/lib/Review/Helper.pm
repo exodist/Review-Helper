@@ -48,7 +48,7 @@ learning a codebase.
 One goal of this project is a standard format for AI-assisted code review: a
 sharable review format plus the tools and agent skills around it. The format,
 specified in F<standards/FORMAT.md> of the share directory (see
-L<Review::Helper::Manual/"THE REVIEW FILE FORMAT">), is documented and
+L<Review::Helper::Manual/"THE REVIEW FORMAT">), is documented and
 language-neutral, so other review tools, skills and processes can be built on
 the same files and extend them, with this distribution as one starting point.
 

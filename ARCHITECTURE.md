@@ -448,37 +448,28 @@ as its directory.
 
 ## 8. Skills
 
-> Being replaced: four skills remain (`RULINGS.md`, "Four skills;
-> explanations on request"). What follows describes the skills as they were.
-
-Nine skills ship in `skills/<name>/SKILL.md`:
+Four skills ship in `skills/<name>/SKILL.md` (`RULINGS.md`, "Four skills;
+explanations on request"). They say only what an agent cannot work out for
+itself: where a review lives, what to record and when, and how the page
+reads what it writes. The shapes of the files are in `standards/FORMAT.md`,
+which the skills point to rather than repeat.
 
 | Skill | Does |
 |---|---|
-| `review-notes` | Read before writing any code. While working, record a note with `review-helper note` whenever an assumption proves wrong, the work deviates from a plan or spec, a test exposes a misunderstanding, self-review corrects something, or a point deserves the reviewer's attention: a yellow flag when a reviewer may object, a red flag for a probable unsolved problem, a journal entry for the rest; and a kind. |
-| `review-build` | `prune`, `build`, then fill the sheet until nothing remains: explanations, reading order, note placement, and the guide. Covers writing commentary for speech: refer to highlighted code, never quote it. |
-| `review-feedback` | Read `feedback`, change the code as new commits, `iterate`, then fill responses and new explanations, and keep, recolor or retire each flag whose code changed. Fix-round findings are journal entries unless the fix changes behavior a reviewer should check. |
-| `review-requests` | Handle open requests: dispatch two sub-agents for each debate (one defending the target, one arguing against it or for an alternative) and record their cases; split files again for `split` requests. |
-| `review-cleanup` | `prune`, and report what it removed. |
-| `review-project` | Review a codebase, or part of one, as it finally lands — a primary use case. No author journal exists, so the agent deduces points of interest from the commit history (reverts, fixes, churn, the reasons in messages), docs, tests, TODOs, and issues, records them as notes, builds with `--squash` (and `--path` to split a large codebase into several reviews, e.g. Perl and JavaScript), fills the sheet, and writes a guide touring the final code. Also serves for learning a codebase. |
-| `review-add-notes` | A second agent reviews an existing review: records its own flags with `note` (red for a suspected problem, yellow for a departure the author may defend; no journal entries, as it adds no iteration) and places them through the sheet. Changes nothing else. |
-| `review-publish` | Post the human's feedback to the pull/merge request **verbatim**, through the human's own account and the agent's tools for that forge, after showing the human exactly what will be posted and getting confirmation. It posts what `feedback --publish` prints: each item's exact text, its location prefix included, and for line feedback whose line still counts in the same file in the request's diff a line comment anchor, with the general comment to post if the forge refuses it. Never edits, summarizes, or adds text. Marks each posted item with `published`. |
-| `review-pr` | Review someone else's pull/merge request: with the agent's own tools for the forge (its CLI, an MCP server, or similar; with none it says so and stops), read the description, comments, reviews, and linked issues and their discussion; get the head and target locally; `build --source <url>`; fill the sheet, comparing the change against the issue and recording its notes, before the build so it takes their journal entries (red for a suspected problem, yellow for what the author may defend), by judgment, since author notes are unavailable. Read-only toward the forge; the human posts any review. |
+| `review-notes` | Read before writing any code. Create the review for the branch (`review.json`, `/reviews/` in `info/exclude`), then record each note with `review-helper note` as it happens: a yellow flag when a reviewer may object, a red flag for a probable unsolved problem, a journal entry for the rest, anchored to the lines it is about. Also serves a second agent adding its own flags. |
+| `review-build` | Bring a review up to date: its target, breakdowns for every content of every changed file (and the content before the range), new anchors for flags whose code changed or was rewritten, the guide, `check`, and the server. Holds the rules for commentary written to be heard. |
+| `review-project` | Review a codebase, or part of one, as it lands: deduce points of interest from history, docs, tests, loose ends and issues, record them as notes at the head, break down the files the tour visits, and write a tour of the code as it is (`"mode": "asis"`). |
+| `review-feedback` | Answer each open comment and explanation request with `review-helper comment --author <agent>` (never as the human), change the code where asked with notes kept as in `review-notes`, then bring the review up to date as `review-build` does. |
 
-The skills that build or change a review (`review-build`, `review-project`,
-`review-pr`, `review-feedback`, `review-requests`) start its server
-themselves with `review-helper serve FILE` in the background and give the
-user the printed link; they reuse the server they started in the session
-while it runs, serve with `--listen 0.0.0.0` (the token link) when the user
-wants to share with others on the network, and stop it when the review is
-closed or on request (`RULINGS.md`).
+The skills that build or change a review start its server themselves with
+`review-helper serve <review>` in the background and give the user the
+printed link; they reuse the server they started in the session while it
+runs, and serve with `--listen 0.0.0.0` (the token link) when the user wants
+to share with others on the network (`RULINGS.md`).
 
-Skills run only `review-helper` subcommands and read-only `git` commands
-(`review-pr` also `git fetch`). `review-pr`, `review-project`, and
-`review-publish` reach the forge with whatever tools the agent has for it;
-the tool itself has no forge code. Every forge write is approved by the
-human call by call.
-Where the harness supports it, each skill's frontmatter grants exactly that.
+Skills run only `review-helper` subcommands and read-only `git` commands,
+and write the review's files. Where the harness supports it, each skill's
+frontmatter grants exactly that.
 
 ### Install
 

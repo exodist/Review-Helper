@@ -368,6 +368,7 @@ test('stepState: what a guide step shows', () => {
     const commits = [{ revision: 'aaa111' }, { revision: 'bbb222' }, { revision: 'ccc333' }];
     assert.deepEqual(stepState({ path: 'a.pm', block: 'foo' }, commits), { from: 0, to: 2, mode: 'delta', view: 'file', path: 'a.pm', block: 'foo' });
     assert.deepEqual(stepState({ path: 'a.pm', view: 'diff', commit: 'bbb' }, commits), { from: 1, to: 1, mode: 'delta', view: 'diff', path: 'a.pm', block: null });
+    assert.equal(stepState({ path: 'a.pm', mode: 'asis' }, commits).mode, 'asis', 'a tour of the code as it is');
     assert.deepEqual(stepState({}, commits), { from: 0, to: 2, mode: 'delta', view: 'file', path: null, block: null }, 'the summary');
 });
 

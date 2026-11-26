@@ -280,7 +280,9 @@ two sides shown (the last revision, or the base in delta mode).
   color in the line-number gutter, and its first line shown a `⚑` icon,
   which opens a panel in a row right above that line: color, kind,
   sentence, detail, the reason for the last color change, who has seen it,
-  **Mark seen / Mark unseen**, its comments and a box to add one. Opening a
+  **Mark seen / Mark unseen**, its comments and a box to add one. While a
+  panel, a comment box or an open thread sits in a block whose docs are
+  beside it, those docs step aside so it has the whole width. Opening a
   panel marks the flag seen. Open panels are held by the page, not the URL.
   The file's flags no line shows (on the whole file, on lines the view
   leaves out, or on another version of the file) are listed under the

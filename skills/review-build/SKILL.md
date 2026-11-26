@@ -65,7 +65,8 @@ no longer have. When a flag's problem is fixed, or the reviewer settled it,
 resolve it with `review-helper unflag <name> <id> --author "<your name>"
 --reason "<what fixed or settled it>"`: it becomes a journal entry and its
 threads are archived. Recolor a flag only when your work worsened it or
-changed what it is, setting `reason`. Never delete a comment.
+changed what it is, setting `reason`; turning it red, remove its id from
+every `seen/<reviewer>.json`, so every reviewer sees it again. Never delete a comment.
 
 ## 4. The guide
 

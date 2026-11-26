@@ -107,9 +107,17 @@ anchor to the file as it is in the working tree, storing its content
 One file per record, so concurrent writers (the server adding a comment, an
 agent adding a note) never write the same file, and a reviews worktree
 merges cleanly. Each file is written to a temporary file beside it and
-renamed into place. The server writes comments and seen marks; agents write
-the rest. `review-helper check` reports every file that does not fit the
-standard; the server skips records that do not parse.
+renamed into place, mode 0644 like other files in a repository; the JSON is
+pretty-printed with sorted keys, though whitespace may differ between
+backends. A rewrite (unflag, an edit, archive or restore, a seen mark) keeps
+every field it does not know. The server writes comments and seen marks;
+agents write the rest. `review-helper check` reports every file that does
+not fit the standard, and its `ok` line counts the changed text file
+contents (binary files and images aside) with how many have no breakdown,
+which may be not needed or not written yet. A broken review still loads:
+the server skips records that do not parse, and serves a `guide.json` or a
+breakdown that does not parse as none, saying on standard error which file
+it skipped.
 
 ### Fixed diff options
 
@@ -300,7 +308,8 @@ two sides shown (the last revision, or the base in delta mode).
   this reviewer.
 - **Resolving.** When a flag's problem is fixed, or the reviewer settled it,
   the agent unflags it (`review-helper unflag`): it loses its color, keeps
-  the reason and time, and shows in the journal; its threads are archived.
+  the reason and time, and shows in the journal; its threads are archived,
+  but one already archived keeps its mark and is not counted.
 - **Archived threads.** Each thread's bar has **archive** (anyone may), and
   an archived one **restore**. Archived threads are hidden; **Archived (N)**
   in a file's head, and beside the summary's Discussion for the review and
@@ -452,9 +461,13 @@ block's docs is not one.
   status) answers 403 unless the comment's `author` is the server's
   reviewer; the page shows the edit control only where it would be
   accepted. Others reply. There is no delete.
-- Perl documentation is rendered with Pod::Simple::XHTML, one piece per
-  breakdown block with POD `doc_lines`, by block name: no raw `html` targets, links reduced to their text, no
-  element ids.
+- Perl documentation is rendered with Pod::Simple::XHTML, which ships with
+  perl, one piece per breakdown block with POD `doc_lines`, by block name: no
+  raw `html` targets, links reduced to their text, no element ids. Rendered
+  docs are optional: without the renderer a file has no `docs` and the page
+  shows the POD's source. No backend carries a POD renderer of its own.
+- Command errors are for people: they go to standard error with a non-zero
+  exit, and name no place in the code (`at FILE line N.` is stripped).
 - Git reads run through list-form pipes, never a shell.
 
 ### Routes

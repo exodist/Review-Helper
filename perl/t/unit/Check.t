@@ -180,4 +180,23 @@ subtest breakdowns => sub {
     unlink("$dir/reviews/breakdowns/$blob.json");
 };
 
+subtest counts => sub {
+    my $d  = make_repo();
+    my $s  = commit_file($d, 'Start', 'gone.txt' => "bye\n", 'a.txt'   => "one\n");
+    my $h1 = commit_file($d, 'One',   'a.txt'    => "two\n", 'pic.png' => "\x89PNG\r\n", 'data.bin' => "a\0b");
+    my $h2 = commit_file($d, 'Two',   'a.txt'    => "three\n");
+    my $h3 = commit_file($d, 'Three', 'b.txt'    => "bee\n", 'gone.txt' => undef);
+    make_review($d, 'r', base => $s, head => $h3);
+    my $v     = Review::Helper::VCS->detect($d);
+    my $check = Review::Helper::Check->new(store => Review::Helper::Store->find($v, 'r'));
+    is($check->run, [], 'no problems');
+
+    # a.txt before, after One and after Two; gone.txt before; b.txt after.
+    is([$check->contents, $check->unbroken], [5, 5], 'every text file content, before and after each commit; no image or binary file');
+
+    write_file($d, 'reviews/breakdowns/' . $v->file_id($h2, 'a.txt') . '.json', '[{"name":"x","lines":[[1,1]],"first_line":"three"}]');
+    $check->run;
+    is([$check->contents, $check->unbroken], [5, 4], 'one has a breakdown now');
+};
+
 done_testing;

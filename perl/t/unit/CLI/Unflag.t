@@ -25,4 +25,9 @@ like($err, qr/is not a flag/, 'says why');
 ($exit, $out, $err) = cli($dir, qw/unflag r/, $flag);
 like($err, qr/--reason is required/, 'needs a reason');
 
+my $flag2 = $store->add_note(color => 'red', sentence => 'Again.');
+$store->add_comment(author => 'Ann', body => "On $_.", anchor => {note => $flag2}) for 1 .. 2;
+($exit, $out, $err) = cli($dir, qw/unflag r/, $flag2, qw/--reason Done./);
+is([$exit, $out, $err], [0, "unflagged, 2 thread(s) archived\n", ''], 'the count of threads archived');
+
 done_testing;

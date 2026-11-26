@@ -21,6 +21,110 @@ see `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-11-26 — Backends may differ only by language quirks
+
+**Ruling (owner, settling where the Perl and Go backends diverged): behavior
+should not diverge between backends; where they differ only by a quirk of
+their language, that is accepted, and neither gets extra code to work
+around it.** The owner's direction: "behavior should not diverge".
+
+- **JSON type leniency.** Perl reads a number where text is expected (and
+  text digits as numbers, `1` as true); Go rejects a wrong JSON type. The
+  owner: "This language qwerk is acceptable as a divergence, we do not need
+  extra code to work around it". So `check` may differ on such files, and a
+  POST with a wrongly typed field may answer 400 (Go) or 404 (Perl), the
+  order of its errors differing too. The conformance checks test type
+  leniency neither way.
+- **Error messages are for people.** The standard fixes only the exit status
+  and that the message goes to standard error; wording and case may differ
+  (Go lowercases). A message never names a place in the backend's own code
+  (Perl's `at FILE line N.`).
+- **Whitespace in written JSON.** The owner: "as long as the json is
+  portable and produces the correct data when parsed it is ok for whitespace
+  or  to be different, no need to change json writers in either language."
+  Pretty-printed with sorted keys stays recommended, so diffs go line by
+  line; no tool depends on whitespace.
+
+Rules out: code in either backend that imitates the other's language
+behavior. Revisit if a quirk changes what a skill or the page sees.
+
+## 2026-11-26 — Rewrites keep fields they do not know
+
+**Ruling (owner): a tool that rewrites a record (unflag, comment edits,
+archive and restore, seen marks, anything) keeps every field it does not
+know.** Both backends already did; `standards/FORMAT.md` states it and the
+conformance checks test it (a note's and a comment's `x_extra` survive
+unflag, an edit, archive and restore). It is what lets other tools extend
+the format.
+
+## 2026-11-26 — unflag prints one exact line
+
+**Ruling (owner): `unflag` prints exactly `unflagged, N thread(s) archived`,
+N the count.** `standards/CLI.md` states it and the conformance checks test
+the exact line.
+
+## 2026-11-26 — unflag leaves archived threads alone
+
+**Ruling (owner): `unflag` leaves a thread already archived untouched,
+keeping its archived time and who archived it, and does not count it.**
+Perl already did; the standard states it and the conformance checks test
+it.
+
+## 2026-11-26 — note and comment refuse anchors that do not fit
+
+**Ruling (owner): `comment` refuses a `--parent` or `--note` naming no
+comment or note, and both `comment` and `note` refuse `--lines` past the end
+of the file at the given revision (or in the working tree), writing
+nothing.** Perl used to write such an anchor and leave it to `check` to
+report. Rules out writing a record `check` would reject.
+
+## 2026-11-26 — A broken review still loads
+
+**Ruling (owner): the page always loads. A record that does not parse is
+left out, a `guide.json` that does not parse is served as no guide, and a
+breakdown that does not parse as no breakdown; the server may log which file
+it skipped, and `check` names the problem.** Perl answered 500 for a broken
+guide or breakdown. Rules out failing the whole page for one bad file.
+
+## 2026-11-26 — /api/file status codes
+
+**Ruling (owner): in `GET /api/file`, a path that names no file at either
+revision (a directory and a submodule included) is 404; an unsafe
+`old_path` is 400, as an unsafe `path` is; a VCS failure other than an
+unknown revision is 500.** Perl gave 404 for every git failure and 500 for a
+directory.
+
+## 2026-11-26 — Files written are readable by all
+
+**Ruling (owner): files a tool writes in a review are mode 0644, readable by
+all as other files in a repository are.** The owner: "644 permissions".
+Perl wrote them 0600 (a temporary file renamed into place).
+
+## 2026-11-26 — check's count line
+
+**Ruling (owner): `check`'s count line counts only text file contents, and
+reads exactly `X changed text file contents, Y of which has no breakdown
+(not needed, or not written yet)`, `has` when Y is 1 and `have` otherwise.**
+The owner: "Missing looks like a problem, find a more neutral term ... Do
+not count binary/image". X is each changed text file's content after every
+commit of the review that changes it, plus its content before the range (a
+deleted file's too); binary files and images are not counted. A file needs
+a breakdown only when it has parts a reader navigates by, so the line reads
+as information, not a fault. Revisit if agents read it as work to do.
+
+## 2026-11-26 — Rendered docs are optional
+
+**Ruling (owner): a backend renders documentation only when the right tools
+are installed, and carries no renderer of its own.** The owner: "Rendered
+docs is optional and can depend on having the right tools installed. If
+there is no pod2html or similar we skip rendering pod. We do not want custom
+go or perl code to render the pod." Perl keeps Pod::Simple::XHTML, which
+ships with perl; `docs` in `GET /api/file` is optional, the page shows the
+source without it, and the page drive skips its checks of rendered POD when
+the server sends none. Rules out a hand-written POD renderer in any
+backend. Revisit if reviewers miss rendered POD where no renderer is
+installed.
+
 ## 2026-11-25 — Four skills; explanations on request
 
 **Ruling (owner): the skills are `review-notes` (create the review when

@@ -54,7 +54,11 @@ implementation) that runs an implementation found on `PATH`:
 - Commands run inside a repository, located from the current directory.
 - Output goes to standard output; errors go to standard error with a
   non-zero exit status, and a command that fails prints nothing on
-  standard output.
+  standard output and writes nothing.
+- Error messages are for people. The standard fixes only the exit status
+  and that the message goes to standard error; its wording and case may
+  differ between implementations, and it names no place in the
+  implementation's own code.
 - `REVIEW` is a review: its name, under the main worktree's `reviews/`, or
   the path of its directory ([FORMAT.md](FORMAT.md), "Where reviews live").
   `R` is a revision as the VCS names it; `P` a repository-relative path; `L`
@@ -76,6 +80,8 @@ Every implementation provides these, with these options and this output.
     default). `--path` anchors it to the file at revision `--rev`, or,
     without one, to the file as it is in the working tree, its content
     stored in the repository so the blob exists; `--lines` to lines of it.
+    Lines past the end of the file at that revision (or in the working
+    tree) are refused.
 
     Prints: The note id.
 
@@ -85,7 +91,9 @@ Every implementation provides these, with these options and this output.
     on note `--note`, on a file anchored as for `note` (and optionally a
     block of its breakdown), or on the whole review. `--kind` is `comment`
     (the default) or `explain`. `--author` defaults to the reviewer as the
-    local access layer names it ([API.md](API.md)).
+    local access layer names it ([API.md](API.md)). A `--parent` or `--note`
+    naming no comment or note, and `--lines` past the end of the file at
+    that revision (or in the working tree), are refused.
 
     Prints: The comment id.
 
@@ -94,9 +102,11 @@ Every implementation provides these, with these options and this output.
     Does: Resolve flag NOTE: it loses its color and records `resolved`
     (the reason, the time and the color it had), and every thread on it is
     archived by `--author` (by default the reviewer as the local access
-    layer names it).
+    layer names it). A thread already archived is left as it is, keeping
+    its archived time and who archived it, and is not counted.
 
-    Prints: How many threads it archived.
+    Prints: Exactly `unflagged, N thread(s) archived`, where N is how many
+    threads it archived.
 
 - `check REVIEW`
 
@@ -105,9 +115,15 @@ Every implementation provides these, with these options and this output.
     refer to records, blobs in the repository, lines inside them, block
     names unique, no code line in two blocks, `first_line` matching.
 
-    Prints: `ok`, then, when some of the file contents its commits change
-    have no breakdown, `N of M changed file contents have no breakdown`;
-    or fails with one problem per line on standard error.
+    Prints: `ok`, then, when some of the text file contents its commits
+    change have no breakdown, exactly
+    `X changed text file contents, Y of which have no breakdown (not needed, or not written yet)`,
+    with `has` for `have` when Y is 1; or fails with one problem per line
+    on standard error. X counts each changed text file's content after
+    every commit of the review that changes it, and its content before the
+    review's first commit (a deleted file's too); binary files (a NUL byte
+    in the first 8000 bytes) and images ([API.md](API.md), `GET /api/file`)
+    are not counted. Y is how many of those X have no breakdown.
 
 - `serve REVIEW`, and `REVIEW` alone (any first argument that is not a command)
 

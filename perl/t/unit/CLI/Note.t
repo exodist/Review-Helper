@@ -55,21 +55,25 @@ subtest non_ascii => sub {
 
 subtest errors => sub {
     my %bad = (
-        'needs a review'     => [[qw{note --sentence x}],                               qr/Usage: review-helper note REVIEW/],
-        'needs a sentence'   => [[qw{note r}],                                          qr/--sentence is required/],
-        'a known color'      => [[qw{note r --flag blue --sentence x}],                 qr/--flag must be yellow or red/],
-        'a known kind'       => [[qw{note r --kind odd --sentence x}],                  qr/--kind must be one of/],
-        'lines need a path'  => [[qw{note r --lines 1 --sentence x}],                   qr/--rev and --lines need --path/],
-        'a file at the rev'  => [[qw{note r --path nope --rev HEAD --sentence x}],      qr/No file 'nope' at 'HEAD'/],
-        'lines as a list'    => [[qw{note r --path lib/Foo.pm --lines x --sentence x}], qr/Bad line range 'x'/],
-        'an existing review' => [[qw{note nope --sentence x}],                          qr/No review 'nope'/],
+        'needs a review'            => [[qw{note --sentence x}],                                            qr/Usage: review-helper note REVIEW/],
+        'needs a sentence'          => [[qw{note r}],                                                       qr/--sentence is required/],
+        'a known color'             => [[qw{note r --flag blue --sentence x}],                              qr/--flag must be yellow or red/],
+        'a known kind'              => [[qw{note r --kind odd --sentence x}],                               qr/--kind must be one of/],
+        'lines need a path'         => [[qw{note r --lines 1 --sentence x}],                                qr/--rev and --lines need --path/],
+        'a file at the rev'         => [[qw{note r --path nope --rev HEAD --sentence x}],                   qr/No file 'nope' at 'HEAD'/],
+        'lines as a list'           => [[qw{note r --path lib/Foo.pm --lines x --sentence x}],              qr/Bad line range 'x'/],
+        'an existing review'        => [[qw{note nope --sentence x}],                                       qr/No review 'nope'/],
+        'lines in the file'         => [[qw{note r --path lib/Foo.pm --rev HEAD --lines 2-3 --sentence x}], qr/Lines 2-3 are past the end of 'lib\/Foo\.pm' \(2 lines\)\n\z/],
+        'lines in the working tree' => [[qw{note r --path lib/Foo.pm --lines 3 --sentence x}],              qr/Lines 3-3 are past the end/],
     );
+    my $before = $store->notes;
     for my $name (sort keys %bad) {
         my ($args, $want) = @{$bad{$name}};
         my ($exit, $out, $err) = cli($dir, @$args);
         is($exit, 1, "$name: fails");
         like($err, $want, "$name: says why");
     }
+    is($store->notes, $before, 'nothing was written');
 };
 
 done_testing;

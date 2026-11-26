@@ -33,6 +33,12 @@ function check(name, ok, info) {
     return ok;
 }
 
+// A check that cannot run here, and why.
+function skip(name, reason) {
+    count++;
+    console.log(`ok ${count} - ${name} # SKIP ${reason}`);
+}
+
 // ---- Chrome over the DevTools protocol ----
 
 // Port 0: Chrome picks a free port and writes it to DevToolsActivePort.
@@ -414,7 +420,16 @@ async function stepper() {
     await js('scrollTo(0, 0)');
 }
 
+// Rendered docs are optional (API.md): a backend gives a file's `docs` only
+// when a renderer is installed where it runs. Without them, POD shows as its
+// source, and the checks of rendered POD are skipped.
+const serverDocs = () => js(`fetch('api/review').then(r => r.json())
+    .then(r => fetch('api/file?rev=' + r.target.head + '&path=lib/Foo.pm')).then(r => r.json())
+    .then(f => !!f.docs && Object.keys(f.docs).length > 0)`);
+const NO_DOCS = 'the server sends no rendered docs for lib/Foo.pm (optional)';
+
 async function docs() {
+    const pod = await serverDocs();
     const free = await js(`${qa('#view .file-body > .region.free-docs')}.map(r => r.dataset.block)`);
     check('free-standing docs sections show', S(free) === S(['Name', 'Description', 'Methods']), free);
     check('docs first by default: the sections come before the code', await js(`${q('#view .file-body')}.firstElementChild.matches('.free-docs')`)
@@ -425,12 +440,19 @@ async function docs() {
     check('a dot says the change touched the docs: added, changed, none',
         /\badded\b/.test(await dot('greet')) && /\bchanged\b/.test(await dot('name')) && /\bchanged\b/.test(await dot('Description')) && await dot('new') === null,
         [await dot('greet'), await dot('name'), await dot('Description'), await dot('new')]);
-    check('docs start open, beside the code, rendered',
-        await js(`(r => !!r && !!r.querySelector('.with-docs > aside.docs .rendered') && r.querySelector('.docs-bar').getAttribute('aria-expanded') === 'true')(${q(region('name'))})`)
-        && await active(`${bar('name')} .doc-modes[aria-label^="Place"]`) === 'beside'
-        && await active(`${bar('name')} .doc-modes[aria-label^="Form"]`) === 'rendered');
-    check('the server renders POD', await js(`${q(region('name') + ' aside.docs .rendered')}.textContent.includes('Accessors')`));
-    check('blocks sharing documentation each show it', await js(`${q(region('size') + ' aside.docs .rendered')}?.textContent.includes('Accessors')`));
+    check('docs start open, beside the code',
+        await js(`(r => !!r && !!r.querySelector('.with-docs > aside.docs') && r.querySelector('.docs-bar').getAttribute('aria-expanded') === 'true')(${q(region('name'))})`)
+        && await active(`${bar('name')} .doc-modes[aria-label^="Place"]`) === 'beside');
+    if (pod) {
+        check('POD starts rendered',
+            await js(`!!${q(region('name') + ' .with-docs > aside.docs .rendered')}`)
+            && await active(`${bar('name')} .doc-modes[aria-label^="Form"]`) === 'rendered');
+        check('the server renders POD', await js(`${q(region('name') + ' aside.docs .rendered')}.textContent.includes('Accessors')`));
+        check('blocks sharing documentation each show it', await js(`${q(region('size') + ' aside.docs .rendered')}?.textContent.includes('Accessors')`));
+    }
+    else {
+        for (const name of ['POD starts rendered', 'the server renders POD', 'blocks sharing documentation each show it']) skip(name, NO_DOCS);
+    }
     const pointers = await js(`${qa('#view .docs-pointer')}.map(p => p.textContent)`);
     check('where the docs sit, a line points to their block', pointers.includes('[... Docs for greet (changed) ...]') && pointers.some(p => p.startsWith('[... Docs for name')), pointers);
 
@@ -442,9 +464,9 @@ async function docs() {
     check('source shows its lines', await waitFor(`(r => r.length > 0 && r.some(x => x.textContent.includes('=head2 name')))(${qa(region('name') + ' tr.docs-inline')})`));
     await docSwitch('name', 'diff');
     check('diff shows how the change touched them', await waitFor(`!!${q(region('name') + ' tr.docs-inline.add')} && !!${q(region('name') + ' tr.docs-inline.del')}`));
-    await docSwitch('name', 'rendered');
+    await docSwitch('name', pod ? 'rendered' : 'source');
     await docSwitch('name', 'beside');
-    await waitFor(`!!${q(region('name') + ' aside.docs .rendered')}`);
+    await waitFor(`!!${q(region('name') + (pod ? ' aside.docs .rendered' : ' aside.docs'))}`);
 
     await js(`${q(bar('name') + ' .docs-name')}.click()`);
     check('clicking the bar closes the docs', await waitFor(`${q(bar('name'))}.getAttribute('aria-expanded') === 'false' && !${q(region('name') + ' aside.docs')}`));

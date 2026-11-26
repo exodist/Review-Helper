@@ -179,6 +179,26 @@ test('GET /api/file gives a file at a revision, as it was at the base, and the d
         errorOf(await get(url, 'api/file?path=lib/a.txt'), 400, 'no rev');
         errorOf(await get(url, `api/file?rev=${s.head}&path=lib/../README`), 400, 'an unsafe path');
         errorOf(await get(url, `api/file?rev=${s.head}&base=${s.start}&path=nowhere.txt`), 404, 'a file at neither revision');
+        errorOf(await get(url, `api/file?rev=${s.head}&base=${s.start}&path=lib/new.txt&old_path=lib/../README`), 400, 'an unsafe old_path');
+        errorOf(await get(url, `api/file?rev=${s.head}&path=lib`), 404, 'a directory');
+        errorOf(await get(url, `api/file?rev=${s.head}&base=${s.start}&path=lib`), 404, 'a directory at both revisions');
+        errorOf(await get(url, `api/file?rev=no-such-revision&path=lib/a.txt`), 404, 'an unknown revision');
+    });
+});
+
+test('a broken review still loads: a guide or breakdown that does not parse is served as none', { timeout: TIMEOUT }, async () => {
+    const s = setUp();
+    fs.writeFileSync(path.join(s.rdir, 'guide.json'), '[{ "target": ');
+    fs.writeFileSync(path.join(s.dir, 'reviews', 'breakdowns', `${blobAt(s.dir, s.head, 'lib/a.txt')}.json`), '[{ "name": ');
+    await withServer(s.dir, ['serve', 'r'], async url => {
+        const r = ok(await get(url, 'api/review'), 'GET /api/review with a guide.json that does not parse');
+        assert.deepEqual(r.guide, [], 'no guide');
+        assert.deepEqual(r.notes.map(n => n.id).sort(), [s.flag, s.entry].sort(), 'the rest is there');
+
+        const f = ok(await get(url, `api/file?rev=${s.head}&base=${s.start}&path=lib/a.txt`), 'GET /api/file with a breakdown that does not parse');
+        assert.equal(f.breakdown ?? null, null, 'no breakdown');
+        assert.equal(f.content, 'one\nTWO\nthree\nfour\n', 'the file is served');
+        assert.equal(f.hunks.length, 1, 'with its diff');
     });
 });
 
@@ -289,6 +309,24 @@ test('POST /api/comment/ID edits a comment, by its author only', { timeout: TIME
         assert.equal(records(s.rdir, 'discussion')[others].body, 'By Ann.');
         errorOf(await post(url, 'api/comment/no-such-comment', { body: 'x' }), 404, 'an unknown comment');
         errorOf(await post(url, `api/comment/${id}`, { status: 'closed' }), 400, 'an unknown status');
+    });
+});
+
+test('editing, archiving and restoring a comment keep every field the server does not know', { timeout: TIMEOUT }, async () => {
+    const s = setUp();
+    const id = rhId(s.dir, ['comment', 'r', '--body', 'Mine.', '--author', REVIEWER]);
+    const file = path.join(s.rdir, 'discussion', `${id}.json`);
+    const extra = { nested: [1, { two: 'three' }], text: 'kept' };
+    fs.writeFileSync(file, JSON.stringify({ ...readJson(file), x_extra: extra }, null, 2) + '\n');
+    await withServer(s.dir, ['serve', 'r'], async url => {
+        ok(await post(url, `api/comment/${id}`, { body: 'Mine, edited.', status: 'resolved' }), 'edit');
+        assert.deepEqual(readJson(file).x_extra, extra, 'an edit keeps it');
+        ok(await post(url, 'api/archive', { comment: id, archived: true }), 'archive');
+        assert.deepEqual(readJson(file).x_extra, extra, 'archiving keeps it');
+        ok(await post(url, 'api/archive', { comment: id, archived: false }), 'restore');
+        const c = readJson(file);
+        assert.deepEqual([c.body, c.status, c.archived, c.x_extra], ['Mine, edited.', 'resolved', undefined, extra], 'restoring keeps it');
+        assert.equal(fs.statSync(file).mode & 0o444, 0o444, 'and the file is readable by all');
     });
 });
 

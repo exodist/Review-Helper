@@ -24,7 +24,8 @@ sub run($class, $settings, @args) {
     die join('' => map { "$_\n" } @$problems) . scalar(@$problems) . " problem(s) in " . $store->dir . "\n" if @$problems;
 
     print "ok\n";
-    printf "%d of %d changed file contents have no breakdown\n", $check->unbroken, $check->contents if $check->unbroken;
+    printf "%d changed text file contents, %d of which %s no breakdown (not needed, or not written yet)\n", $check->contents, $check->unbroken, $check->unbroken == 1 ? 'has' : 'have'
+        if $check->unbroken;
     return;
 }
 
@@ -44,9 +45,13 @@ Review::Helper::CLI::Check - The review-helper check subcommand.
 
     review-helper check REVIEW
 
-Checks a review's files (see L<Review::Helper::Check>). Prints C<ok>, and
-how many of the file contents its commits change have no breakdown; or
-fails listing every problem, one per line.
+Checks a review's files (see L<Review::Helper::Check>). Prints C<ok>, then,
+when some of the text file contents its commits change have no breakdown,
+
+    X changed text file contents, Y of which have no breakdown (not needed, or not written yet)
+
+(C<has> when Y is 1); or fails listing every problem, one per line. Binary
+files and images are not counted.
 
 =head1 SYNOPSIS
 

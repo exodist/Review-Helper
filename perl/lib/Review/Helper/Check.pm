@@ -284,10 +284,12 @@ sub _check_breakdowns($self, $target) {
         }
     }
     delete $blobs{''};
-    $self->{+CONTENTS} = scalar keys %blobs;
+    $self->{+CONTENTS} = 0;
     $self->{+UNBROKEN} = 0;
 
     for my $blob (sort keys %blobs) {
+        my $text = $self->_is_text($blob, $blobs{$blob});
+        $self->{+CONTENTS}++ if $text;
         my $where = "breakdowns/$blob.json ($blobs{$blob})";
         my $blocks;
         my $ok = eval { $blocks = $self->{+STORE}->breakdown($blob); 1 };
@@ -296,7 +298,7 @@ sub _check_breakdowns($self, $target) {
             next;
         }
         unless (defined $blocks) {
-            $self->{+UNBROKEN}++;
+            $self->{+UNBROKEN}++ if $text;
             next;
         }
         $self->_check_breakdown($where, $blocks, $self->_blob_lines($blob));
@@ -377,6 +379,17 @@ sub _check_first_line($self, $at, $block, $lines) {
     return;
 }
 
+# Text file contents are counted; a binary file, an image, and what is no
+# file content at all (a submodule's commit) are not.
+sub _is_text($self, $blob, $path) {
+    my $vcs = $self->{+STORE}->vcs;
+    return 0 unless $vcs->has_blob($blob);
+    my $bytes   = $vcs->blob($blob);
+    my ($first) = split /\n/, $bytes, 2;
+    return 0 if Review::Helper::Kind->kind_for($path, $first) eq 'image';
+    return index(substr($bytes, 0, 8000), "\0") < 0 ? 1 : 0;
+}
+
 sub _blob_lines($self, $blob) {
     return undef unless defined($blob) && !ref($blob);
     return $self->{_lines}{$blob} if exists $self->{_lines}{$blob};
@@ -436,10 +449,11 @@ The problems the last C<run> found.
 
 =item $count = $check->unbroken()
 
-How many file contents the review's commits change, before and after, and
-how many of them have no breakdown, as the last C<run> found. A file needs
-one only when it has parts a reader navigates by, so this is a count to
-read, not a problem.
+How many text file contents the review's commits change (each changed text
+file's content after every commit that changes it, and before the review's
+first; a binary file or an image is not counted), and how many of them have
+no breakdown, as the last C<run> found. A file needs one only when it has
+parts a reader navigates by, so this is a count to read, not a problem.
 
 =back
 

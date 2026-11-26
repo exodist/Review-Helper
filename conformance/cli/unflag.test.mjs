@@ -2,7 +2,9 @@
 // and the threads on it are archived.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TIMEOUT, REVIEWER, rhOk, rhId, rhFails, makeRepo, makeReview, records } from './lib.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { TIMEOUT, REVIEWER, rhOk, rhId, rhFails, makeRepo, makeReview, records, readJson, writeJson } from './lib.mjs';
 
 function setUp() {
     const dir = makeRepo();
@@ -10,11 +12,11 @@ function setUp() {
     return { dir, rdir };
 }
 
-// The output says how many threads were archived: the one number in it.
+// The output is exactly one line saying how many threads were archived.
 function archivedCount(out) {
-    const numbers = out.match(/\d+/g) ?? [];
-    assert.equal(numbers.length, 1, `one number in ${JSON.stringify(out)}`);
-    return Number(numbers[0]);
+    const m = /^unflagged, (\d+) thread\(s\) archived\n$/.exec(out);
+    assert.ok(m, `"unflagged, N thread(s) archived": ${JSON.stringify(out)}`);
+    return Number(m[1]);
 }
 
 test('unflag resolves a flag: its color goes, resolved records the reason, time and color', { timeout: TIMEOUT }, () => {
@@ -85,4 +87,45 @@ test('unflag refuses a journal entry, an unknown note, and a missing reason', { 
 
     rhOk(dir, ['unflag', 'r', flag, '--reason', 'Done.']);
     rhFails(assert, dir, ['unflag', 'r', flag, '--reason', 'Again.'], 'a resolved flag is a journal entry');
+});
+
+test('unflag leaves a thread already archived as it was, and does not count it', { timeout: TIMEOUT }, () => {
+    const { dir, rdir } = setUp();
+    const flag = rhId(dir, ['note', 'r', '--flag', 'red', '--sentence', 'Flagged.']);
+    const done = rhId(dir, ['comment', 'r', '--note', flag, '--body', 'Settled before.', '--author', 'Ann']);
+    const open = rhId(dir, ['comment', 'r', '--note', flag, '--body', 'Still open.', '--author', 'Ann']);
+    const file = path.join(rdir, 'discussion', `${done}.json`);
+    const mark = { time: 1764000000, by: 'Ann' };
+    writeJson(file, { ...readJson(file), archived: mark });
+
+    assert.equal(archivedCount(rhOk(dir, ['unflag', 'r', flag, '--reason', 'Done.', '--author', 'Agent'])), 1);
+    const d = records(rdir, 'discussion');
+    assert.deepEqual(d[done].archived, mark, 'its archived time and who archived it are kept');
+    assert.equal(d[open].archived?.by, 'Agent');
+});
+
+test('unflag keeps every field it does not know, on the note and on the threads it archives', { timeout: TIMEOUT }, () => {
+    const { dir, rdir } = setUp();
+    const flag = rhId(dir, ['note', 'r', '--flag', 'yellow', '--sentence', 'Flagged.']);
+    const thread = rhId(dir, ['comment', 'r', '--note', flag, '--body', 'Why?', '--author', 'Ann']);
+    const extra = { nested: [1, { two: 'three' }], text: 'kept' };
+    for (const file of [path.join(rdir, 'notes', `${flag}.json`), path.join(rdir, 'discussion', `${thread}.json`)]) {
+        writeJson(file, { ...readJson(file), x_extra: extra });
+    }
+
+    rhOk(dir, ['unflag', 'r', flag, '--reason', 'Done.']);
+    assert.deepEqual(records(rdir, 'notes')[flag].x_extra, extra, 'the note keeps it');
+    const c = records(rdir, 'discussion')[thread];
+    assert.ok(c.archived, 'the thread is archived');
+    assert.deepEqual(c.x_extra, extra, 'and keeps it');
+});
+
+test('the files written are readable by all, as other files in a repository', { timeout: TIMEOUT }, () => {
+    const { dir, rdir } = setUp();
+    const flag = rhId(dir, ['note', 'r', '--flag', 'yellow', '--sentence', 'Flagged.']);
+    const thread = rhId(dir, ['comment', 'r', '--note', flag, '--body', 'Why?', '--author', 'Ann']);
+    rhOk(dir, ['unflag', 'r', flag, '--reason', 'Done.']);
+    for (const file of [path.join(rdir, 'notes', `${flag}.json`), path.join(rdir, 'discussion', `${thread}.json`)]) {
+        assert.equal(fs.statSync(file).mode & 0o444, 0o444, `${path.basename(path.dirname(file))}: readable by all`);
+    }
 });

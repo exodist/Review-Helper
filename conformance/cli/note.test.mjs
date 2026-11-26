@@ -92,6 +92,9 @@ test('note refuses what the standard does not allow, and writes nothing', { time
         [['--path', 'lib/missing.txt', '--sentence', 'x'], 'a file not in the working tree'],
         [['--path', 'lib/a.txt', '--rev', 'no-such-revision', '--sentence', 'x'], 'an unknown revision'],
         [['--path', 'lib/a.txt', '--lines', 'three', '--sentence', 'x'], 'a line list that is not one'],
+        [['--path', 'lib/a.txt', '--rev', `${head}~1`, '--lines', '5-6', '--sentence', 'x'], 'lines past the end of the file at the revision'],
+        [['--path', 'lib/a.txt', '--rev', head, '--lines', '2,7', '--sentence', 'x'], 'a line past the end, in a list'],
+        [['--path', 'lib/a.txt', '--lines', '7', '--sentence', 'x'], 'a line past the end of the file in the working tree'],
     ]) rhFails(assert, dir, ['note', 'r', ...args], what);
     assert.deepEqual(records(rdir, 'notes'), {}, 'nothing was written');
 });

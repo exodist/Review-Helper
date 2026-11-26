@@ -7,11 +7,12 @@
     - The guide and the flag walk step through the review in a bar at the bottom of the page, read aloud if asked.
     - Documentation that belongs to no sub is a section of its own, and a file's documentation can go before its code, after it, or stay in place.
     - review-helper unflag turns a resolved flag into a journal entry and archives its threads; any thread can be archived and restored from the page.
-    - review-helper help, help COMMAND and COMMAND --help print usage; check says how many changed file contents have no breakdown; blocks may share documentation.
+    - review-helper help, help COMMAND and COMMAND --help print usage; check says how many changed text file contents (binary files and images aside) have no breakdown; blocks may share documentation.
     - The page steps through a file's changes, marks documentation the change touched, and mixes directories and files A-Z in the tree.
     - Four skills remain, rewritten for reviews as files: review-notes, review-build, review-project and review-feedback; review-requests, review-pr, review-publish, review-add-notes and review-cleanup are gone.
     - Standard version 2: the review's files, the commands and the HTTP API are those of reviews as files; /api/file gives a Perl file's rendered POD as docs.
     - A diff no longer drops a blank last context line when the repository sets diff.suppressBlankEmpty.
+    - Command errors no longer end with the file and line of code that raised them.
 
 0.002     2026-11-18 14:03:19-08:00 America/Los_Angeles
 

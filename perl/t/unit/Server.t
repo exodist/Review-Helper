@@ -292,9 +292,40 @@ subtest file => sub {
     is(get_json("/api/file?rev=$c2&path=data.bin")->{binary},        T(),             'binary content');
     is(get_json("/api/file?rev=$c2&path=notes.txt")->{content},      "caf\x{fffd}\n", 'text that is not UTF-8 decodes with replacements');
 
-    is(request(GET "$HOST/api/file?rev=$c2&path=nope")->code, 404, 'no such file');
-    is(request(GET "$HOST/api/file?rev=$c2")->code,           400, 'needs a path');
-    is(request(GET "$HOST/api/file?rev=$c2&path=../x")->code, 400, 'a safe path');
+    is(request(GET "$HOST/api/file?rev=$c2&path=nope")->code,                                  404, 'no such file');
+    is(request(GET "$HOST/api/file?rev=$c2")->code,                                            400, 'needs a path');
+    is(request(GET "$HOST/api/file?rev=$c2&path=../x")->code,                                  400, 'a safe path');
+    is(request(GET "$HOST/api/file?rev=$c2&base=$c1&path=lib/Foo.pm&old_path=lib/../x")->code, 400, 'a safe old path');
+    is(request(GET "$HOST/api/file?rev=$c2&path=lib")->code,                                   404, 'a directory is no file');
+    is(request(GET "$HOST/api/file?rev=$c2&base=$c1&path=lib")->code,                          404, 'at either revision');
+
+    my $mock = mock 'Review::Helper::VCS::Git' => (override => [resolve => sub { die "git rev-parse failed: broken\n" }]);
+    my $res;
+    my $warnings = warnings { $res = request(GET "$HOST/api/file?rev=$c2&path=lib/Foo.pm") };
+    is($res->code, 500, 'a git failure other than an unknown revision is an internal error');
+};
+
+subtest broken_files => sub {
+    my $guide = "$dir/reviews/r/guide.json";
+    my $saved = do { local (@ARGV, $/) = ($guide); <> };
+    my $data;
+
+    write_file($dir, 'reviews/r/guide.json', '[{');
+    my $warnings = warnings { $data = get_json('/api/review') };
+    is($data->{guide}, [], 'a guide that does not parse is served as none');
+    like($warnings, [qr/Skipping guide\.json/], 'and the server says it skipped it');
+
+    write_file($dir, 'reviews/r/guide.json', '{"steps":[]}');
+    $warnings = warnings { $data = get_json('/api/review') };
+    is($data->{guide}, [], 'so is one that is not a list');
+    write_file($dir, 'reviews/r/guide.json', $saved);
+
+    my $breakdown = "$dir/reviews/breakdowns/$blob1.json";
+    write_file($dir, "reviews/breakdowns/$blob1.json", '[{');
+    $warnings = warnings { $data = get_json("/api/file?rev=$c1&path=lib/Foo.pm") };
+    is([$data->{content}, $data->{breakdown}, $data->{docs}], [$FOO_V1, undef, undef], 'a breakdown that does not parse is served as none');
+    like($warnings, [qr/Skipping the breakdown of $blob1/], 'and the server says it skipped it');
+    unlink($breakdown) or die "Cannot remove $breakdown: $!";
 };
 
 subtest comments => sub {

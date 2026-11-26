@@ -141,7 +141,7 @@ sub api_review($self, $req, $match) {
         },
         notes      => $store->notes,
         discussion => $store->discussion,
-        guide      => $store->guide,
+        guide      => $self->_guide,
         seen       => $store->seen,
     });
 }
@@ -173,12 +173,13 @@ sub api_file($self, $req, $match) {
     my $path = $req->query_parameters->get('path');
     $self->_fail(400, "'path' is required") unless $self->_safe_path($path);
     my $old_path = $req->query_parameters->get('old_path') // $path;
+    $self->_fail(400, "'old_path' must be a safe path") unless $self->_safe_path($old_path);
 
-    my $vcs = $self->{+VCS};
-    my $new = $self->_side($path, $vcs->file_id($rev, $path));
-    my $old = defined($base) ? $self->_side($old_path, $vcs->file_id($base, $old_path)) : undef;
+    my $new = $self->_side($path, $self->_file_blob($rev, $path));
+    my $old = defined($base) ? $self->_side($old_path, $self->_file_blob($base, $old_path)) : undef;
     $self->_fail(404, "No file '$path' at $rev") unless $new->{blob} || ($old && $old->{blob});
 
+    my $vcs   = $self->{+VCS};
     my $hunks = [];
     if ($old && ($old->{blob} // '') ne ($new->{blob} // '') && !$new->{binary} && !$old->{binary}) {
         $hunks = parse_diff(decode('UTF-8', $vcs->range_diff($base, $rev, $path, $old_path eq $path ? undef : $old_path), FB_DEFAULT))->{hunks};
@@ -289,9 +290,34 @@ sub _side($self, $path, $blob) {
     return \%side if $binary || $kind eq 'image';
 
     $side{content}   = decode('UTF-8', $bytes, FB_DEFAULT);
-    $side{breakdown} = $self->{+STORE}->breakdown($blob);
-    $side{docs}      = $self->_pod_docs($side{breakdown}, $side{content}) if $kind eq 'perl' && ref($side{breakdown}) eq 'ARRAY';
+    $side{breakdown} = $self->_breakdown($blob);
+    $side{docs}      = $self->_pod_docs($side{breakdown}, $side{content}) if $kind eq 'perl' && ref($side{breakdown}) eq 'ARRAY' && $self->_can_render_pod;
     return \%side;
+}
+
+# The blob of a file at a revision; undef when the path names no file there
+# (nothing, a directory, a submodule).
+sub _file_blob($self, $rev, $path) {
+    my $vcs = $self->{+VCS};
+    my $id  = $vcs->file_id($rev, $path) // return undef;
+    return $vcs->has_blob($id) ? $id : undef;
+}
+
+# A broken review still loads: a guide or breakdown that does not parse is
+# served as none, and the server says which file it skipped; check names
+# the problem.
+sub _guide($self) {
+    my $steps;
+    return $steps if eval { $steps = $self->{+STORE}->guide; 1 } && ref($steps) eq 'ARRAY';
+    warn "Skipping guide.json, which is not a list of steps: " . ($@ || "not a list\n");
+    return [];
+}
+
+sub _breakdown($self, $blob) {
+    my $blocks;
+    return $blocks if eval { $blocks = $self->{+STORE}->breakdown($blob); 1 } && (!defined($blocks) || ref($blocks) eq 'ARRAY');
+    warn "Skipping the breakdown of $blob, which is not a list of blocks: " . ($@ || "not a list\n");
+    return undef;
 }
 
 # A block's documentation as HTML, by block name, when it is POD (its first
@@ -308,6 +334,11 @@ sub _pod_docs($self, $blocks, $content) {
         $docs{$block->{name}} = $self->_pod_html(join "\n" => @text);
     }
     return \%docs;
+}
+
+# Rendered docs are optional: without the renderer a file has none.
+sub _can_render_pod($self) {
+    return $self->{_can_render_pod} //= eval { require Pod::Simple::XHTML; 1 } ? 1 : 0;
 }
 
 # Reviewed POD is untrusted: no raw HTML targets, no links that leave the
@@ -369,6 +400,8 @@ sub _rev($self, $req, $name) {
     $self->_fail(400, "'$name' must be a revision") if $rev =~ m/\A-/;
     my $sha;
     return $sha if eval { $sha = $self->{+VCS}->resolve($rev); 1 };
+    my $err = $@;
+    die $err unless $err =~ m/\AUnknown revision /;
     $self->_fail(404, "Unknown revision '$rev'");
 }
 
@@ -558,7 +591,18 @@ posting to the API.
 
 The standard's API specification, F<standards/API.md> in the share
 directory, gives every route's JSON. Bad input gets 400 and
-C<< {"error": "..."} >>; unknown ids and revisions get 404.
+C<< {"error": "..."} >>; unknown ids and revisions get 404, as does a path
+that names no file at either revision (a directory or a submodule
+included). A git failure other than an unknown revision is a 500.
+
+A broken review still loads. Records that do not parse are left out, a
+F<guide.json> that does not parse (or is not a list) is served as no guide,
+and a breakdown that does not parse (or is not a list) as no breakdown; the
+server warns on standard error which file it skipped, and
+C<review-helper check> names the problem.
+
+POD is rendered with L<Pod::Simple::XHTML>, which ships with perl; a file's
+C<docs> are left out when it cannot be loaded.
 
 New comments record the server's C<reviewer>, and only that reviewer may
 edit them (403 otherwise). A comment on a note marks it seen by the

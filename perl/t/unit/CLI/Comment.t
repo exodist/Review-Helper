@@ -39,19 +39,22 @@ subtest comments => sub {
 
 subtest errors => sub {
     my %bad = (
-        'needs a body'       => [[qw{comment r}],                                qr/--body is required/],
-        'a known kind'       => [[qw{comment r --kind rant --body x}],           qr/--kind must be comment or explain/],
-        'note or path'       => [[qw{comment r --note x --path a.txt --body x}], qr/Give --note or --path, not both/],
-        'block needs path'   => [[qw{comment r --block x --body x}],             qr/--rev, --lines and --block need --path/],
-        'an existing parent' => [[qw{comment r --parent nope --body x}],         qr/No comment 'nope' to reply to/],
-        'an existing note'   => [[qw{comment r --note nope --body x}],           qr/No note 'nope'/],
+        'needs a body'       => [[qw{comment r}],                                            qr/--body is required/],
+        'a known kind'       => [[qw{comment r --kind rant --body x}],                       qr/--kind must be comment or explain/],
+        'note or path'       => [[qw{comment r --note x --path a.txt --body x}],             qr/Give --note or --path, not both/],
+        'block needs path'   => [[qw{comment r --block x --body x}],                         qr/--rev, --lines and --block need --path/],
+        'an existing parent' => [[qw{comment r --parent nope --body x}],                     qr/No comment 'nope' to reply to/],
+        'an existing note'   => [[qw{comment r --note nope --body x}],                       qr/No note 'nope'/],
+        'lines in the file'  => [[qw{comment r --path a.txt --rev HEAD --lines 3 --body x}], qr/Lines 3-3 are past the end of 'a\.txt' \(2 lines\)\n\z/],
     );
+    my $before = $store->discussion;
     for my $name (sort keys %bad) {
         my ($args, $want) = @{$bad{$name}};
         my ($exit, $out, $err) = cli($dir, @$args);
         is($exit, 1, "$name: fails");
         like($err, $want, "$name: says why");
     }
+    is($store->discussion, $before, 'nothing was written');
 };
 
 done_testing;

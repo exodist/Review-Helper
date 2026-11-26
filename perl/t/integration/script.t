@@ -34,7 +34,7 @@ chomp(my $id = $out);
 ok(-s "$dir/reviews/r/notes/$id.json", 'the note is a file in the review');
 
 ($out, $exit) = run_script(qw/check r/);
-is([$out, $exit], ["ok\n1 of 1 changed file contents have no breakdown\n", 0], 'check passes');
+is([$out, $exit], ["ok\n1 changed text file contents, 1 of which has no breakdown (not needed, or not written yet)\n", 0], 'check passes');
 
 (undef, $exit, my $err) = run_script(qw/check nope/);
 is($exit, 1, 'a failing subcommand exits non-zero');

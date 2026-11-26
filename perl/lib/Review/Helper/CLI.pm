@@ -48,6 +48,12 @@ sub run($class, @args) {
     my $err = $@;
     return 0 if $ok;
 
+    # Messages are for people: where in the code an error was raised (die or
+    # croak without a newline) means nothing to them.
+    $err = "$err";
+    $err =~ s/\A(.*) at [^\n]+ line \d+(?:, <[^>\n]*> (?:line|chunk) \d+)?\.\n?\z/$1\n/s;
+    $err .= "\n" unless $err =~ m/\n\z/;
+
     # Messages may hold text (characters) from the review or the user.
     utf8::encode($err) if utf8::is_utf8($err);
     print STDERR "review-helper $command: $err";
@@ -139,7 +145,8 @@ arguments and the C<--port-command> option name reviews or commands and are
 passed on as given, as bytes.
 
 Output goes to standard output. Errors go to standard error, prefixed with the
-subcommand, and give a non-zero exit code.
+subcommand, and give a non-zero exit code. They are for people: the place in
+the code an error was raised (Perl's C<at FILE line N.>) is left out.
 
 =head1 SYNOPSIS
 

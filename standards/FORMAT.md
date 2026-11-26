@@ -16,9 +16,19 @@ skills rely on is [CLI.md](CLI.md) and the HTTP API the page uses is
 
 Conventions throughout:
 
-- Files are UTF-8 JSON. Writers should write them pretty-printed with sorted
-  keys, so git diffs and merges them line by line, and replace a file by
-  writing a temporary file beside it and renaming it over the old one.
+- Files are UTF-8 JSON. Writing them pretty-printed with sorted keys is
+  recommended, so git diffs and merges them line by line; whitespace may
+  differ between tools, and no tool depends on it, only on the data the
+  file parses to. Writers replace a file by writing a temporary file
+  beside it and renaming it over the old one.
+- Files written are readable by all, as other files in a repository are
+  (mode 0644).
+- A tool that rewrites a record (resolving a flag, editing a comment,
+  archiving or restoring a thread, marking a note seen, anything) keeps
+  every field it does not know, as it was.
+- A value of the wrong JSON type (a number where text is expected, say) is
+  a problem, but a tool may read it as its language does instead, so tools
+  may differ on such a file.
 - Timestamps are integer Unix epoch seconds.
 - Lines are 1-based. A range is `[first, last]`, inclusive. A range list is a
   JSON array of ranges.
@@ -104,7 +114,8 @@ A note with a `color` is a **flag**: `yellow` when a reviewer may object,
 (the default). `sentence` (required) is one line; `detail` the full story;
 `reason` why the agent last changed the color. A resolved flag (`review-helper unflag`) loses its
 `color` and gains `resolved`: `{ "reason", "time", "color" }`, the color it
-had; it is a journal entry from then on. No `anchors` (or none showing)
+had; it is a journal entry from then on. Its threads are archived then; one
+already archived keeps its `archived` as it was. No `anchors` (or none showing)
 means the note is about the whole review; an anchor with no `lines`, about
 the whole file.
 

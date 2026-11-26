@@ -12,7 +12,7 @@ my $dir = make_repo();
 subtest usage => sub {
     my ($exit, $out, $err) = cli($dir);
     is($exit, 1, 'no arguments fails');
-    like($err,                       qr/^Usage: review-helper <command>/,                          'usage on stderr');
+    like($err,                       qr/^Usage: review-helper <command>/,                                  'usage on stderr');
     like(Review::Helper::CLI->usage, qr/Commands: check, comment, note, serve, skills, unflag, version$/m, 'lists every subcommand');
 };
 
@@ -50,6 +50,30 @@ subtest run_command => sub {
 
     ($exit, $out, $err) = cli($dir, 'check', 'a', '-', 'b');
     is([$exit, \@seen], [0, ['a', '-', 'b']], "a lone '-' is an argument");
+};
+
+subtest errors_name_no_code_location => sub {
+    my ($exit, $out, $err) = cli($dir, qw/serve nope/);
+    is($exit, 1, 'an unknown review fails');
+    like($err, qr/\Areview-helper serve: No review 'nope': \S+ has no review\.json\n\z/, 'the message, without where it was raised');
+
+    require Review::Helper::CLI::Check;
+    for my $case (
+        ['Plain die',                                         "review-helper check: Plain die\n"],
+        ["Two lines\nthe second",                             "review-helper check: Two lines\nthe second\n"],
+        ["No file 'x' at 'HEAD' at /some/File.pm line 12.\n", "review-helper check: No file 'x' at 'HEAD'\n"],
+        ["Read at /some/File.pm line 3, <\$fh> line 7.\n",    "review-helper check: Read\n"],
+        )
+    {
+        my ($message, $want) = @$case;
+        my $mock = mock 'Review::Helper::CLI::Check' => (override => [run => sub { die $message }]);
+        ($exit, $out, $err) = cli($dir, qw/check r/);
+        is([$exit, $err], [1, $want], "reported as '$want'");
+    }
+
+    my $mock = mock 'Review::Helper::CLI::Check' => (override => [run => sub { die "No newline" }]);
+    ($exit, $out, $err) = cli($dir, qw/check r/);
+    is([$exit, $err], [1, "review-helper check: No newline\n"], 'a die without a newline names no file or line');
 };
 
 subtest decoding => sub {

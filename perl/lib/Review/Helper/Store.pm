@@ -8,6 +8,7 @@ use Cpanel::JSON::XS();
 use File::Temp();
 use Path::Tiny qw/path/;
 
+use Review::Helper::Kind();
 use Review::Helper::Util qw/gen_uuid now/;
 
 use Object::HashBase qw{
@@ -117,7 +118,13 @@ sub make_anchor($self, $path, $rev = undef, $lines = undef) {
     croak "No file '$path' at '$rev'" unless defined($blob) && $vcs->has_blob($blob);
 
     my %anchor = (path => $path, blob => $blob);
-    $anchor{lines} = $self->parse_lines($lines) if defined $lines;
+    return \%anchor unless defined $lines;
+
+    $anchor{lines} = $self->parse_lines($lines);
+    my $count = @{Review::Helper::Kind->lines($vcs->blob($blob))};
+    for my $range (@{$anchor{lines}}) {
+        croak "Lines $range->[0]-$range->[1] are past the end of '$path' ($count lines)" if $range->[1] > $count;
+    }
     return \%anchor;
 }
 
@@ -209,7 +216,11 @@ sub write_json($self, $file, $data) {
     $file->parent->mkdir;
     my $tmp = File::Temp->new(DIR => $file->parent->stringify, TEMPLATE => '.tmp-XXXXXX', UNLINK => 0);
     print $tmp $JSON->encode($data);
-    close($tmp)                              or die "Cannot write $tmp: $!";
+    close($tmp) or die "Cannot write $tmp: $!";
+
+    # Readable by all, as other files in a repository are (a temporary file
+    # starts private).
+    chmod(0644, $tmp->filename)              or die "Cannot set the mode of $tmp: $!";
     rename($tmp->filename, $file->stringify) or die "Cannot rename $tmp to $file: $!";
     return;
 }
@@ -256,7 +267,9 @@ shared by every review, in F<reviews/breakdowns/E<lt>blobE<gt>.json>.
 
 Records (notes and discussion) are one file each, named by their id, so
 nothing two writers add can collide. Every write goes to a temporary file
-that is renamed into place. Records that do not parse are skipped when read;
+that is renamed into place, readable by all (mode 0644) as other files in a
+repository are. A rewrite keeps every field of a record, those it does not
+know included. Records that do not parse are skipped when read;
 L<Review::Helper::Check> reports them.
 
 =head1 SYNOPSIS
@@ -355,7 +368,8 @@ Write a new record and return its id. C<time> defaults to now.
 An anchor C<< {path, blob, lines} >> for the file at C<$path> (relative to
 the repository root) in revision C<$rev>, or, without one, as it is in the
 working tree, whose content is then stored in the repository. C<$lines>,
-when given, is a list like C<3-5,9>. Croaks when there is no such file.
+when given, is a list like C<3-5,9>. Croaks when there is no such file, or
+a line is past its end.
 
 =item $ranges = $store->parse_lines($text)
 
@@ -377,8 +391,9 @@ time and who did it; with no one, restore it. Croaks for a reply.
 
 Resolve flag C<$id>: it loses its color and becomes a journal entry with
 C<resolved> (the reason, the time and the color it had), and every thread on
-it is archived by C<$by>. Returns how many threads were. Croaks when the note
-is not a flag.
+it is archived by C<$by>. A thread already archived keeps its mark and is not
+counted. Returns how many threads were archived. Croaks when the note is not
+a flag.
 
 =item $store->set_seen($reviewer, $note_id, $bool)
 
@@ -397,7 +412,7 @@ them.
 =item $store->write_json($file, $data)
 
 Read or write one JSON file. Writes create the directory, and replace the
-file in one rename.
+file in one rename; the file is mode 0644.
 
 =back
 

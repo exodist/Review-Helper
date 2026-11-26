@@ -144,18 +144,35 @@ test('a review in the shapes of the format passes: ok, and nothing else when eve
     }
 });
 
-test('ok, then how many changed file contents have no breakdown', { timeout: TIMEOUT }, () => {
+const COUNT = (x, y) => `${x} changed text file contents, ${y} of which ${y === 1 ? 'has' : 'have'} no breakdown (not needed, or not written yet)\n`;
+
+test('ok, then how many changed text file contents have no breakdown', { timeout: TIMEOUT }, () => {
     const dir = makeRepo();
     const head = commit(dir, 'Add two files', { 'x.txt': 'x\n', 'y.txt': 'y\n' });
     makeReview(dir, 'r', { head: 'main' });
     let r = rh(dir, ['check', 'r']);
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.stdout, 'ok\n2 of 2 changed file contents have no breakdown\n');
+    assert.equal(r.stdout, `ok\n${COUNT(2, 2)}`);
+    assert.equal(COUNT(2, 2), '2 changed text file contents, 2 of which have no breakdown (not needed, or not written yet)\n');
 
     writeBreakdown(dir, blobAt(dir, head, 'x.txt'), [{ name: 'x', lines: [[1, 1]], first_line: 'x' }]);
     r = rh(dir, ['check', 'r']);
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.stdout, 'ok\n1 of 2 changed file contents have no breakdown\n');
+    assert.equal(r.stdout, 'ok\n2 changed text file contents, 1 of which has no breakdown (not needed, or not written yet)\n');
+});
+
+test('the count takes each text content before and after every commit, and no binary file or image', { timeout: TIMEOUT }, () => {
+    const dir = makeRepo({ 'a.txt': 'one\n', 'gone.txt': 'bye\n' });
+    const start = git(dir, 'rev-parse', 'HEAD');
+    commit(dir, 'One', {
+        'a.txt': 'two\n', 'pic.png': Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), 'data.bin': Buffer.from([0x61, 0x00, 0x62]),
+    });
+    commit(dir, 'Two', { 'a.txt': 'three\n', 'gone.txt': null });
+    makeReview(dir, 'r', { base: start, head: 'main' });
+    // a.txt before, after One and after Two; gone.txt before.
+    const r = rh(dir, ['check', 'r']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, `ok\n${COUNT(4, 4)}`);
 });
 
 // Each case changes one thing in the valid review and must be reported.

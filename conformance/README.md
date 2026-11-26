@@ -17,22 +17,29 @@ answers ([API.md](../standards/API.md)):
   repository.
 - `note`: journal entries and flags, each kind, the id printed and the file
   named by it, anchors at a revision or in the working tree (the blob stored),
-  line lists, and the options the standard does not allow.
+  line lists, and the options the standard does not allow (lines past the
+  end of the file among them).
 - `comment`: comments on the review, on a note and on a file (lines, a
   block), replies, `explain`, the author from `--author` or the reviewer, and
-  errors.
+  errors (an unknown `--parent` or `--note`, lines past the end of the
+  file).
 - `unflag`: a flag becomes a journal entry with `resolved`, the threads on
-  it are archived by the reviewer or `--author` and counted, and a journal
-  entry, an unknown note or a missing reason is refused.
+  it are archived by the reviewer or `--author` and counted in its exact
+  output line, a thread already archived is left as it was and not counted,
+  fields it does not know are kept, the files written are readable by all,
+  and a journal entry, an unknown note or a missing reason is refused.
 - `check`: a review using every shape of the format passes with `ok`; the
-  count of changed file contents without a breakdown; and one review per
+  exact line counting changed text file contents and those without a
+  breakdown (binary files and images not counted); and one review per
   problem the format names (in `review.json`, notes, the discussion,
   `guide.json` and breakdowns) fails, with the problems on standard error.
 - `serve`: the URL it prints; `GET /api/review`, `/api/tree`, `/api/file`
-  and `/api/content`; the page and its assets; the local access layer's host
-  check, JSON-only and same-origin POSTs; and `POST /api/comment`,
+  and `/api/content` (a directory is 404, an unsafe `old_path` 400); a
+  broken review still loading (a `guide.json` or breakdown that does not
+  parse served as none); the page and its assets; the local access layer's
+  host check, JSON-only and same-origin POSTs; and `POST /api/comment`,
   `/api/comment/ID`, `/api/archive` and `/api/seen`, written as the page
-  writes them.
+  writes them, keeping fields the server does not know.
 
 Each test builds scratch git repositories with plain `git`, writes the
 review files an agent writes itself (`review.json`, breakdowns, and for
@@ -53,7 +60,9 @@ loopback with `REVIEW_HELPER_REVIEWER` set, as the local access layer allows
 a process group of its own and is stopped with it. Each check has a time
 limit. The checks test only what the standard states: when it leaves open
 something a check needs, the standard is made precise, not the check fitted to
-one backend.
+one backend. Where the standard lets backends differ (an error message's
+wording, whitespace in the JSON written, how a value of the wrong JSON type
+is read), the checks test neither way.
 
 ## The page drive
 
@@ -90,7 +99,9 @@ What it checks:
   closing a bar, Expand docs and Collapse docs, Docs first, second and in
   place, the dot for a change, shared documentation, free-standing sections,
   the lines pointing to a block's docs, POD rendered by the server and JSDoc
-  by the page;
+  by the page (rendered docs are optional: when the server sends no `docs`
+  for the fixture's Perl module, the checks of rendered POD are skipped,
+  `# SKIP` in the TAP);
 - flags: their color on lines, the icon, the panel and its Mark seen and
   Mark unseen, docs stepping aside, a comment on a flag;
 - comments: a line number's box and its choice of line, change or block,

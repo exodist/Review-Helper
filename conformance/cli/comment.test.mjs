@@ -74,6 +74,11 @@ test('comment refuses what the standard does not allow, and writes nothing', { t
         [['--body', 'x', '--note', note, '--path', 'lib/a.txt'], 'both --note and --path'],
         [['--body', 'x', '--path', 'lib/missing.txt', '--rev', head], 'a file not at the revision'],
         [['--body', 'x', '--path', 'lib/a.txt', '--rev', 'no-such-revision'], 'an unknown revision'],
+        [['--body', 'x', '--parent', 'no-such-comment'], 'a --parent that names no comment'],
+        [['--body', 'x', '--note', 'no-such-note'], 'a --note that names no note'],
+        [['--body', 'x', '--path', 'lib/a.txt', '--rev', head, '--lines', '4-5'], 'lines past the end of the file at the revision'],
+        [['--body', 'x', '--path', 'lib/a.txt', '--rev', `${head}~1`, '--lines', '1,4'], 'a line past the end, in a list'],
+        [['--body', 'x', '--path', 'lib/a.txt', '--lines', '5'], 'a line past the end of the file in the working tree'],
     ]) rhFails(assert, dir, ['comment', 'r', ...args], what);
     assert.deepEqual(records(rdir, 'discussion'), {}, 'nothing was written');
 });

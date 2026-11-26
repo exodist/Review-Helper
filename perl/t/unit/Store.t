@@ -65,6 +65,7 @@ subtest records => sub {
     my $id = $store->add_note(color => 'red', sentence => 'Wrong.', time => 5);
     like($id, qr/^[0-9a-f-]{36}$/, 'a note gets an id');
     ok(-f "$dir/reviews/range/notes/$id.json", 'one file per note');
+    is((stat("$dir/reviews/range/notes/$id.json"))[2] & 07777, 0644, 'readable by all, as other files in a repository');
     my $older = $store->add_note(sentence => 'Older.', time => 1);
     is([map { $_->{sentence} } @{$store->notes}], ['Older.', 'Wrong.'],                                         'oldest first');
     is($store->note($id),                         {id => $id, color => 'red', sentence => 'Wrong.', time => 5}, 'one note by id');
@@ -96,6 +97,19 @@ subtest unflag_and_archive => sub {
     is($store->comment($other)->{archived}, undef,                                                                         'other threads stay');
     like(dies { $store->unflag($flag, 'again', 'Bot') }, qr/not a flag/, 'a journal entry cannot be unflagged');
 
+    my $flag2 = $store->add_note(color => 'yellow', sentence => 'Again.', x_extra => {keep => 1});
+    my $done  = $store->add_comment(author => 'Ann', body => 'Old.', anchor => {note => $flag2}, x_extra => 'kept');
+    my $open  = $store->add_comment(author => 'Ann', body => 'New.', anchor => {note => $flag2});
+    $store->set_archived($done, 'Ann');
+    my $mark = $store->comment($done)->{archived};
+    is($store->unflag($flag2, 'Settled.', 'Bot'), 1,                          'a thread already archived is not counted');
+    is($store->comment($done)->{archived},        $mark,                      'and keeps its mark');
+    is($store->comment($open)->{archived},        {time => D(), by => 'Bot'}, 'the other is archived');
+    is($store->note($flag2)->{x_extra},           {keep => 1},                'a field the store does not know is kept by unflag');
+    is($store->comment($done)->{x_extra},         'kept',                     'and by archiving');
+    $store->update_comment($done, body => 'Older.');
+    is($store->comment($done)->{x_extra}, 'kept', 'and by an edit');
+
     $store->set_archived($top, undef);
     is($store->comment($top)->{archived}, undef, 'restored');
     like(dies { $store->set_archived($reply, 'Ann') }, qr/is a reply/, 'only a thread is archived');
@@ -125,13 +139,15 @@ subtest anchors => sub {
     my $store = Review::Helper::Store->find($vcs, 'range');
     is($store->make_anchor('a.txt', $c2, '1-2'), {path => 'a.txt', blob => $vcs->file_id($c2, 'a.txt'), lines => [[1, 2]]}, 'a file at a commit');
     is($store->parse_lines('3-5, 9'),            [[3, 5], [9, 9]],                                                          'line lists');
-    like(dies { $store->parse_lines('5-3') },           qr/Bad line range '5-3'/, 'backwards');
-    like(dies { $store->parse_lines('x') },             qr/Bad line range 'x'/,   'not lines');
-    like(dies { $store->make_anchor('nope.txt', $c2) }, qr/No file 'nope.txt'/,   'no such file');
+    like(dies { $store->parse_lines('5-3') },               qr/Bad line range '5-3'/,                               'backwards');
+    like(dies { $store->parse_lines('x') },                 qr/Bad line range 'x'/,                                 'not lines');
+    like(dies { $store->make_anchor('nope.txt', $c2) },     qr/No file 'nope.txt'/,                                 'no such file');
+    like(dies { $store->make_anchor('a.txt', $c2, '2-3') }, qr/Lines 2-3 are past the end of 'a\.txt' \(2 lines\)/, 'lines past the end');
 
     write_file($dir, 'wip.txt', "new\n");
     my $anchor = $store->make_anchor('wip.txt');
     is($vcs->blob($anchor->{blob}), "new\n", 'without a commit, the working tree file, stored');
+    like(dies { $store->make_anchor('wip.txt', undef, '2') }, qr/Lines 2-2 are past the end of 'wip\.txt' \(1 lines\)/, 'and its lines must be in it');
 };
 
 done_testing;

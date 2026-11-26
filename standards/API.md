@@ -23,10 +23,14 @@ reports it from `version`. When the version changes is in
 - Line numbers, timestamps and `standard_version` are JSON numbers; `binary`
   and `seen` are JSON booleans; an absent value is JSON `null`.
 - `REV` is a full revision id; `ID` a record id.
+- A field of the wrong JSON type (a number where text is expected, say) is
+  bad input, but a backend may read it as its language does instead, so
+  such a request may get another error, or none.
 - An error is an HTTP status with `{"error": "<message for a person>"}`:
   400 for bad input, 403 when refused, 404 for an unknown route, id,
   revision or file, 415 for a POST without a JSON body, 500 for an internal
-  error. The page shows the message. A request the access layer does not
+  error. The page shows the message; it is for a person, and its wording
+  may differ between backends. A request the access layer does not
   admit gets 401 with a `text/plain` page instead ("Access").
 
 ## Access
@@ -116,7 +120,11 @@ The review: what it covers, and every record in it.
   and the `commits`, oldest first.
 - `notes`, `discussion` and `guide` are the records of
   [FORMAT.md](FORMAT.md), each note and comment with its `id`, oldest
-  first; records that do not parse are left out.
+  first; records that do not parse are left out, and a `guide.json` that
+  does not parse is served as no guide (`[]`).
+- A broken review still loads: the page always gets its review. What is
+  left out is not an error; `review-helper check` ([CLI.md](CLI.md)) names
+  the problem, and a backend may log which file it skipped.
 - `seen` is every reviewer's seen marks, by note id.
 
 ### `GET /api/tree?rev=R&base=B`
@@ -152,11 +160,16 @@ diff between them:
   when a NUL byte is in its first 8000 bytes. A binary file or an image has
   no `content`, `breakdown` or `docs`; fetch it from `/api/content`.
 - `content` is the text, decoded as UTF-8 with replacements.
-- `breakdown` is the blob's breakdown ([FORMAT.md](FORMAT.md)), or null.
-- `docs` is optional: a backend that renders a block's documentation (Perl's
-  POD, for one) gives it as HTML by block name. The HTML must be safe to
-  insert into the page: no raw HTML from the reviewed file, no links that
-  leave the page, no element ids. The page renders Markdown and JSDoc itself.
+- `breakdown` is the blob's breakdown ([FORMAT.md](FORMAT.md)), or null,
+  as it is when the breakdown does not parse: the file is still served.
+- `docs` is optional, and depends on the tools installed where the backend
+  runs: a backend renders a block's documentation (Perl's POD, for one) only
+  when a renderer for it is installed (such as `pod2html`, or a library
+  that ships with the language), and carries no renderer of its own.
+  Without one it leaves `docs` out, and the page shows the documentation's
+  source. Given, it is HTML by block name, safe to insert into the page: no
+  raw HTML from the reviewed file, no links that leave the page, no element
+  ids. The page renders Markdown and JSDoc itself.
 - `hunks` is the diff from `B` to `R`, empty without `base` or when the
   content is the same. A hunk is `{old_start, old_count, new_start,
   new_count, lines}`; a line is `{type, text, old, new}` with `type` one of
@@ -164,8 +177,10 @@ diff between them:
   it does not exist. The diff follows [FORMAT.md](FORMAT.md), "Diff
   convention".
 
-400 without `rev` or `path`, or for an unsafe path (as for `/static`); 404
-when the file is at neither revision.
+400 without `rev` or `path`, or for an unsafe `path` or `old_path` (as for
+`/static`); 404 for an unknown revision, or when `path` (or `old_path` at
+`B`) names no file at either revision, a directory or a submodule included;
+500 when the VCS fails otherwise.
 
 ### `GET /api/content/REV/PATH`
 

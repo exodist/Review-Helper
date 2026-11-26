@@ -342,8 +342,9 @@ fixed or you settled it.
 
 =item review-helper check REVIEW
 
-Check a review's files and print C<ok>, with how many of the file contents
-its commits change have no breakdown; or list every problem and fail.
+Check a review's files and print C<ok>, with how many of the text file
+contents its commits change have no breakdown (not needed, or not written
+yet); or list every problem and fail.
 
 =item review-helper skills path
 

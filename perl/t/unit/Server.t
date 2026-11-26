@@ -254,12 +254,12 @@ subtest tree => sub {
     is(
         $delta->{files},
         [
-            {path => 'README',         blob => D()},
-            {path => 'data.bin',       blob => D()},
+            {path => 'README',         blob   => D()},
+            {path => 'data.bin',       blob   => D()},
             {path => 'gone.txt',       status => 'D'},
-            {path => 'lib/Foo.pm',     blob => D(), status => 'A'},
-            {path => 'notes.txt',      blob => D(), status => 'A'},
-            {path => 'share/logo.png', blob => D(), status => 'A'},
+            {path => 'lib/Foo.pm',     blob   => D(), status => 'A'},
+            {path => 'notes.txt',      blob   => D(), status => 'A'},
+            {path => 'share/logo.png', blob   => D(), status => 'A'},
         ],
         'the delta: what changed since the base, deleted files too',
     );

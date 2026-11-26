@@ -167,7 +167,9 @@ review's directory and the breakdowns it uses.
 
 Rules out: the SQLite file and its schema, the fill sheet and `fill`,
 iterations and carry-forward, pins, the registry, `prune` and
-`review-cleanup`, the JSON export, and `format_version` checks (a version in
+`review-cleanup`, the JSON export, and `format_version` checks, and any converter
+from the old SQLite reviews (owner, 2026-11-25: an agent carries old flags
+over by hand once, with `note --rev`, where they are wanted) (a version in
 `review.json` may return when needed). Caveat: an anchor on a commit a
 rewrite discarded is re-anchored by the agent from its last anchor and
 snippet, while git still holds the old blob.

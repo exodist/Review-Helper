@@ -25,6 +25,8 @@ my $USAGE = 'review-helper note REVIEW [--flag yellow|red] [--kind K] [--path P 
 my %COLORS = map { ($_ => 1) } qw/yellow red/;
 my %KINDS  = map { ($_ => 1) } qw/deviation assumption self-review test-revealed note other/;
 
+sub usage($class) { $USAGE }
+
 sub run($class, $settings, @args) {
     die "Usage: $USAGE\n" unless @args == 1;
     my $note = $settings->note;

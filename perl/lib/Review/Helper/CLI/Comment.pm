@@ -25,6 +25,8 @@ option_group {group => 'comment', category => 'Comment Options'} => sub {
 
 my $USAGE = 'review-helper comment REVIEW --body B [--author A] [--parent ID] [--note ID | --path P [--rev R] [--lines 3-5,9] [--block NAME]] [--kind explain]';
 
+sub usage($class) { $USAGE }
+
 sub run($class, $settings, @args) {
     die "Usage: $USAGE\n" unless @args == 1;
     my $opts = $settings->comment;

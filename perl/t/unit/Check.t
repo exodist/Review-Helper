@@ -171,6 +171,10 @@ subtest breakdowns => sub {
 
     json_file("breakdowns/$blob.json", '[{"name":"one","lines":[[3,5]],"first_line":"sub one {"},{"name":"About","doc_lines":[[7,8]]}]');
     is(problems(), [], 'a block of documentation alone needs no code');
+    json_file("breakdowns/$blob.json", '[{"name":"one","lines":[[3,5]],"first_line":"sub one {","doc_lines":[[9,11]]},{"name":"two","lines":[[1,1]],"first_line":"package Foo;","doc_lines":[[9,11]]}]');
+    is(problems(), [], 'blocks may share documentation');
+    json_file("breakdowns/$blob.json", '[{"name":"one","lines":[[3,5]],"first_line":"sub one {"},{"name":"two","lines":[[1,1]],"first_line":"package Foo;","doc_lines":[[4,4]]}]');
+    is(problems(), ["breakdowns/$blob.json (Foo.pm) block 'two': line 4 is also in block 'one'"], 'never one block\'s code');
     json_file("breakdowns/$blob.json", '[{"name":"none"}]');
     like(join("\n" => @{problems()}), qr/block 'none': 'lines' must be/, 'a block needs code or documentation');
     unlink("$dir/reviews/breakdowns/$blob.json");

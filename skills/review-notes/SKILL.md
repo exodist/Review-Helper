@@ -30,6 +30,12 @@ branch, unless the user names it.
 
 Run `review-helper check <name>` once to confirm it is well formed.
 
+The review's notes are the agents': you may correct one you wrote in place
+(its `notes/<id>.json`), recolor it with a `reason`, or delete your own
+duplicate. Once a note has comments or seen marks, correct it rather than
+delete it, and say in a comment on it what changed. Leave notes other agents
+wrote alone.
+
 ## What to record
 
 Record a note whenever:

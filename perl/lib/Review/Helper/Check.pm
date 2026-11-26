@@ -12,6 +12,8 @@ use Review::Helper::Kind;
 use Object::HashBase qw{
   <store
   <problems
+  <contents
+  <unbroken
 };
 
 my %COLORS   = map { ($_ => 1) } qw/yellow red/;
@@ -270,6 +272,8 @@ sub _check_breakdowns($self, $target) {
         }
     }
     delete $blobs{''};
+    $self->{+CONTENTS} = scalar keys %blobs;
+    $self->{+UNBROKEN} = 0;
 
     for my $blob (sort keys %blobs) {
         my $where = "breakdowns/$blob.json ($blobs{$blob})";
@@ -279,7 +283,10 @@ sub _check_breakdowns($self, $target) {
             $self->_problem($where, 'is not valid JSON');
             next;
         }
-        next unless defined $blocks;
+        unless (defined $blocks) {
+            $self->{+UNBROKEN}++;
+            next;
+        }
         $self->_check_breakdown($where, $blocks, $self->_blob_lines($blob));
     }
     return;
@@ -289,7 +296,7 @@ sub _check_breakdown($self, $where, $blocks, $lines) {
     return $self->_problem($where, 'must be a list of blocks')
         unless ref($blocks) eq 'ARRAY';
 
-    my (%names, @owner);
+    my (%names, @code_owner, @doc_owner);
     for my $n (1 .. @$blocks) {
         my $block = $blocks->[$n - 1];
         unless (ref($block) eq 'HASH') {
@@ -322,20 +329,21 @@ sub _check_breakdown($self, $where, $blocks, $lines) {
             );
         $self->_check_first_line($at, $block, $lines) if $code;
 
-        for my $range (
-            ($code ? @{$block->{lines}}           : ()),
-            ($docs ? @{$block->{doc_lines} // []} : ())
-            )
-        {
+        # Blocks may share documentation (one paragraph documenting several
+        # subs), never code, and one block's code is never another's docs.
+        my @mine = (
+            ($code ? (map { ['code', $_] } @{$block->{lines}})           : ()),
+            ($docs ? (map { ['docs', $_] } @{$block->{doc_lines} // []}) : ()),
+        );
+        for my $part (@mine) {
+            my ($kind, $range) = @$part;
             for my $line ($range->[0] .. $range->[1]) {
-                if (defined($owner[$line]) && $owner[$line] ne $name) {
-                    $self->_problem(
-                        $at,
-                        "line $line is also in block '$owner[$line]'"
-                    );
+                my $other = $code_owner[$line] // ($kind eq 'code' ? $doc_owner[$line] : undef);
+                if (defined($other) && $other ne $name) {
+                    $self->_problem($at, "line $line is also in block '$other'");
                     last;
                 }
-                $owner[$line] = $name;
+                $kind eq 'code' ? ($code_owner[$line] = $name) : ($doc_owner[$line] //= $name);
             }
         }
     }
@@ -411,6 +419,15 @@ The review, a L<Review::Helper::Store>.
 =item $problems = $check->problems()
 
 The problems the last C<run> found.
+
+=item $count = $check->contents()
+
+=item $count = $check->unbroken()
+
+How many file contents the review's commits change, before and after, and
+how many of them have no breakdown, as the last C<run> found. A file needs
+one only when it has parts a reader navigates by, so this is a count to
+read, not a problem.
 
 =back
 

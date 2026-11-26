@@ -291,6 +291,9 @@ on). C<review-helper --which> lists the implementations it finds with their
 paths, marks the one it runs with C<*>, and prints the versions that one
 reports.
 
+C<review-helper help> lists the commands; C<review-helper help COMMAND>, or
+C<COMMAND --help>, prints one command's usage and options.
+
 =over 4
 
 =item review-helper REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]
@@ -327,7 +330,8 @@ or on the whole review. C<--kind explain> asks for an explanation.
 
 =item review-helper check REVIEW
 
-Check a review's files and print C<ok>, or list every problem and fail.
+Check a review's files and print C<ok>, with how many of the file contents
+its commits change have no breakdown; or list every problem and fail.
 
 =item review-helper skills path
 

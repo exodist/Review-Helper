@@ -16,6 +16,17 @@ subtest usage => sub {
     like(Review::Helper::CLI->usage, qr/Commands: check, comment, note, serve, skills, version$/m, 'lists every subcommand');
 };
 
+subtest help => sub {
+    my ($exit, $out) = cli($dir, 'help');
+    is($exit, 0, 'help succeeds');
+    like($out, qr/^Commands: check, comment/m, 'and lists the commands');
+    ($exit, $out) = cli($dir, qw/help note/);
+    like($out, qr/\AUsage: review-helper note REVIEW/, 'help COMMAND gives its usage');
+    like($out, qr/^  --sentence +One sentence/m,       'and its options');
+    ($exit, $out) = cli($dir, qw/note --help/);
+    like($out, qr/\AUsage: review-helper note REVIEW/, 'so does COMMAND --help');
+};
+
 subtest review_means_serve => sub {
     require Review::Helper::CLI::Serve;
     my @seen;

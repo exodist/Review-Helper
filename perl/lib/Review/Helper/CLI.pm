@@ -27,17 +27,41 @@ sub run($class, @args) {
         return 1;
     }
 
+    # `help`, `help COMMAND`, and `COMMAND --help` print usage.
+    if ($args[0] =~ m/\A(?:help|--help|-h)\z/) {
+        my $of = $args[1];
+        print defined($of) && $COMMANDS{$of} ? $class->command_help($COMMANDS{$of}) : $class->usage;
+        return 0;
+    }
+
     # Anything that is not a subcommand is a review to serve.
     my $command = exists $COMMANDS{$args[0]} ? shift(@args) : 'serve';
 
     my $command_class = $COMMANDS{$command};
+    if (grep { m/\A(?:--help|-h)\z/ } @args) {
+        print $class->command_help($command_class);
+        return 0;
+    }
 
     my $ok  = eval { $class->run_command($command_class, @args); 1 };
     my $err = $@;
     return 0 if $ok;
 
+    # Messages may hold text (characters) from the review or the user.
+    utf8::encode($err) if utf8::is_utf8($err);
     print STDERR "review-helper $command: $err";
     return 1;
+}
+
+# A command's usage line, then each of its options with its description.
+sub command_help($class, $command_class) {
+    require(($command_class =~ s{::}{/}gr) . '.pm');
+    my $out = "Usage: " . $command_class->usage . "\n";
+    for my $option (@{$command_class->options->options}) {
+        $out .= sprintf("  --%-14s %s\n", $option->name =~ tr/_/-/r, $option->description // '');
+    }
+    utf8::encode($out) if utf8::is_utf8($out);
+    return $out;
 }
 
 sub usage($class) {

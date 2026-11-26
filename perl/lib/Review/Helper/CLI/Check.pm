@@ -11,14 +11,20 @@ use Review::Helper::VCS;
 
 use Getopt::Yath;
 
+my $USAGE = 'review-helper check REVIEW';
+
+sub usage($class) { $USAGE }
+
 sub run($class, $settings, @args) {
-    die "Usage: review-helper check REVIEW\n" unless @args == 1;
+    die "Usage: $USAGE\n" unless @args == 1;
 
     my $store    = Review::Helper::Store->find(Review::Helper::VCS->detect(getcwd()), $args[0]);
-    my $problems = Review::Helper::Check->new(store => $store)->run;
+    my $check    = Review::Helper::Check->new(store => $store);
+    my $problems = $check->run;
     die join('' => map { "$_\n" } @$problems) . scalar(@$problems) . " problem(s) in " . $store->dir . "\n" if @$problems;
 
     print "ok\n";
+    printf "%d of %d changed file contents have no breakdown\n", $check->unbroken, $check->contents if $check->unbroken;
     return;
 }
 
@@ -38,7 +44,8 @@ Review::Helper::CLI::Check - The review-helper check subcommand.
 
     review-helper check REVIEW
 
-Checks a review's files (see L<Review::Helper::Check>). Prints C<ok>, or
+Checks a review's files (see L<Review::Helper::Check>). Prints C<ok>, and
+how many of the file contents its commits change have no breakdown; or
 fails listing every problem, one per line.
 
 =head1 SYNOPSIS

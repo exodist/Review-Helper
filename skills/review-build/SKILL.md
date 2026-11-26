@@ -35,6 +35,11 @@ a commit (`git rev-parse <commit>:<path>`). Breakdowns are shared by every
 review, so skip any that already exist. Their shape and naming rules are
 "`breakdowns/<blob>.json`" in FORMAT.md.
 
+- For more than a few files, draft them with a script, then correct what it
+  got wrong; `check` catches offsets. Keep the script for this project in
+  `reviews/drafters/` and improve it as you go; `examples/` beside this
+  skill has one for Perl, POD and Markdown to start from. Read a content
+  with `git show <blob>`.
 - For a later content of a file, start from the previous breakdown and
   adjust it rather than starting over, so names stay steady.
 - Documentation that belongs to no sub (NAME, DESCRIPTION, SYNOPSIS, a
@@ -44,10 +49,12 @@ review, so skip any that already exist. Their shape and naming rules are
 
 ## 3. Flags
 
-A flag anchors to exact file contents. For each flag whose file the range
-changed after the content its last anchor names, add an anchor for the
-file's content at the head (path, blob, the lines that now hold what it is
-about) to its `anchors` in `notes/<id>.json`; keep the old ones. After a
+A flag anchors to exact file contents: any commit where the file has that
+content shows it, whichever commit the anchor was made at. For each flag
+whose file the range changed after the content its last anchor names, add an
+anchor for the file's content at the head (path, blob, the lines that now
+hold what it is about) to its `anchors` in `notes/<id>.json`; keep the old
+ones. After a
 rebase or amend, do the same for every anchor whose content the new commits
 no longer have. Recolor a flag only when your work solved or worsened it,
 setting `reason`. Never delete a note or a comment.

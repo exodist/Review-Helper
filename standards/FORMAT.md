@@ -165,8 +165,11 @@ navigate to and to show their documentation beside them:
         "doc_lines": [[310, 325]] }
     ]
 
-- Only files with such parts have one: subs, methods and functions in code,
-  top-level headings in Markdown. One level only.
+- Only files with such parts have one, one level only: subs, methods and
+  functions in code; named `subtest "name" => sub {...}` blocks in tests,
+  named by the subtest; in Markdown, the headings one level below a single
+  `#` title (`##` when the file has exactly one `#`, else `#`); in a module
+  that is all POD, each `=head1` as a free-standing docs section.
 - `name` is unique in the file. A file defining one package, module or class
   names its blocks plainly (`foo`); one defining several qualifies them as
   its language does (`Foo->foo` in Perl, `Foo.foo` where `.` is used).
@@ -175,15 +178,17 @@ navigate to and to show their documentation beside them:
 - `renamed_from`, when given, is the block's name in the previous content of
   the file, so a renamed sub shows as changed rather than deleted and added.
 - `doc_lines`, when given, are its documentation wherever it is (POD after
-  `__END__`, a comment block above). The page shows them with the block
-  only; where they sit in the file it shows a placeholder.
+  `__END__`, a comment block above). Blocks may share them: one paragraph
+  documenting several subs goes in each one's `doc_lines`. The page shows
+  them with the block; where they sit in the file it shows a placeholder.
 - A block with `doc_lines` and no `lines` is a **free-standing docs section**:
   documentation that belongs to no sub, such as POD's NAME, DESCRIPTION and
   SYNOPSIS, named for what it covers. The page shows it rendered, and can
   move all such sections before or after the code.
 - Not every line needs a block: code between subs shows with no navigation.
   A header (imports), a footer (`__END__`, `__DATA__`) and globals may have
-  blocks of their own. Blocks share no line.
+  blocks of their own. Blocks share no code line, and one block's code is
+  never another's documentation.
 
 The agent writes breakdowns; tools do not parse code. Every review shares
 them, so a file content broken down once serves every revision and review

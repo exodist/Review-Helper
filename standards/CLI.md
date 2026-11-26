@@ -49,6 +49,8 @@ implementation) that runs an implementation found on `PATH`:
 
 ## Conventions
 
+- `review-helper help`, `review-helper help COMMAND` and `COMMAND --help`
+  print usage: the commands, or one command's usage line and options.
 - Commands run inside a repository, located from the current directory.
 - Output goes to standard output; errors go to standard error with a
   non-zero exit status, and a command that fails prints nothing on
@@ -92,9 +94,11 @@ Every implementation provides these, with these options and this output.
     Does: Check every file of the review, and the breakdowns of the files
     its commits change, against [FORMAT.md](FORMAT.md): shapes, ids that
     refer to records, blobs in the repository, lines inside them, block
-    names unique, blocks sharing no line, `first_line` matching.
+    names unique, no code line in two blocks, `first_line` matching.
 
-    Prints: `ok`; or fails with one problem per line on standard error.
+    Prints: `ok`, then, when some of the file contents its commits change
+    have no breakdown, `N of M changed file contents have no breakdown`;
+    or fails with one problem per line on standard error.
 
 - `serve REVIEW`, and `REVIEW` alone (any first argument that is not a command)
 

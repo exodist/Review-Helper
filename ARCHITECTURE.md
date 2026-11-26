@@ -136,7 +136,10 @@ shared by every review, so a content broken down once serves every revision
 and review that has it.
 
 The agent writes breakdowns (`RULINGS.md`, "Breakdowns: one flat level of
-named blocks"); the tool has no parser. For a new content of a file it copies
+named blocks"); the tool has no parser. For more than a few files it drafts them
+with a script it keeps for the project in `reviews/drafters/` (the
+`review-build` skill has an example), then corrects the output; `check`
+catches offsets. Blocks may share documentation, never code. For a new content of a file it copies
 the previous breakdown and adjusts it. A file needs one only when it has such
 parts; one level only, a file defining several packages qualifying names as
 its language does (`Foo->bar`, `Foo.bar`). Not every line needs a block.

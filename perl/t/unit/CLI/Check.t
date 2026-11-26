@@ -11,7 +11,7 @@ my $c1  = commit_file($dir, 'Start', 'a.txt' => "one\n");
 make_review($dir, 'r', head => $c1);
 
 my ($exit, $out, $err) = cli($dir, qw/check r/);
-is([$exit, $out, $err], [0, "ok\n", ''], 'a clean review');
+is([$exit, $out, $err], [0, "ok\n1 of 1 changed file contents have no breakdown\n", ''], 'a clean review, and how much has no breakdown');
 
 write_file($dir, 'reviews/r/notes/n1.json', '{"sentence":""}');
 write_file($dir, 'reviews/r/notes/n2.json', '{');

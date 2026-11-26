@@ -31,6 +31,8 @@ option_group {group => 'serve', category => 'Serve Options'} => sub {
 
 my $USAGE = "review-helper serve REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]";
 
+sub usage($class) { $USAGE }
+
 sub run($class, $settings, @args) {
     die "Usage: $USAGE\n" unless @args == 1;
     my ($which) = @args;

@@ -189,6 +189,13 @@ note that does not exist, or an anchor whose blob is not in the repository.
 Edit a comment: `{body, status}`, either or both. Only its author may (403
 otherwise); 404 for an unknown id. Returns `{}`.
 
+### `POST /api/archive`
+
+Archive a thread, or restore it: `{"comment": "<id>", "archived": true}`.
+The comment must start a thread (400 for a reply); archiving records the
+reviewer and the time in its `archived`, restoring clears it. Returns `{}`;
+404 for an unknown comment.
+
 ### `POST /api/seen`
 
 Mark a note seen, or not, by the reviewer: `{"note": "<id>", "seen": true}`.

@@ -106,6 +106,12 @@ sub _check_note($self, $where, $note) {
         unless $self->_string($note->{sentence});
     $self->_problem($where, "'detail' must be a string")
         if defined($note->{detail}) && ref($note->{detail});
+    if (defined $note->{resolved}) {
+        my $r = $note->{resolved};
+        $self->_problem($where, "'resolved' must give a reason, a time and the color it had")
+            unless ref($r) eq 'HASH' && $self->_string($r->{reason}) && defined($r->{time}) && $COLORS{$r->{color} // ''};
+        $self->_problem($where, "a resolved note has no 'color'") if defined $note->{color};
+    }
 
     my $anchors = $note->{anchors} // [];
     return $self->_problem($where, "'anchors' must be a list")
@@ -128,6 +134,12 @@ sub _check_comment($self, $where, $comment, $notes) {
     $self->_problem($where, "'parent' names no comment")
         if defined($comment->{parent})
         && !$store->comment($comment->{parent});
+    if (defined $comment->{archived}) {
+        my $mark = $comment->{archived};
+        $self->_problem($where, "'archived' must give a time and who archived it")
+            unless ref($mark) eq 'HASH' && defined($mark->{time}) && $self->_string($mark->{by});
+        $self->_problem($where, "a reply is not archived; its thread is") if defined $comment->{parent};
+    }
 
     my $anchor = $comment->{anchor} // return;
     return $self->_problem($where, "'anchor' must be an object")

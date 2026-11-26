@@ -81,6 +81,26 @@ subtest records => sub {
     like(dies { $store->update_comment('nope', body => 'x') }, qr/No comment 'nope'/, 'no such comment');
 };
 
+subtest unflag_and_archive => sub {
+    my $store = Review::Helper::Store->find($vcs, 'single');
+    my $flag  = $store->add_note(color => 'red', sentence => 'Broken.');
+    my $top   = $store->add_comment(author => 'Ann', body => 'Fix it.', anchor => {note => $flag});
+    my $reply = $store->add_comment(author => 'Bot', body => 'Done.',   parent => $top);
+    my $other = $store->add_comment(author => 'Ann', body => 'Unrelated.');
+
+    is($store->unflag($flag, 'Fixed in the next commit.', 'Bot'), 1, 'one thread archived');
+    my $note = $store->note($flag);
+    is([$note->{color}, $note->{resolved}], [undef, {reason => 'Fixed in the next commit.', time => D(), color => 'red'}], 'the flag is a journal entry, its resolution kept');
+    is($store->comment($top)->{archived},   {time => D(), by => 'Bot'},                                                    'its thread is archived');
+    is($store->comment($reply)->{archived}, undef,                                                                         'on its first comment only');
+    is($store->comment($other)->{archived}, undef,                                                                         'other threads stay');
+    like(dies { $store->unflag($flag, 'again', 'Bot') }, qr/not a flag/, 'a journal entry cannot be unflagged');
+
+    $store->set_archived($top, undef);
+    is($store->comment($top)->{archived}, undef, 'restored');
+    like(dies { $store->set_archived($reply, 'Ann') }, qr/is a reply/, 'only a thread is archived');
+};
+
 subtest seen => sub {
     my $store = Review::Helper::Store->find($vcs, 'range');
     $store->set_seen('Ann <ann@example.com>', 'n1', 1);

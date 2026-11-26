@@ -1137,3 +1137,15 @@ body.guiding #main {
 .with-docs.docs-covered > .scroll {
     flex-basis: 100%;
 }
+
+.thread-one.archived {
+    opacity: 0.6;
+}
+
+.thread-bar .tool {
+    flex: none;
+}
+
+p.resolved {
+    color: var(--added);
+}

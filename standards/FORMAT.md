@@ -102,7 +102,9 @@ A note with a `color` is a **flag**: `yellow` when a reviewer may object,
 **journal** entry, for the reviewer's information. `kind` is one of
 `deviation`, `assumption`, `self-review`, `test-revealed`, `note` or `other`
 (the default). `sentence` (required) is one line; `detail` the full story;
-`reason` why the agent last changed the color. No `anchors` (or none showing)
+`reason` why the agent last changed the color. A resolved flag (`review-helper unflag`) loses its
+`color` and gains `resolved`: `{ "reason", "time", "color" }`, the color it
+had; it is a journal entry from then on. No `anchors` (or none showing)
 means the note is about the whole review; an anchor with no `lines`, about
 the whole file.
 
@@ -122,7 +124,9 @@ the whole file.
 `author` and `body` are required. `parent` makes it a reply to that comment.
 `kind` is `comment` (the default) or `explain`, a request for the agent to
 explain what the anchor names. `status` is `open` (the default) or
-`resolved`. `anchor` is a file anchor, optionally naming a `block` of the
+`resolved`. `archived`, on a comment that starts a thread, is `{ "time",
+"by" }`: the thread is archived, kept but hidden until asked for; clearing it
+restores the thread. `anchor` is a file anchor, optionally naming a `block` of the
 blob's breakdown (a comment on its rendered documentation), or
 `{ "note": "<id>" }` for a comment on a note; none means the whole review.
 Only a comment's author edits its `body`; an agent answers with a reply of

@@ -11,6 +11,7 @@ my %COMMANDS = (
     check   => 'Review::Helper::CLI::Check',
     comment => 'Review::Helper::CLI::Comment',
     note    => 'Review::Helper::CLI::Note',
+    unflag  => 'Review::Helper::CLI::Unflag',
     serve   => 'Review::Helper::CLI::Serve',
     skills  => 'Review::Helper::CLI::Skills',
     version => 'Review::Helper::CLI::Version',

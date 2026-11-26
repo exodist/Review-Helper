@@ -328,6 +328,12 @@ Add a comment to a review's discussion and print its id: a reply to
 C<--parent>, on a flag (C<--note>), on a file's lines or one of its blocks,
 or on the whole review. C<--kind explain> asks for an explanation.
 
+=item review-helper unflag REVIEW NOTE --reason TEXT [--author NAME]
+
+Resolve a flag: it becomes a journal entry recording why and when, and the
+comment threads on it are archived. Agents run this when a flag's problem is
+fixed or you settled it.
+
 =item review-helper check REVIEW
 
 Check a review's files and print C<ok>, with how many of the file contents

@@ -350,6 +350,20 @@ subtest seen => sub {
     is($code, 400, 'seen is a boolean');
 };
 
+subtest archive => sub {
+    my $top    = $store->add_comment(author => 'Bob', body => 'Old talk.');
+    my $re     = $store->add_comment(author => 'Bob', body => 'Reply.', parent => $top);
+    my ($code) = post_json('/api/archive', {comment => $top, archived => Cpanel::JSON::XS::true()});
+    is($code, 200, 'anyone archives a thread');
+    is($store->comment($top)->{archived}, {time => D(), by => $ANN}, 'marked by the reviewer');
+    ($code) = post_json('/api/archive', {comment => $top, archived => Cpanel::JSON::XS::false()});
+    is([$code, $store->comment($top)->{archived}], [200, undef], 'and restores it');
+    ($code) = post_json('/api/archive', {comment => $re, archived => Cpanel::JSON::XS::true()});
+    is($code, 400, 'not a reply');
+    ($code) = post_json('/api/archive', {comment => 'nope', archived => Cpanel::JSON::XS::true()});
+    is($code, 404, 'no such comment');
+};
+
 subtest construction => sub {
     like(dies { Review::Helper::Server->new }, qr/'store' is a required attribute/, 'needs a review');
 };

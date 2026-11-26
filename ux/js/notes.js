@@ -9,6 +9,8 @@ import { speakControls } from './speech.js';
 export const openFlags = new Set();
 // The threads closed to their bar, by the id of the comment that starts them.
 const closedThreads = new Set();
+// The places whose archived threads are shown: a file's path, or 'review'.
+const showArchived = new Set();
 // The comment box open: { key, anchor choices, kind }, and what is typed in
 // boxes, by key, kept while the page lives.
 let box = null;
@@ -80,7 +82,10 @@ function replyBox(c) {
 
 // Each comment that starts a thread, under a bar like the docs bar:
 // clicking it opens or closes the thread; closed, only the bar shows.
-export function thread(comments) {
+// Archived threads show only where their place (a file's path, or 'review')
+// has its archived threads shown.
+export function thread(comments, place = null) {
+    comments = comments.filter(c => !c.archived || showArchived.has(place));
     if (!comments.length) return null;
     return el('div', { class: 'thread' }, comments.map(c => {
         const open = !closedThreads.has(c.id);
@@ -90,7 +95,16 @@ export function thread(comments) {
             else closedThreads.delete(c.id);
             refresh();
         };
-        return el('div', { class: 'thread-one' },
+        const archive = el('button', {
+            type: 'button',
+            class: 'tool',
+            title: c.archived ? 'Bring this discussion back' : 'Archive this discussion: hide it unless archived ones are shown',
+            onclick: e => {
+                e.stopPropagation();
+                write(() => postJSON('api/archive', { comment: c.id, archived: !c.archived }));
+            },
+        }, c.archived ? 'restore' : 'archive');
+        return el('div', { class: `thread-one ${c.archived ? 'archived' : ''}` },
             el('div', {
                 class: `thread-bar ${open ? 'open' : ''}`,
                 role: 'button',
@@ -110,7 +124,9 @@ export function thread(comments) {
             el('span', { class: 'first-line' }, c.body.split('\n')[0]),
             c.kind === 'explain' ? el('span', { class: 'tag explain' }, 'asks for an explanation') : null,
             c.status === 'resolved' ? el('span', { class: 'tag' }, 'resolved') : null,
-            el('span', { class: 'count' }, `${count} comment${count === 1 ? '' : 's'}`)),
+            c.archived ? el('span', { class: 'tag', title: `Archived by ${c.archived.by}` }, 'archived') : null,
+            el('span', { class: 'count' }, `${count} comment${count === 1 ? '' : 's'}`),
+            archive),
             open ? comment(c) : null);
     }));
 }
@@ -202,7 +218,8 @@ export function decorate(container, ctx, choicesAt) {
         // Comments on lines (not on a block or note): under the last of their lines shown.
         for (const c of commentsOn(a => a?.path === data.path && a.blob === blob && a.lines && !a.block)) {
             const last = c.anchor.lines.flatMap(([x, z]) => Array.from({ length: z - x + 1 }, (_, i) => x + i)).reverse().map(n => rowsAt(side, n)[0]).find(Boolean);
-            if (last) last.after(fullRow(last, thread([c])));
+            const shown = thread([c], data.path);
+            if (last && shown) last.after(fullRow(last, shown));
         }
     }
 
@@ -277,7 +294,7 @@ export function flagPanel(note) {
         note.detail ? prose(note.detail) : null,
         note.reason ? el('p', { class: 'reason' }, `Color changed: ${note.reason}`) : null,
         others.length ? el('p', { class: 'seen-by' }, `Seen by ${others.join(', ')}`) : null,
-        thread(commentsOn(a => a?.note === note.id)),
+        thread(commentsOn(a => a?.note === note.id), placeOf(note)),
         box?.key === key
             ? writeBox(key, [{ label: 'this flag', anchor: { note: note.id } }], body => postJSON('api/comment', { body, anchor: { note: note.id } }))
             : el('button', { type: 'button', class: 'tool', onclick: () => openBox({ key }) }, 'comment'));
@@ -317,7 +334,7 @@ export function blockComments(ctx, block, blob) {
     const comments = commentsOn(a => a?.path === ctx.data.path && a.blob === blob && a.block === block.name && !a.lines);
     const writing = box?.key === key && box.path === ctx.data.path;
     return el('div', { class: 'block-comments' },
-        thread(comments),
+        thread(comments, ctx.data.path),
         writing
             ? writeBox(key, [{ label: `the documentation of ${block.name}`, anchor: { block: block.name } }], (body, anchor, kind) => postJSON('api/comment', { body, kind, anchor: { path: ctx.data.path, blob, ...anchor } }), true)
             : null);
@@ -363,8 +380,8 @@ export function summaryNotes() {
 
     const key = 'review';
     sections.push(el('section', { class: 'discussion' },
-        el('h3', {}, 'Discussion'),
-        thread(commentsOn(a => !a)),
+        el('h3', {}, 'Discussion ', archivedToggle('review')),
+        thread(commentsOn(a => !a), 'review'),
         box?.key === key
             ? writeBox(key, [{ label: 'the review', anchor: null }], body => postJSON('api/comment', { body }))
             : el('button', { type: 'button', class: 'tool', onclick: () => openBox({ key }) }, 'comment on the review'),
@@ -376,7 +393,9 @@ export function summaryNotes() {
             el('p', { class: 'hint' }, 'What the agent noted for your information; it probably needs no attention.'),
             journal.map(n => el('details', {}, el('summary', {}, n.sentence),
                 el('p', { class: 'meta' }, n.kind ?? 'other', ' ', where(n)),
-                n.detail ? prose(n.detail) : null))));
+                n.resolved ? el('p', { class: 'resolved' }, `Was a ${n.resolved.color} flag, resolved: ${n.resolved.reason}`) : null,
+                n.detail ? prose(n.detail) : null,
+                thread(commentsOn(a => a?.note === n.id), 'review')))));
     }
     return sections;
 }
@@ -403,4 +422,44 @@ export function scrollToJump() {
     if (!jumpTo) return;
     document.querySelector(`#view .flag-panel[data-note="${CSS.escape(jumpTo)}"]`)?.scrollIntoView({ block: 'center' });
     jumpTo = null;
+}
+
+// ---- archived threads ----
+
+// Where a note's threads belong: the file its last anchor is on, or the
+// review.
+function placeOf(note) {
+    return (note?.anchors ?? []).at(-1)?.path ?? 'review';
+}
+
+// The place of a thread: its file, the file of the flag it is on, or the
+// review (for the review, or a journal entry).
+function threadPlace(c) {
+    const a = c.anchor;
+    if (!a) return 'review';
+    if (a.note) {
+        // A journal entry (a resolved flag, say) shows in the summary.
+        const note = review.notes.find(n => n.id === a.note);
+        return note?.color ? placeOf(note) : 'review';
+    }
+    return a.path;
+}
+
+// A button showing or hiding a place's archived threads, with how many
+// there are; nothing when there are none.
+export function archivedToggle(place) {
+    const n = review.discussion.filter(c => !c.parent && c.archived && threadPlace(c) === place).length;
+    if (!n) return null;
+    const on = showArchived.has(place);
+    return el('button', {
+        type: 'button',
+        class: `tool archived-toggle ${on ? 'active' : ''}`,
+        'aria-pressed': String(on),
+        title: on ? 'Hide the archived discussions' : 'Show the archived discussions',
+        onclick: () => {
+            if (on) showArchived.delete(place);
+            else showArchived.add(place);
+            refresh();
+        },
+    }, `Archived (${n})`);
 }

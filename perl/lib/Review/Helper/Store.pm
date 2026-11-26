@@ -138,6 +138,32 @@ sub update_comment($self, $id, %fields) {
     return;
 }
 
+# Archive a thread (its first comment carries the mark), or with no one,
+# restore it.
+sub set_archived($self, $id, $by) {
+    my $comment = $self->comment($id) // croak "No comment '$id'";
+    croak "Comment '$id' is a reply; archive the thread it is in" if defined $comment->{parent};
+    delete $comment->{id};
+    if (defined $by) { $comment->{archived} = {time => now(), by => $by} }
+    else             { delete $comment->{archived} }
+    $self->write_json($self->_record_file('discussion', $id), $comment);
+    return;
+}
+
+# A resolved flag becomes a journal entry: its color goes, the reason and
+# time are kept, and its threads are archived. Returns how many were.
+sub unflag($self, $id, $reason, $by) {
+    my $note = $self->note($id) // croak "No note '$id'";
+    croak "Note '$id' is not a flag" unless defined $note->{color};
+    delete $note->{id};
+    $note->{resolved} = {reason => $reason, time => now(), color => delete $note->{color}};
+    $self->write_json($self->_record_file('notes', $id), $note);
+
+    my @threads = grep { !$_->{parent} && !$_->{archived} && ($_->{anchor}{note} // '') eq $id } @{$self->discussion};
+    $self->set_archived($_->{id}, $by) for @threads;
+    return scalar @threads;
+}
+
 sub set_seen($self, $reviewer, $note_id, $seen) {
     my $file  = path($self->{+DIR})->child('seen', $self->_slug($reviewer) . '.json');
     my $marks = -f $file ? $self->read_json($file) : {};
@@ -339,6 +365,20 @@ else.
 =item $store->update_comment($id, %fields)
 
 Replace those fields of a comment and set its C<edited> time.
+
+=item $store->set_archived($id, $by)
+
+=item $store->set_archived($id, undef)
+
+Archive the thread comment C<$id> starts, marking it C<archived> with the
+time and who did it; with no one, restore it. Croaks for a reply.
+
+=item $count = $store->unflag($id, $reason, $by)
+
+Resolve flag C<$id>: it loses its color and becomes a journal entry with
+C<resolved> (the reason, the time and the color it had), and every thread on
+it is archived by C<$by>. Returns how many threads were. Croaks when the note
+is not a flag.
 
 =item $store->set_seen($reviewer, $note_id, $bool)
 

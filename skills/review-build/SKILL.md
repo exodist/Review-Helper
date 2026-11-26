@@ -61,8 +61,11 @@ anchor for the file's content at the head (path, blob, the lines that now
 hold what it is about) to its `anchors` in `notes/<id>.json`; keep the old
 ones. After a
 rebase or amend, do the same for every anchor whose content the new commits
-no longer have. Recolor a flag only when your work solved or worsened it,
-setting `reason`. Never delete a note or a comment.
+no longer have. When a flag's problem is fixed, or the reviewer settled it,
+resolve it with `review-helper unflag <name> <id> --author "<your name>"
+--reason "<what fixed or settled it>"`: it becomes a journal entry and its
+threads are archived. Recolor a flag only when your work worsened it or
+changed what it is, setting `reason`. Never delete a comment.
 
 ## 4. The guide
 

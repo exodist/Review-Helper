@@ -34,6 +34,8 @@ is never taken for the reviewer's words.
 - **Questions**: answer them; say when you are unsure.
 - **Change requests**: say what you changed and in which commit, or why you
   did not.
+- **A flag your change resolved, or the reviewer settled**: unflag it, as
+  the review-build skill says, after your reply.
 
 Do not mark comments resolved; the reviewer does.
 

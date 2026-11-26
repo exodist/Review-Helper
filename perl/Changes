@@ -6,6 +6,7 @@
     - Flags show beside their lines with a panel each, comments go on lines, changes, blocks, documentation, flags or the review, and any change can ask the agent for an explanation.
     - The guide and the flag walk step through the review in a bar at the bottom of the page, read aloud if asked.
     - Documentation that belongs to no sub is a section of its own, and a file's documentation can go before its code, after it, or stay in place.
+    - review-helper unflag turns a resolved flag into a journal entry and archives its threads; any thread can be archived and restored from the page.
     - review-helper help, help COMMAND and COMMAND --help print usage; check says how many changed file contents have no breakdown; blocks may share documentation.
     - Four skills remain, rewritten for reviews as files: review-notes, review-build, review-project and review-feedback; review-requests, review-pr, review-publish, review-add-notes and review-cleanup are gone.
     - The docs tab takes and shows feedback on the documentation, by heading or list item.

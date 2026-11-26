@@ -55,6 +55,7 @@ my @ROUTES = (
     [POST => '/api/comment',                                'api_comment_add'],
     [POST => '/api/comment/{id:[0-9A-Za-z._-]+}',           'api_comment_edit'],
     [POST => '/api/seen',                                   'api_seen'],
+    [POST => '/api/archive',                                'api_archive'],
 );
 
 my @COMMENT_KINDS  = qw/comment explain/;
@@ -259,6 +260,18 @@ sub api_seen($self, $req, $match) {
 
     $store->set_seen($self->{+REVIEWER}, $note->{id}, $in->{seen} ? 1 : 0);
     return $self->_json({seen => $store->seen->{$note->{id}} // []});
+}
+
+# Archive a thread, or restore it.
+sub api_archive($self, $req, $match) {
+    my $in      = $self->_body($req);
+    my $store   = $self->{+STORE};
+    my $comment = !ref($in->{comment}) && $store->comment($in->{comment}) or $self->_fail(404, "No comment '" . ($in->{comment} // '') . "'");
+    $self->_fail(400, "'archived' must be true or false") unless Cpanel::JSON::XS::is_bool($in->{archived});
+    $self->_fail(400, 'Only a thread is archived: give the comment that starts it') if defined $comment->{parent};
+
+    $store->set_archived($comment->{id}, $in->{archived} ? $self->{+REVIEWER} : undef);
+    return $self->_json({});
 }
 
 # }}} Write routes
@@ -541,6 +554,7 @@ posting to the API.
     POST /api/comment            add a comment: {body, kind, parent, anchor}
     POST /api/comment/ID         edit a comment: {body, status}, either or both
     POST /api/seen               mark a note seen or not: {note, seen}
+    POST /api/archive            archive a thread or restore it: {comment, archived}
 
 The standard's API specification, F<standards/API.md> in the share
 directory, gives every route's JSON. Bad input gets 400 and

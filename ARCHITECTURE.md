@@ -290,6 +290,13 @@ two sides shown (the last revision, or the base in delta mode).
 - **Badges.** A file in the tree, and a block under it, carry a `⚑N` badge
   of their flags (red when any is red) with a dot while some are unseen by
   this reviewer.
+- **Resolving.** When a flag's problem is fixed, or the reviewer settled it,
+  the agent unflags it (`review-helper unflag`): it loses its color, keeps
+  the reason and time, and shows in the journal; its threads are archived.
+- **Archived threads.** Each thread's bar has **archive** (anyone may), and
+  an archived one **restore**. Archived threads are hidden; **Archived (N)**
+  in a file's head, and beside the summary's Discussion for the review and
+  the journal, shows them, dimmed.
 - **Comments.** Clicking a line number opens a box under that line; it asks
   what the comment is on: the line, the change holding it, or the block
   holding it. **Comment** sends it; **Ask for an explanation** sends it as an

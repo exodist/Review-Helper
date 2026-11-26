@@ -9,7 +9,7 @@ import {
     DOC_PLACES, DOC_FORMS, DOC_ORDERS, docPlace, docForm, groupUnits, arrangeGroups, dropDocGaps, docDiffRows, docText, blockAt,
 } from './logic.js';
 import { renderDocs } from './docs.js';
-import { decorate, listenLines, fileFlags, blockComments, blockCommentButton, summaryNotes, scrollToJump } from './notes.js';
+import { decorate, listenLines, archivedToggle, fileFlags, blockComments, blockCommentButton, summaryNotes, scrollToJump } from './notes.js';
 
 // The changes shown as their diff, by file and revisions: a set of run
 // indexes.
@@ -36,6 +36,7 @@ export async function renderView(root) {
     const body = fileBody(file, data);
     view.replaceChildren(fileHead(file, data), body);
     if (body.ctx) view.querySelector('.file-head').after(fileFlags(body.ctx) ?? '');
+    view.querySelector('.file-head').append(archivedToggle(file.path) ?? '');
     showBlock(data);
     scrollToJump();
 }

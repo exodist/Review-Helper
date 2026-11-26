@@ -89,6 +89,15 @@ Every implementation provides these, with these options and this output.
 
     Prints: The comment id.
 
+- `unflag REVIEW NOTE --reason T [--author A]`
+
+    Does: Resolve flag NOTE: it loses its color and records `resolved`
+    (the reason, the time and the color it had), and every thread on it is
+    archived by `--author` (by default the reviewer as the local access
+    layer names it).
+
+    Prints: How many threads it archived.
+
 - `check REVIEW`
 
     Does: Check every file of the review, and the breakdowns of the files

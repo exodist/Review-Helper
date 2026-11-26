@@ -50,6 +50,14 @@ export async function renderView(root) {
     updateChangeNav();
 }
 
+// Mark every other line of each table drawn, counting across its bodies.
+function stripe(box) {
+    for (const t of box.querySelectorAll('table')) {
+        let i = 0;
+        for (const r of t.rows) if (r.classList.contains('line')) r.classList.toggle('alt', i++ % 2 === 1);
+    }
+}
+
 // ---- stepping through the changes ----
 
 // Where each change starts, among what is drawn: a changed line or diff row
@@ -211,6 +219,7 @@ function fileBody(file, data) {
     const draw = () => {
         box.replaceChildren(...regions(ctx, ctx.view === 'diff' ? diffUnits(ctx) : fileUnits(ctx, runs, draw)));
         decorate(box, ctx, choicesAt);
+        stripe(box);
         queueMicrotask(updateChangeNav);
     };
     listenLines(box);

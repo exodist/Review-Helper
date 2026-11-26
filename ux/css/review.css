@@ -19,6 +19,10 @@
     --add-bg: #E0FFE0;
     --del-bg: #FFE0E0;
     --chg-bg: #E8F0FF;
+    --alt-bg: #F6F7F9;
+    --add-alt-bg: #D4F7D4;
+    --del-alt-bg: #F9D6D6;
+    --chg-alt-bg: #DFE8FA;
     --chg-bar: #0060D0;
     --hunk-bg: #F0F0FF;
     --hunk: #006A6A;
@@ -445,6 +449,17 @@ table.code tr.chg td.mark {
 
 tr.add td.src, td.src.add, td.num.add { background: var(--add-bg); }
 tr.del td.src, td.src.del, td.num.del { background: var(--del-bg); }
+
+/* Every other line drawn is a shade darker, to help the eye along a line;
+   added, removed and changed lines get their own darker shade. Colors only,
+   so a picked or highlighted line's tint still shows over them. */
+tr.line.alt > td { background-color: var(--alt-bg); }
+table.code tr.line.chg.alt td.src { background-color: var(--chg-alt-bg); }
+tr.line.add.alt td.src, tr.line.alt td.src.add, tr.line.alt td.num.add { background-color: var(--add-alt-bg); }
+tr.line.del.alt td.src, tr.line.alt td.src.del, tr.line.alt td.num.del { background-color: var(--del-alt-bg); }
+tr.line.alt td.src.empty, tr.line.alt td.num.empty { background-color: var(--alt-bg); }
+tr.line.removed.alt td.src { background-color: var(--del-alt-bg); }
+tr.line.docs-inline.alt:not(.add):not(.del) td.src { background-color: #F7F2E2; }
 
 tbody.run.as-diff tr td.mark {
     border-left: 3px solid var(--chg-bar);

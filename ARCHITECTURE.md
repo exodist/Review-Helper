@@ -379,6 +379,11 @@ pointing to changed docs; rows inside documentation count through its bar.
 
 ### Highlighting and diffs
 
+- Every other line of a table drawn (code, a diff, documentation as source
+  or diff) is a shade darker, counted across the table's bodies (`view.js`
+  `stripe`); added, removed and changed lines alternate between two shades
+  of their own color. Rendered documentation is not striped.
+
 - highlight.js (BSD-3), vendored in `ux/js/` with its license.
 - A file is highlighted in chunks, then split into lines: each range of a
   breakdown block's code or documentation, and each stretch between them,

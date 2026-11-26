@@ -358,6 +358,42 @@ body.tree-hidden #main {
     color: var(--muted);
 }
 
+/* Previous change, which of how many, next: at the head's right end. */
+.change-nav {
+    display: inline-flex;
+    align-items: center;
+    margin-left: auto;
+    border: 1px solid var(--ctl-border);
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.change-nav[hidden] {
+    display: none;
+}
+
+.change-nav button {
+    border: none;
+    background: white;
+    color: var(--link);
+    padding: 0 10px;
+    font-size: 1.2em;
+    cursor: pointer;
+}
+
+.change-nav button:hover {
+    background: var(--hover);
+}
+
+.change-nav .count {
+    min-width: 4em;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    border-left: 1px solid var(--ctl-border);
+    border-right: 1px solid var(--ctl-border);
+    padding: 0 6px;
+}
+
 .image img {
     max-width: 100%;
     border: 1px solid var(--ctl-border);

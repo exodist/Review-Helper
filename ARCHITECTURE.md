@@ -368,6 +368,15 @@ sharing documentation each get a pointing line. Sections start open on any
 screen. Blank lines that only separate pieces of documentation are left out
 (`logic.js` `dropDocGaps`). The header's Docs menu sets the default, first.
 
+### Stepping through changes
+
+In delta mode the file head has **‹ n/N ›** at its right end: the change
+being looked at (the last whose start is at or above the head's lower edge;
+"–" above the first) of how many, and buttons to the previous and next,
+wrapping around. A change is what is drawn: a run of changed lines or diff
+rows, a line saying lines were removed, a docs bar with a dot, or a line
+pointing to changed docs; rows inside documentation count through its bar.
+
 ### Highlighting and diffs
 
 - highlight.js (BSD-3), vendored in `ux/js/` with its license.

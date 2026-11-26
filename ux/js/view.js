@@ -44,10 +44,86 @@ export async function renderView(root) {
     const body = fileBody(file, data);
     view.replaceChildren(fileHead(file, data), body);
     if (body.ctx) view.querySelector('.file-head').after(fileFlags(body.ctx) ?? '');
-    view.querySelector('.file-head').append(archivedToggle(file.path) ?? '');
+    view.querySelector('.file-head').append(archivedToggle(file.path) ?? '', changeNav());
     showBlock(data);
     scrollToJump();
+    updateChangeNav();
 }
+
+// ---- stepping through the changes ----
+
+// Where each change starts, among what is drawn: a changed line or diff row
+// after one that is not, a line saying lines were removed, the bar of
+// documentation the change touched (a dot on it), a line pointing to
+// changed docs. Rows inside documentation count through its bar.
+const CHANGE = 'tr.line.chg, tr.line.add, tr.line.del, tr.line.removed, tr.line:has(> td.add, > td.del), .docs-bar:has(.docs-dot), .docs-pointer.changed';
+
+function changeStops() {
+    const body = document.querySelector('#view .file-body');
+    if (!body) return [];
+    return [...body.querySelectorAll(CHANGE)].filter(e => {
+        if (e.matches('tr') && e.closest('.docs-inline, table.doc-lines, aside.docs')) return false;
+        const prev = e.matches('tr') ? e.previousElementSibling : null;
+        return !(prev && prev.matches(CHANGE));
+    });
+}
+
+// The line under the file's sticky head, and how many changes are at or
+// above it: the one being looked at, counting from 1; 0 above the first.
+function changeLine() {
+    const head = document.querySelector('#view .file-head');
+    // Where the head sits once stuck, which it is not yet at the top.
+    return head ? parseFloat(getComputedStyle(head).top) + head.offsetHeight : 0;
+}
+
+function changePlace(stops) {
+    const line = changeLine();
+    return stops.filter(e => e.getBoundingClientRect().top <= line + 10).length;
+}
+
+function jumpChange(step) {
+    const stops = changeStops();
+    if (!stops.length) return;
+    const cur = changePlace(stops);
+    let i;
+    if (step > 0) i = cur % stops.length;
+    else {
+        // Back to the start of the change being looked at when it is
+        // scrolled into; else the one before; before the first, the last.
+        const into = cur && stops[cur - 1].getBoundingClientRect().top < changeLine() - 4;
+        i = !cur ? stops.length - 1 : into ? cur - 1 : cur - 2;
+        if (i < 0) i += stops.length;
+    }
+    scrollBy(0, stops[i].getBoundingClientRect().top - changeLine() - 6);
+    updateChangeNav();
+}
+
+// The buttons in the file head: previous, which change of how many, next.
+function changeNav() {
+    return el('span', { class: 'change-nav', hidden: true },
+        el('button', { type: 'button', title: 'Previous change', 'aria-label': 'Previous change', onclick: () => jumpChange(-1) }, '‹'),
+        el('span', { class: 'count', 'aria-live': 'polite' }),
+        el('button', { type: 'button', title: 'Next change', 'aria-label': 'Next change', onclick: () => jumpChange(1) }, '›'));
+}
+
+function updateChangeNav() {
+    const nav = document.querySelector('#view .change-nav');
+    if (!nav) return;
+    const stops = changeStops();
+    nav.hidden = !stops.length;
+    if (!stops.length) return;
+    const cur = changePlace(stops);
+    nav.querySelector('.count').textContent = `${cur || '–'}/${stops.length}`;
+}
+
+let navFrame = 0;
+addEventListener('scroll', () => {
+    if (navFrame) return;
+    navFrame = requestAnimationFrame(() => {
+        navFrame = 0;
+        updateChangeNav();
+    });
+}, { passive: true });
 
 function redrawView() {
     const y = scrollY;
@@ -135,6 +211,7 @@ function fileBody(file, data) {
     const draw = () => {
         box.replaceChildren(...regions(ctx, ctx.view === 'diff' ? diffUnits(ctx) : fileUnits(ctx, runs, draw)));
         decorate(box, ctx, choicesAt);
+        queueMicrotask(updateChangeNav);
     };
     listenLines(box);
     draw();

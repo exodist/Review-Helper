@@ -6,6 +6,8 @@ import { el, review, go, refresh, reloadReview, postJSON, prose } from './app.js
 
 // The flags whose panel is open, by note id.
 export const openFlags = new Set();
+// The threads closed to their bar, by the id of the comment that starts them.
+const closedThreads = new Set();
 // The comment box open: { key, anchor choices, kind }, and what is typed in
 // boxes, by key, kept while the page lives.
 let box = null;
@@ -75,8 +77,41 @@ function replyBox(c) {
     return writeBox(key, [{ label: 'reply', anchor: null }], body => postJSON('api/comment', { body, parent: c.id }));
 }
 
+// Each comment that starts a thread, under a bar like the docs bar:
+// clicking it opens or closes the thread; closed, only the bar shows.
 export function thread(comments) {
-    return comments.length ? el('div', { class: 'thread' }, comments.map(comment)) : null;
+    if (!comments.length) return null;
+    return el('div', { class: 'thread' }, comments.map(c => {
+        const open = !closedThreads.has(c.id);
+        const count = 1 + replies(c).length;
+        const toggle = () => {
+            if (open) closedThreads.add(c.id);
+            else closedThreads.delete(c.id);
+            refresh();
+        };
+        return el('div', { class: 'thread-one' },
+            el('div', {
+                class: `thread-bar ${open ? 'open' : ''}`,
+                role: 'button',
+                tabindex: '0',
+                'aria-expanded': String(open),
+                title: open ? 'Hide this discussion' : 'Show this discussion',
+                onclick: toggle,
+                onkeydown: e => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggle();
+                    }
+                },
+            },
+            el('span', { class: 'twisty', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
+            el('span', { class: 'author' }, c.author),
+            el('span', { class: 'first-line' }, c.body.split('\n')[0]),
+            c.kind === 'explain' ? el('span', { class: 'tag explain' }, 'asks for an explanation') : null,
+            c.status === 'resolved' ? el('span', { class: 'tag' }, 'resolved') : null,
+            el('span', { class: 'count' }, `${count} comment${count === 1 ? '' : 's'}`)),
+            open ? comment(c) : null);
+    }));
 }
 
 // ---- the box to write a comment ----

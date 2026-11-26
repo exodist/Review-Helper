@@ -9,7 +9,7 @@ import {
     DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, blockAt,
 } from './logic.js';
 import { renderDocs } from './docs.js';
-import { decorate, listenLines, openBox, fileFlags, blockComments, blockCommentButton, summaryNotes, scrollToJump } from './notes.js';
+import { decorate, listenLines, fileFlags, blockComments, blockCommentButton, summaryNotes, scrollToJump } from './notes.js';
 
 // The changes shown as their diff, by file and revisions: a set of run
 // indexes.
@@ -156,7 +156,8 @@ function fileUnits(ctx, runs, draw) {
             continue;
         }
         const i = runs.indexOf(seg.run);
-        const showDiff = open.has(i);
+        // A one-line removal shows its line: a line saying so would be no shorter.
+        const showDiff = open.has(i) || (!seg.run.new && seg.run.lines.length === 1);
         const toggle = el('button', {
             type: 'button',
             class: 'run-toggle',
@@ -168,10 +169,7 @@ function fileUnits(ctx, runs, draw) {
                 draw();
             },
         }, showDiff ? (seg.run.new ? 'now' : 'hide') : 'diff');
-        // Ask the agent to explain this change, in one click and a send.
-        const at = seg.run.new ? ['new', seg.run.new[1]] : ['old', seg.run.old[1]];
-        const ask = el('button', { type: 'button', class: 'run-toggle ask', title: 'Ask the agent to explain this change', onclick: () => openBox({ key: `line:${at[0]}:${at[1]}`, side: at[0], n: at[1], prefer: 1 }) }, '?');
-        const tools = el('span', { class: 'run-tools' }, toggle, ask);
+        const tools = !seg.run.new && seg.run.lines.length === 1 ? null : toggle;
         // Shown as it is now, a change is its lines, so a block's lines stay
         // with the block; shown as a diff, it is one unit.
         if (!showDiff && seg.run.new) {

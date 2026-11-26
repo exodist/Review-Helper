@@ -604,8 +604,8 @@ table.code td.num, table.diff.unified td.num {
 
 /* The toggle column has one width, toggle or not, so code lines up. */
 table.code td.mark {
-    width: 4.6em;
-    min-width: 4.6em;
+    width: 3.2em;
+    min-width: 3.2em;
 }
 
 .docs-bar {
@@ -863,11 +863,37 @@ tr.note-row > td {
     padding-left: 4em;
 }
 
-.run-tools {
-    display: inline-flex;
-    gap: 2px;
+.thread-bar {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: baseline;
+    gap: 8px;
+    padding: 1px 6px;
+    border: 1px solid #B8B8CC;
+    border-radius: 4px;
+    background: #F0F0F8;
+    cursor: pointer;
+    font-size: 0.9em;
+    overflow: hidden;
+    white-space: nowrap;
 }
 
-.run-toggle.ask {
-    font-weight: bold;
+.thread-bar:hover {
+    background: #E6E6F2;
+}
+
+.thread-bar .first-line {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #333;
+}
+
+.thread-bar .count {
+    color: var(--muted);
+}
+
+.thread-one + .thread-one {
+    margin-top: 4px;
 }

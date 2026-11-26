@@ -222,7 +222,8 @@ for a changed text file in delta mode, a **File | Diff** switch.
   is tinted with a bar, and has its own toggle showing its diff in its place
   (the removed lines, then the added) or the code as it is now; each toggles
   alone. A change that only removes lines shows as one line saying how many
-  were removed, which toggles to show them. Where breakdowns exist, a change is
+  were removed, which toggles to show them; one that removes a single line
+  shows that line, with no toggle. Where breakdowns exist, a change is
   split where its lines belong to different blocks (`logic.js` `splitRuns`):
   git pairs any removed lines with the added lines after them, so a sub
   deleted beside a new one would read as one change; split, the deleted sub
@@ -286,11 +287,12 @@ two sides shown (the last revision, or the base in delta mode).
 - **Comments.** Clicking a line number opens a box under that line; it asks
   what the comment is on: the line, the change holding it, or the block
   holding it. **Comment** sends it; **Ask for an explanation** sends it as an
-  `explain` comment (with no text, "Please explain …"). Each change also has
-  a `?` button beside its toggle that opens the box below the change, set to
-  the change. A comment shows under the last line of its anchor that the
+  `explain` comment (with no text, "Please explain …"). A comment shows under the last line of its anchor that the
   view shows; a comment on a block's documentation (the docs bar's
-  **comment** button) under the bar; on a flag, in its panel. Each shows its
+  **comment** button) under the bar; on a flag, in its panel. Each comment that
+  starts a thread sits under a bar like the docs bar (`▾ author first line`,
+  whether it asks for an explanation, how many comments), which opens or
+  closes the thread; closed, only the bar shows. Each shows its
   author, time, whether it asks for an explanation or is resolved, and its
   replies, with **reply**; its author can **resolve** or **reopen** it. What
   is typed in a box is kept while the page lives.

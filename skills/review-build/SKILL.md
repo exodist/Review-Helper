@@ -32,17 +32,9 @@ For every text file the commits change that has parts a human navigates by
 in the range: after each commit that changes it, and as it was before the
 range, so its documentation diff has both sides. A blob is the file's id at
 a commit (`git rev-parse <commit>:<path>`). Breakdowns are shared by every
-review, so skip any that already exist.
+review, so skip any that already exist. Their shape and naming rules are
+"`breakdowns/<blob>.json`" in FORMAT.md.
 
-- One flat list of blocks, each `name`, `lines`, `first_line` (the text of
-  its first line), and `doc_lines` when it has documentation, wherever that
-  sits (POD after `__END__`, a comment block above).
-- Plain names when the file defines one package or class; qualified as the
-  language does (`Foo->bar`, `Foo.bar`) when it defines several.
-- Not every line needs a block. Globals, a header of imports and a footer
-  (`__END__`, `__DATA__`) may have one where it helps.
-- A sub renamed from an earlier content of the file names its old name in
-  `renamed_from`.
 - For a later content of a file, start from the previous breakdown and
   adjust it rather than starting over, so names stay steady.
 - Files with no such parts, and generated or vendored files, get none.

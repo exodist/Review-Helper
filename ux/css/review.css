@@ -226,7 +226,8 @@ body:not(.tree-hidden) #tree_open {
     padding-left: 10px;
 }
 
-.node.dir .twisty {
+.node.dir .twisty,
+.node.file .twisty {
     margin-left: 4px;
 }
 

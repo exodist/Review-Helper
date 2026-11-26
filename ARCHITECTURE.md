@@ -211,7 +211,9 @@ directory's open or closed arrow follows its name. In delta mode files are
 colored by what the commits did (added green, deleted red, changed or renamed blue,
 unchanged black), deleted files are listed, and a directory holding any
 change is blue and starts open. Directories open and close by hand. The file
-shown lists its breakdown's blocks under it, one level, colored the same way
+shown lists its breakdown's blocks under it, one level (an arrow after its
+name; clicking the file again folds them away, and again shows them; a file
+opened shows them), colored the same way
 by `logic.js` `blockStatuses` (a block not in the old breakdown is added; one
 a change touches, its code or its documentation, is changed); deleted blocks
 show only in the diff view. A renamed file shows its old name after

@@ -81,6 +81,7 @@ On the left: B<Summary>, then directories and files. In delta mode, added
 files are green, deleted red, changed blue and the rest black, and B<Changed
 first> lists what changed first. The file you open lists its subs under it,
 colored the same way; a sub the agent marked as renamed shows its old name.
+Click the open file again to fold its subs away, and again to show them.
 Badges count flags. The tree closes and opens with the tab on its edge, and
 its edge drags to resize it.
 

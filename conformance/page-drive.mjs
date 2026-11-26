@@ -389,6 +389,17 @@ async function fileView() {
     const bcls = n => js(`${blockBtn(n)}.className`);
     check('blocks are colored by what the change did', /\badded\b/.test(await bcls('greet')) && /\bchanged\b/.test(await bcls('name')) && !/\b(added|changed)\b/.test(await bcls('new')),
         [await bcls('greet'), await bcls('name'), await bcls('new')]);
+    const folded = async () => js(`[${fileBtn('lib/Foo.pm')}.getAttribute('aria-expanded'), ${fileBtn('lib/Foo.pm')}.parentElement.querySelectorAll('ul.blocks button.node.block').length, location.hash]`);
+    const unfolded = await folded();
+    check('the file shown has an arrow and starts with its blocks open', unfolded[0] === 'true' && unfolded[1] === 8, unfolded);
+    await js(`${fileBtn('lib/Foo.pm')}.click()`);
+    await waitFor(`${fileBtn('lib/Foo.pm')}.getAttribute('aria-expanded') === 'false'`);
+    const closed = await folded();
+    check('clicking it again closes its blocks, staying on the file', closed[0] === 'false' && closed[1] === 0 && closed[2] === unfolded[2], closed);
+    await js(`${fileBtn('lib/Foo.pm')}.click()`);
+    await waitFor(`${fileBtn('lib/Foo.pm')}.getAttribute('aria-expanded') === 'true'`);
+    check('and again opens them', (await folded())[1] === 8);
+
     check('a block\'s flags show as its badge', await js(`${blockBtn('greet')}.querySelector('.badge.flag-red')?.textContent`) === '⚑1'
         && await js(`${blockBtn('name')}.querySelector('.badge.flag-yellow')?.textContent`) === '⚑1');
 

@@ -7,6 +7,9 @@ import { $, el, state, ui, go, fileData, hideTreeOnPhone, review, getJSON, shown
 import { treeEntries, statusClass, parentDirs, changeRuns, blockStatuses, rangesOverlap, viewedBlobs, unviewedPaths } from './logic.js';
 import { flagBadge, isFlag, anchorsOn } from './notes.js';
 
+// The file shown whose blocks are closed by hand, or null.
+let blocksClosed = null;
+
 // Directories opened or closed by hand, by path; others follow the default:
 // open when something under them changed, in delta mode.
 const toggled = new Map();
@@ -43,21 +46,33 @@ export async function renderTree(root) {
             open ? list(dir) : null);
     };
 
+    // The file shown lists its blocks under it, open at first. Clicking it
+    // again closes them, and again opens them; another file opens with its
+    // blocks shown.
+    if (blocksClosed !== state.path) blocksClosed = null;
     const fileNode = file => {
         const current = file.path === state.path;
+        const folds = current && !!blocks;
+        const open = folds && blocksClosed !== file.path;
         return el('li', { class: 'tree-file' },
             el('button', {
                 type: 'button',
                 class: `node file ${delta ? statusClass(file.status) : ''} ${current ? 'current' : ''} ${unviewed.has(file.path) ? 'unviewed' : ''}`,
                 title: file.old_path ? `${file.old_path} → ${file.path}` : file.path,
                 'aria-current': current ? 'true' : null,
+                'aria-expanded': folds ? String(open) : null,
                 onclick: () => {
+                    if (folds) {
+                        blocksClosed = open ? file.path : null;
+                        return renderTree(root);
+                    }
                     hideTreeOnPhone();
                     go({ path: file.path, block: null });
                 },
             }, file.name, delta && file.old_path ? el('span', { class: 'was' }, ` ← ${wasName(file)}`) : null,
+            folds ? el('span', { class: 'twisty', 'aria-hidden': 'true' }, open ? '▾' : '▸') : null,
             flagBadge(review.notes.filter(n => isFlag(n) && anchorsOn(n, file.path, file.blob).length))),
-            current ? blocks : null);
+            open ? blocks : null);
     };
 
     const summary = el('button', {

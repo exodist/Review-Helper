@@ -440,8 +440,10 @@ function ownerOf(line, blocks, field) {
 // side (null where it has none). Units of a block's code group as { code:
 // name, units }; units of its documentation as one { docs: name, changed }
 // per stretch, which the page shows as a line pointing to the block; the
-// rest as { units }. A unit with a new line is placed by the new breakdown,
-// one with only an old line by the old.
+// documentation of a block with no code (a free-standing docs section) as
+// one { free: name, changed } per stretch; the rest as { units }. A unit
+// with a new line is placed by the new breakdown, one with only an old line
+// by the old.
 export function groupUnits(units, blocks, oldBlocks) {
     const groups = [];
     for (const u of units) {
@@ -449,7 +451,11 @@ export function groupUnits(units, blocks, oldBlocks) {
         const code = ownerOf(line, list, 'lines');
         const doc = code ? null : ownerOf(line, list, 'doc_lines');
         const last = groups.at(-1);
-        if (doc) {
+        if (doc && !(doc.lines ?? []).length) {
+            if (last?.free === doc.name) last.changed ||= !!u.changed;
+            else groups.push({ free: doc.name, changed: !!u.changed });
+        }
+        else if (doc) {
             if (last?.docs === doc.name) last.changed ||= !!u.changed;
             else groups.push({ docs: doc.name, changed: !!u.changed });
         }
@@ -457,7 +463,7 @@ export function groupUnits(units, blocks, oldBlocks) {
             if (last?.code === code.name) last.units.push(u);
             else groups.push({ code: code.name, units: [u] });
         }
-        else if (last && !last.code && !last.docs) last.units.push(u);
+        else if (last?.units && !last.code) last.units.push(u);
         else groups.push({ units: [u] });
     }
     return groups;
@@ -617,4 +623,16 @@ export function walkOrder(notes, seen, reviewer, walk) {
             const [pb, lb] = place(b);
             return pa.localeCompare(pb) || la - lb;
         });
+}
+
+// Where a file's documentation goes: first, before the code; second, after
+// it; or in place. Free-standing docs sections and the lines pointing to a
+// block's docs move; a block's code, with its own docs, stays.
+export const DOC_ORDERS = ['first', 'second', 'inplace'];
+
+export function arrangeGroups(groups, order) {
+    if (order !== 'first' && order !== 'second') return groups;
+    const docs = groups.filter(g => g.free || g.docs);
+    const code = groups.filter(g => !g.free && !g.docs);
+    return order === 'first' ? [...docs, ...code] : [...code, ...docs];
 }

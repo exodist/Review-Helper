@@ -11,7 +11,7 @@ import {
     identityLine, speechSentences, SPEECH_MAX,
     buildTree, treeEntries, statusClass, parentDirs, changeRuns, fileSegments, blockStatuses, blockAt, rangeOf,
     emptyState, encodeState, decodeState,
-    DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, jsdocToMarkdown, chunkRanges, highlightChunks, splitRuns, stepState, walkOrder,
+    DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, jsdocToMarkdown, chunkRanges, highlightChunks, splitRuns, stepState, walkOrder, DOC_ORDERS, arrangeGroups,
 } from '../js/logic.js';
 
 hljs.registerLanguage('perl', perl);
@@ -381,4 +381,16 @@ test('walkOrder: red first, then by place; a new walk only what is unseen', () =
     ];
     assert.deepEqual(walkOrder(notes, {}, 'me', 'all').map(n => n.id), ['r1', 'y2', 'y1']);
     assert.deepEqual(walkOrder(notes, { y2: [{ reviewer: 'me' }] }, 'me', 'new').map(n => n.id), ['r1', 'y1']);
+});
+
+test('groupUnits and arrangeGroups: free-standing docs, first, second or in place', () => {
+    const blocks = [{ name: 'NAME', doc_lines: [[1, 2]] }, { name: 'foo', lines: [[3, 4]], doc_lines: [[6, 6]] }];
+    const units = [1, 2, 3, 4, 5, 6].map(n => ({ new: n, old: null }));
+    const groups = groupUnits(units, blocks, []);
+    const sig = gs => gs.map(g => (g.free ? `free ${g.free}` : g.docs ? `docs ${g.docs}` : g.code ? `code ${g.code}` : `plain ${g.units.map(u => u.new).join(',')}`));
+    assert.deepEqual(sig(groups), ['free NAME', 'code foo', 'plain 5', 'docs foo']);
+    assert.deepEqual(DOC_ORDERS, ['first', 'second', 'inplace']);
+    assert.deepEqual(sig(arrangeGroups(groups, 'first')), ['free NAME', 'docs foo', 'code foo', 'plain 5']);
+    assert.deepEqual(sig(arrangeGroups(groups, 'second')), ['code foo', 'plain 5', 'free NAME', 'docs foo']);
+    assert.deepEqual(sig(arrangeGroups(groups, 'inplace')), sig(groups));
 });

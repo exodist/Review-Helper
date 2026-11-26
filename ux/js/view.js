@@ -6,7 +6,7 @@ import hljs from './languages.js';
 import { $, el, state, ui, go, review, shown, fileData, contentUrl, switchGroup } from './app.js';
 import {
     highlightChunks, changeRuns, splitRuns, fileSegments, escapeHtml, unifiedRows, splitRows, statusClass,
-    DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, blockAt,
+    DOC_PLACES, DOC_FORMS, DOC_ORDERS, docPlace, docForm, groupUnits, arrangeGroups, docDiffRows, docText, blockAt,
 } from './logic.js';
 import { renderDocs } from './docs.js';
 import { decorate, listenLines, fileFlags, blockComments, blockCommentButton, summaryNotes, scrollToJump } from './notes.js';
@@ -80,7 +80,8 @@ function fileHead(file, data) {
     const head = el('div', { class: 'file-head' },
         el('h2', { class: `path ${delta ? statusClass(file.status) : ''}` }, file.path),
         what ? el('span', { class: 'what' }, what) : null,
-        canDiff(file, data) && file.status !== 'D' && file.status !== 'A' ? tabs : null);
+        canDiff(file, data) && file.status !== 'D' && file.status !== 'A' ? tabs : null,
+        orderSwitch(data));
     queueMicrotask(() => {
         if (!tabs.isConnected) return;
         switchGroup('view_toggle', () => state.view, v => go({ view: v }));
@@ -266,7 +267,9 @@ function placeOf(ctx, name) {
 
 // Rendered only where the documentation can be; else its source.
 function formOf(ctx, block) {
-    const form = docForm(docForms.get(key(ctx, block.name)), ctx.view === 'diff' ? ui.docsDiff : ui.docsFile, ctx.canDiff);
+    // A free-standing docs section starts rendered, in either view.
+    const dflt = !(block.lines ?? []).length ? 'rendered' : ctx.view === 'diff' ? ui.docsDiff : ui.docsFile;
+    const form = docForm(docForms.get(key(ctx, block.name)), dflt, ctx.canDiff);
     return form === 'rendered' && renderedDocs(ctx, block) == null ? 'source' : form;
 }
 
@@ -295,6 +298,8 @@ function switchOf(ctx, block, values, current, choices, label) {
 // The bar over a block that has documentation: across, as a line. Clicking
 // it opens or closes the documentation; its switches pick the place and form.
 function docsBar(ctx, block, open, place, form) {
+    // A free-standing docs section (no code) has nothing to sit beside.
+    const free = !(block.lines ?? []).length;
     const name = block.name;
     return el('div', {
         class: `docs-bar ${open ? 'open' : ''}`,
@@ -313,8 +318,8 @@ function docsBar(ctx, block, open, place, form) {
         },
     },
     el('span', { class: 'twisty', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
-    el('span', { class: 'docs-name' }, `Docs for ${name}`),
-    switchOf(ctx, block, DOC_PLACES, place, docPlaces, 'Place'),
+    el('span', { class: 'docs-name' }, free ? name : `Docs for ${name}`),
+    free ? null : switchOf(ctx, block, DOC_PLACES, place, docPlaces, 'Place'),
     switchOf(ctx, block, DOC_FORMS.filter(f => f !== 'rendered' || renderedDocs(ctx, block) != null), form, docForms, 'Form'),
     blockCommentButton(block));
 }
@@ -399,7 +404,8 @@ function regions(ctx, units) {
         return el('div', { class: 'scroll' }, t);
     };
 
-    return groupUnits(units, blocks, oldBlocks).map(g => {
+    return arrangeGroups(groupUnits(units, blocks, oldBlocks), orderOf(ctx)).map(g => {
+        if (g.free) return freeSection(ctx, blocks.find(b => b.name === g.free) ?? oldBlocks.find(b => b.name === g.free), table);
         if (g.docs) {
             g.changed &&= !!ctx.data.old?.blob;
             return el('button', { type: 'button', class: `docs-pointer ${g.changed ? 'changed' : ''}`, title: 'Go to the block these document', onclick: () => go({ block: g.docs }) },
@@ -440,4 +446,46 @@ function showBlock(data) {
     const region = document.querySelector(`.region[data-block="${CSS.escape(block.name)}"]`);
     const first = (block.lines ?? [])[0]?.[0];
     (region ?? (first && document.getElementById(`${prefix}${first}`)))?.scrollIntoView({ block: 'start' });
+}
+
+// ---- free-standing documentation ----
+
+const ORDER_LABEL = { first: 'Docs first', second: 'Docs second', inplace: 'Docs in place' };
+// The order picked for a file, by path; else the header's default.
+const docOrders = new Map();
+
+function orderOf(ctx) {
+    const o = docOrders.get(ctx.data.path) ?? ui.docsOrder;
+    return DOC_ORDERS.includes(o) ? o : 'first';
+}
+
+// The switch over a file whose breakdown has documentation: where it goes.
+function orderSwitch(data) {
+    const hasDocs = [...(data.breakdown ?? []), ...(data.old?.breakdown ?? [])].some(b => (b.doc_lines ?? []).length);
+    if (!hasDocs) return null;
+    const current = docOrders.get(data.path) ?? ui.docsOrder;
+    return el('span', { class: 'switch doc-order', role: 'radiogroup', 'aria-label': 'Where the documentation goes' },
+        DOC_ORDERS.map(o => el('button', {
+            type: 'button',
+            role: 'radio',
+            'aria-checked': String(o === current),
+            class: o === current ? 'active' : null,
+            onclick: () => {
+                docOrders.set(data.path, o);
+                redrawView();
+            },
+        }, ORDER_LABEL[o])));
+}
+
+// A docs section of its own: its bar, then the documentation, rendered or as
+// rows of the view's table.
+function freeSection(ctx, block, table) {
+    const region = el('div', { class: 'region free-docs', 'data-block': block.name });
+    const open = !docClosed.get(key(ctx, block.name));
+    const form = formOf(ctx, block);
+    region.append(docsBar(ctx, block, open, 'inlined', form), blockComments(ctx, block, isNewBlock(ctx, block) ? ctx.data.blob : ctx.data.old?.blob));
+    if (!open) return region;
+    const docs = inlinedDocs(ctx, block, form);
+    region.append(docs.div ?? table([], docs.body));
+    return region;
 }

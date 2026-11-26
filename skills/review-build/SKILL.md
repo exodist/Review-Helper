@@ -37,6 +37,9 @@ review, so skip any that already exist. Their shape and naming rules are
 
 - For a later content of a file, start from the previous breakdown and
   adjust it rather than starting over, so names stay steady.
+- Documentation that belongs to no sub (NAME, DESCRIPTION, SYNOPSIS, a
+  chapter of POD) gets blocks of its own, `doc_lines` and no `lines`, named
+  for what each covers.
 - Files with no such parts, and generated or vendored files, get none.
 
 ## 3. Flags

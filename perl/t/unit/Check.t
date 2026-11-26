@@ -168,6 +168,11 @@ subtest breakdowns => sub {
         ["breakdowns/$blob.json (Foo.pm) block 'one': 'renamed_from' must be a non-empty string"],
         'a rename names the old block'
     );
+
+    json_file("breakdowns/$blob.json", '[{"name":"one","lines":[[3,5]],"first_line":"sub one {"},{"name":"About","doc_lines":[[7,8]]}]');
+    is(problems(), [], 'a block of documentation alone needs no code');
+    json_file("breakdowns/$blob.json", '[{"name":"none"}]');
+    like(join("\n" => @{problems()}), qr/block 'none': 'lines' must be/, 'a block needs code or documentation');
     unlink("$dir/reviews/breakdowns/$blob.json");
 };
 

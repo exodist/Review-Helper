@@ -177,6 +177,10 @@ navigate to and to show their documentation beside them:
 - `doc_lines`, when given, are its documentation wherever it is (POD after
   `__END__`, a comment block above). The page shows them with the block
   only; where they sit in the file it shows a placeholder.
+- A block with `doc_lines` and no `lines` is a **free-standing docs section**:
+  documentation that belongs to no sub, such as POD's NAME, DESCRIPTION and
+  SYNOPSIS, named for what it covers. The page shows it rendered, and can
+  move all such sections before or after the code.
 - Not every line needs a block: code between subs shows with no navigation.
   A header (imports), a footer (`__END__`, `__DATA__`) and globals may have
   blocks of their own. Blocks share no line.

@@ -312,7 +312,9 @@ sub _check_breakdown($self, $where, $blocks, $lines) {
             if exists($block->{renamed_from})
             && !$self->_string($block->{renamed_from});
 
-        my $code = $self->_check_ranges($at, 'lines', $block->{lines}, scalar @$lines);
+        # A block with documentation and no code is a free-standing docs section.
+        my $free = !exists($block->{lines}) && exists($block->{doc_lines});
+        my $code = !$free                   && $self->_check_ranges($at, 'lines', $block->{lines}, scalar @$lines);
         my $docs = !exists($block->{doc_lines})
             || $self->_check_ranges(
             $at, 'doc_lines', $block->{doc_lines},

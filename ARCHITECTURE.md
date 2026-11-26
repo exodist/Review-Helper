@@ -261,7 +261,7 @@ change keeps the block where it is on screen):
   or added, with the lines removed from the old block's documentation (by
   name, or `renamed_from`) where they were, only with an old side to compare.
 
-The header's **Docs** menu sets the defaults: the place (beside), the form
+The header's **Docs** menu sets the defaults: where documentation goes (first), the place (beside), the form
 in the file view (rendered) and in the diff view (diff), remembered per
 browser; a place or form picked for a block holds for it while the page
 lives. Rows are grouped into blocks by `logic.js` `groupUnits`; a change
@@ -328,6 +328,18 @@ what the page showed before the guide or walk began.
   sentence per utterance (`logic.js` `speechSentences`). The bar's speech
   toggle reads each step as it shows, one setting for the guide and one for
   the walk, remembered per browser.
+
+### Free-standing documentation and where documentation goes
+
+A breakdown block with `doc_lines` and no `lines` is documentation that
+belongs to no sub (NAME, DESCRIPTION, a chapter of POD). It shows as a
+section of its own under the same bar, with no place switch, rendered by
+default in either view, and can switch to source or diff. A switch at the
+top of a file that has documentation, **Docs first | Docs second | Docs in
+place** (`logic.js` `arrangeGroups`), moves every free-standing section, and
+the lines pointing to a block's docs, before the code, after it, or leaves
+them where they are in the file; a block's own docs stay with it in all
+three. The header's Docs menu sets the default, first.
 
 ### Highlighting and diffs
 

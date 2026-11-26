@@ -1123,3 +1123,7 @@ tr.guide-hl td.num {
 body.guiding #main {
     padding-bottom: 60vh;
 }
+
+.rendered h1 { font-size: 1.3em; }
+.rendered h2 { font-size: 1.15em; }
+.rendered h3, .rendered h4 { font-size: 1em; }

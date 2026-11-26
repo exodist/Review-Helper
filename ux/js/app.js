@@ -2,7 +2,7 @@
 // picks the commits and the mode, the tree on the left the file and block,
 // and the view on the right shows the file. Everything shown is in the URL
 // fragment (logic.js encodeState), so back, forward and reload restore it.
-import { buildTree, decodeState, encodeState, identityLine, rangeOf, inlineCode, textBlocks, DOC_PLACES, DOC_FORMS } from './logic.js';
+import { buildTree, decodeState, encodeState, identityLine, rangeOf, inlineCode, textBlocks, DOC_PLACES, DOC_FORMS, DOC_ORDERS } from './logic.js';
 import { renderTree } from './tree.js';
 import { renderView } from './view.js';
 import { setupGuide, afterDraw } from './guide.js';
@@ -50,6 +50,7 @@ export let state = null;
 export const ui = {
     order: pref.get('order', 'az'),
     layout: pref.get('layout', 'unified'),
+    docsOrder: pref.get('docs-order', 'first'),
     docsPlace: pref.get('docs-place', 'beside'),
     docsFile: pref.get('docs-file', 'rendered'),
     docsDiff: pref.get('docs-diff', 'diff'),
@@ -186,6 +187,7 @@ function setupHeader() {
     $('range_to').addEventListener('change', range);
 
     const docDefaults = [
+        ['docs_order', 'docsOrder', 'docs-order', DOC_ORDERS],
         ['docs_place', 'docsPlace', 'docs-place', DOC_PLACES],
         ['docs_file', 'docsFile', 'docs-file', DOC_FORMS.filter(f => f !== 'diff')],
         ['docs_diff', 'docsDiff', 'docs-diff', DOC_FORMS],

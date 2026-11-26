@@ -1103,7 +1103,7 @@ body.tree-hidden #guide_bar {
 }
 
 /* The controls stack in a compact block at the right, a row each: reading
-   and the count, the topic jumps (or the walk's seen mark), back and next,
+   and the count, the walk's options and seen mark, back and next,
    then replay, speech and exit. The text takes the rest of the width. */
 #guide_bar {
     container-type: inline-size;

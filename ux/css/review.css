@@ -596,6 +596,25 @@ aside.docs td.src {
     color: var(--changed);
 }
 
+/* Inside a docs section, the lines pointing to its items' docs sit in the
+   section's box, under its text. */
+.free-docs > .docs-pointer {
+    width: 100%;
+    margin: 0;
+    padding: 2px 12px 2px 4em;
+    background: #FFFDF6;
+    border-left: 3px solid #CDAE72;
+    box-sizing: border-box;
+}
+
+.free-docs > .docs-pointer:hover {
+    background: var(--hover);
+}
+
+.free-docs > .docs-pointer:last-child {
+    padding-bottom: 8px;
+}
+
 table.code td.num, table.diff.unified td.num {
     min-width: 3em;
 }

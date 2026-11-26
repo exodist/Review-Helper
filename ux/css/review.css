@@ -1301,6 +1301,15 @@ body.guiding #main {
 
 .rendered pre {
     white-space: pre-wrap;
+    /* A code example stands out from the cream of the documentation. */
+    background: #FFFFFF;
+    border: 1px solid #E6DCC4;
+    border-radius: 4px;
+    padding: 6px 10px;
+}
+
+.rendered pre code {
+    background: none;
 }
 
 .rendered table {

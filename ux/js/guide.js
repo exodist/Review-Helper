@@ -174,7 +174,7 @@ export function setupGuide() {
         go({});
     });
     document.addEventListener('keydown', e => {
-        if (state.step == null || e.target.closest('input, textarea, select')) return;
+        if (state.step == null || e.target.closest?.('input, textarea, select')) return;
         if (e.key === 'Escape') exit();
     });
 }

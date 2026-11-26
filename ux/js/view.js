@@ -86,7 +86,14 @@ function changeLine() {
     return head ? parseFloat(getComputedStyle(head).top) + head.offsetHeight : 0;
 }
 
+// The change last jumped to, while the page stays where the jump left it:
+// near the end of a file the page cannot scroll a change up to the line,
+// so the count would not reach it.
+let jumped = null;
+
 function changePlace(stops) {
+    if (jumped && jumped.y === scrollY && stops[jumped.i] === jumped.stop) return jumped.i + 1;
+    jumped = null;
     const line = changeLine();
     return stops.filter(e => e.getBoundingClientRect().top <= line + 10).length;
 }
@@ -105,6 +112,7 @@ function jumpChange(step) {
         if (i < 0) i += stops.length;
     }
     scrollBy(0, stops[i].getBoundingClientRect().top - changeLine() - 6);
+    jumped = { i, stop: stops[i], y: scrollY };
     updateChangeNav();
 }
 

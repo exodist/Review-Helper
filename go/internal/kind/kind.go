@@ -1,13 +1,15 @@
-package server
+// Package kind classifies a file content as the HTTP API's GET /api/file
+// does (standards/API.md): its kind, by its extension, else its name, else
+// its #! line; and whether it is binary. The server sends both, and check
+// counts only the contents that are text.
+package kind
 
 import (
+	"bytes"
 	"path"
 	"regexp"
 	"strings"
 )
-
-// A file's kind (standards/API.md, GET /api/file): by its extension, else
-// its name, else its #! line.
 
 var kindByExt = func() map[string]string {
 	m := map[string]string{"rs": "rust", "mk": "makefile"}
@@ -57,11 +59,14 @@ var (
 	versionSuffix = regexp.MustCompile(`[\d.]+$`)
 )
 
-const textKind = "text"
-const imageKind = "image"
+// The kinds a caller branches on.
+const (
+	Text  = "text"
+	Image = "image"
+)
 
-// kindOf is the kind of the file at p, whose first line is firstLine.
-func kindOf(p, firstLine string) string {
+// Of is the kind of the file at p, whose first line is firstLine.
+func Of(p, firstLine string) string {
 	name := path.Base(p)
 	if dot := strings.LastIndexByte(name, '.'); dot >= 0 && dot < len(name)-1 {
 		if kind, ok := kindByExt[strings.ToLower(name[dot+1:])]; ok {
@@ -74,7 +79,7 @@ func kindOf(p, firstLine string) string {
 	if kind := kindByShebang(firstLine); kind != "" {
 		return kind
 	}
-	return textKind
+	return Text
 }
 
 // kindByShebang is the kind a #! line names: its interpreter, or the
@@ -96,4 +101,16 @@ func kindByShebang(line string) string {
 	}
 	program = versionSuffix.ReplaceAllString(path.Base(program), "")
 	return kindByInterpreter[program]
+}
+
+// IsBinary reports whether a NUL byte is in the first 8000 bytes.
+func IsBinary(data []byte) bool {
+	return bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0
+}
+
+// IsText reports whether the content data of the file at p is text: not an
+// image, and not binary.
+func IsText(p string, data []byte) bool {
+	firstLine, _, _ := bytes.Cut(data, []byte("\n"))
+	return Of(p, string(firstLine)) != Image && !IsBinary(data)
 }

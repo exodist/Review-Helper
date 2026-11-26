@@ -75,6 +75,37 @@ func TestClean(t *testing.T) {
 	f.expect("notes, comments, a breakdown and a guide that fit")
 }
 
+func TestCountsTextOnly(t *testing.T) {
+	dir := testrepo.New(t)
+	start := testrepo.Commit(t, dir, "Start", map[string]*string{
+		"old.txt": testrepo.Text("going\n"), "old.bin": testrepo.Text("\x00gone"), "keep.txt": testrepo.Text("v1\n"),
+	})
+	testrepo.Commit(t, dir, "Change", map[string]*string{
+		"old.txt": nil, "old.bin": nil, "keep.txt": testrepo.Text("v2\n"),
+		"logo.png": testrepo.Text("not checked: an image by its name"), "data.bin": testrepo.Text("a\x00b"),
+		"new.pm": testrepo.Text("package New;\n"),
+	})
+	head := testrepo.Commit(t, dir, "Again", map[string]*string{"keep.txt": testrepo.Text("v3\n")})
+	testrepo.Review(t, dir, "r", `{"base":"`+start+`","head":"`+head+`"}`)
+	repo, err := git.Find(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Find(repo, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob := testrepo.Git(t, dir, "rev-parse", head+":keep.txt")
+	testrepo.Write(t, dir, "reviews/breakdowns/"+blob+".json", `[{"name":"all","lines":[[1,1]],"first_line":"v3"}]`)
+
+	res, err := Run(s)
+	// Text: old.txt before (deleted), keep.txt before, after Change and
+	// after Again, new.pm. Not: old.bin, logo.png, data.bin.
+	if err != nil || len(res.Problems) != 0 || res.Contents != 5 || res.Unbroken != 4 {
+		t.Errorf("text contents counted, binary files and images not: %+v, %v", res, err)
+	}
+}
+
 func TestReviewJSON(t *testing.T) {
 	f := newFixture(t)
 	testrepo.Review(t, f.dir, "r", `{"head":"nope"}`)
@@ -123,6 +154,32 @@ func TestComments(t *testing.T) {
 		"discussion/d4.json: 'archived' must give a time and who archived it",
 		"discussion/d4.json: a reply is not archived; its thread is",
 	)
+}
+
+func TestCommentBlocks(t *testing.T) {
+	f := newFixture(t)
+	f.write("r/discussion/c.json", `{"author":"Ann","body":"x","anchor":{"path":"Foo.pm","blob":"`+f.blob+`","block":"one"}}`)
+	tests := []struct {
+		name      string
+		breakdown string // "" for none
+		want      []string
+	}{
+		{name: "the block is there", breakdown: `[{"name":"one","lines":[[3,5]],"first_line":"sub one {"}]`},
+		{name: "no breakdown", want: []string{"discussion/c.json: 'anchor' names no block 'one' in the breakdown of " + f.blob}},
+		{name: "another block", breakdown: `[{"name":"two","lines":[[3,5]],"first_line":"sub one {"}]`,
+			want: []string{"discussion/c.json: 'anchor' names no block 'one' in the breakdown of " + f.blob}},
+		{name: "a breakdown that does not parse", breakdown: `[{"name":`, want: []string{
+			"breakdowns/" + f.blob + ".json (Foo.pm): is not valid JSON",
+			"discussion/c.json: 'anchor' names block 'one', but the breakdown of " + f.blob + " does not parse",
+		}},
+	}
+	for _, tt := range tests {
+		os.Remove(filepath.Join(f.dir, "reviews", "breakdowns", f.blob+".json"))
+		if tt.breakdown != "" {
+			f.write("breakdowns/"+f.blob+".json", tt.breakdown)
+		}
+		f.expect(tt.name, tt.want...)
+	}
 }
 
 func TestGuide(t *testing.T) {

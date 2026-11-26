@@ -26,22 +26,17 @@ func given(t text) bool { return t.set && strings.TrimSpace(t.value) != "" }
 // anchorOf anchors to the file at path: at rev when it is given, else as
 // it is in the working tree; lines, when given, are lines of it.
 func anchorOf(s *store.Store, path, rev, lines text) (store.Anchor, error) {
-	var a store.Anchor
-	var err error
-	if rev.set {
-		a, err = s.AnchorAt(path.value, rev.value)
-	} else {
-		a, err = s.AnchorWorkingTree(path.value)
-	}
-	if err != nil {
-		return store.Anchor{}, err
-	}
+	var ranges []store.Range
 	if lines.set {
-		if a.Lines, err = store.ParseLines(lines.value); err != nil {
+		var err error
+		if ranges, err = store.ParseLines(lines.value); err != nil {
 			return store.Anchor{}, err
 		}
 	}
-	return a, nil
+	if rev.set {
+		return s.AnchorAt(path.value, rev.value, ranges)
+	}
+	return s.AnchorWorkingTree(path.value, ranges)
 }
 
 // noteCmd adds a note: a journal entry, or a flag.
@@ -239,9 +234,19 @@ func (c *checkCmd) run(_ context.Context, out output, args []string) error {
 	}
 	fmt.Fprintln(out.stdout, "ok")
 	if res.Unbroken > 0 {
-		fmt.Fprintf(out.stdout, "%d of %d changed file contents have no breakdown\n", res.Unbroken, res.Contents)
+		fmt.Fprintln(out.stdout, unbrokenLine(res.Contents, res.Unbroken))
 	}
 	return nil
+}
+
+// unbrokenLine says how many changed text file contents there are, and how
+// many of them have no breakdown.
+func unbrokenLine(contents, unbroken int) string {
+	verb := "have"
+	if unbroken == 1 {
+		verb = "has"
+	}
+	return fmt.Sprintf("%d changed text file contents, %d of which %s no breakdown (not needed, or not written yet)", contents, unbroken, verb)
 }
 
 // skillsCmd prints where the shipped skills are.

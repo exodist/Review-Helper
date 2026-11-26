@@ -1,9 +1,11 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -11,8 +13,9 @@ import (
 	"strings"
 )
 
-// AnchorAt anchors to the file at path in revision rev.
-func (s *Store) AnchorAt(path, rev string) (Anchor, error) {
+// AnchorAt anchors to lines of the file at path in revision rev: all of
+// it when lines is empty. Lines past its end are refused.
+func (s *Store) AnchorAt(path, rev string, lines []Range) (Anchor, error) {
 	sha, err := s.repo.Resolve(rev)
 	if err != nil {
 		return Anchor{}, err
@@ -24,18 +27,52 @@ func (s *Store) AnchorAt(path, rev string) (Anchor, error) {
 	if blob == "" {
 		return Anchor{}, fmt.Errorf("no file '%s' at '%s'", path, rev)
 	}
-	return Anchor{Path: path, Blob: blob}, nil
+	if len(lines) > 0 {
+		data, err := s.repo.Blob(blob)
+		if err != nil {
+			return Anchor{}, err
+		}
+		if err := linesIn(lines, data, fmt.Sprintf("'%s' at '%s'", path, rev)); err != nil {
+			return Anchor{}, err
+		}
+	}
+	return Anchor{Path: path, Blob: blob, Lines: lines}, nil
 }
 
-// AnchorWorkingTree anchors to the file at path as it is in the working
-// tree, storing its content in the repository so the blob exists before
-// it is committed.
-func (s *Store) AnchorWorkingTree(path string) (Anchor, error) {
+// AnchorWorkingTree anchors to lines of the file at path as it is in the
+// working tree, all of it when lines is empty, storing its content in the
+// repository so the blob exists before it is committed. Lines past its
+// end are refused, and nothing is stored.
+func (s *Store) AnchorWorkingTree(path string, lines []Range) (Anchor, error) {
+	if len(lines) > 0 {
+		data, err := os.ReadFile(filepath.Join(s.repo.Root, filepath.FromSlash(path)))
+		if err != nil {
+			return Anchor{}, fmt.Errorf("no such file: %s", path)
+		}
+		if err := linesIn(lines, data, fmt.Sprintf("'%s'", path)); err != nil {
+			return Anchor{}, err
+		}
+	}
 	blob, err := s.repo.HashFile(path)
 	if err != nil {
 		return Anchor{}, err
 	}
-	return Anchor{Path: path, Blob: blob}, nil
+	return Anchor{Path: path, Blob: blob, Lines: lines}, nil
+}
+
+// linesIn checks that every line of lines is in content, the file named
+// by what; a final newline starts no line.
+func linesIn(lines []Range, content []byte, what string) error {
+	n := bytes.Count(content, []byte("\n"))
+	if len(content) > 0 && content[len(content)-1] != '\n' {
+		n++
+	}
+	for _, r := range lines {
+		if r[1] > n {
+			return fmt.Errorf("line %d is past the end of %s, which has %d line(s)", r[1], what, n)
+		}
+	}
+	return nil
 }
 
 var lineRange = regexp.MustCompile(`^([1-9][0-9]*)(?:-([1-9][0-9]*))?$`)
@@ -165,25 +202,36 @@ func (s *Store) Unflag(id, reason, by string) (int, error) {
 }
 
 // SetSeen marks a note seen by reviewer, keeping the time of a mark
-// already there, or clears the mark.
+// already there, or clears the mark. The file keeps every field, and every
+// mark, it does not touch.
 func (s *Store) SetSeen(reviewer, noteID string, seen bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	file := filepath.Join(s.Dir, seenDir, Slug(reviewer)+".json")
-	var marks seenFile
-	if err := readObject(file, &marks); err != nil && !errors.Is(err, os.ErrNotExist) {
+	fields := map[string]json.RawMessage{}
+	if err := readObject(file, &fields); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if marks.Notes == nil {
-		marks.Notes = map[string]Time{}
+	notes := map[string]json.RawMessage{}
+	if raw, ok := fields["notes"]; ok && string(raw) != "null" {
+		if err := json.Unmarshal(raw, &notes); err != nil {
+			return fmt.Errorf("%s: 'notes': %w", file, err)
+		}
 	}
-	marks.Reviewer = reviewer
 	if !seen {
-		delete(marks.Notes, noteID)
-	} else if _, ok := marks.Notes[noteID]; !ok {
-		marks.Notes[noteID] = now()
+		delete(notes, noteID)
+	} else if _, ok := notes[noteID]; !ok {
+		if err := set(notes, noteID, now()); err != nil {
+			return err
+		}
 	}
-	return writeJSON(file, marks)
+	if err := set(fields, "notes", notes); err != nil {
+		return err
+	}
+	if err := set(fields, "reviewer", reviewer); err != nil {
+		return err
+	}
+	return writeJSON(file, fields)
 }
 
 var nonName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)

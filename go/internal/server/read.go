@@ -6,16 +6,20 @@ package server
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/exodist/Review-Helper/go/internal/diff"
 	"github.com/exodist/Review-Helper/go/internal/git"
-	"github.com/exodist/Review-Helper/go/internal/pod"
+	"github.com/exodist/Review-Helper/go/internal/kind"
 	"github.com/exodist/Review-Helper/go/internal/store"
 	"github.com/exodist/Review-Helper/go/internal/version"
 )
@@ -215,14 +219,16 @@ type sideText struct {
 	Breakdown []store.Block `json:"breakdown"`
 	// Docs is each breakdown block's POD rendered, by block name.
 	Docs map[string]string `json:"docs,omitempty"`
+	// pod is each block's POD, by block name, until it is rendered.
+	pod map[string]string
 }
 
 // binary reports whether the side is a binary file.
 func (f fileSide) binary() bool { return f.sideKind != nil && f.Binary }
 
 // file sends one file at a revision, and with a base, as it was there and
-// the diff between them. Of documentation it renders POD; the page renders
-// Markdown and JSDoc itself.
+// the diff between them. Of documentation it renders POD, when it can; the
+// page renders Markdown and JSDoc itself.
 func (s *Server) file(w http.ResponseWriter, r *http.Request) error {
 	rev, err := s.revision(r, "rev")
 	if err != nil {
@@ -270,6 +276,7 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request) error {
 	if newBlob == "" && oldBlob == "" {
 		return notFound("No file '%s' at %s", path, rev)
 	}
+	s.renderDocs(r.Context(), &res.fileSide, res.Old)
 
 	if res.Old != nil && oldBlob != newBlob && !res.binary() && !res.Old.binary() {
 		from := oldPath
@@ -296,12 +303,12 @@ func (s *Server) side(path, blob string) (fileSide, error) {
 		return fileSide{}, err
 	}
 	firstLine, _, _ := bytes.Cut(data, []byte("\n"))
-	kind := kindOf(path, string(firstLine))
-	side := fileSide{Blob: &blob, sideKind: &sideKind{Kind: kind}}
-	if kind == imageKind {
+	k := kind.Of(path, string(firstLine))
+	side := fileSide{Blob: &blob, sideKind: &sideKind{Kind: k}}
+	if k == kind.Image {
 		return side, nil
 	}
-	if side.Binary = isBinary(data); side.Binary {
+	if side.Binary = kind.IsBinary(data); side.Binary {
 		return side, nil
 	}
 	breakdown, err := s.store.Breakdown(blob)
@@ -309,10 +316,50 @@ func (s *Server) side(path, blob string) (fileSide, error) {
 		return fileSide{}, err
 	}
 	side.sideText = &sideText{Content: lossy(data), Breakdown: breakdown}
-	if kind == "perl" && breakdown != nil {
-		side.Docs = podDocs(breakdown, side.Content)
+	if k == "perl" && breakdown != nil {
+		side.pod = podDocs(breakdown, side.Content)
 	}
 	return side, nil
+}
+
+// docsTimeout bounds rendering one file's documentation.
+const docsTimeout = 10 * time.Second
+
+// renderDocs renders the POD of the sides given, in one run of the
+// renderer. Documentation is optional: without a renderer, or when it
+// fails, the sides have no docs, and the log says why it failed.
+func (s *Server) renderDocs(ctx context.Context, sides ...*fileSide) {
+	type doc struct {
+		side *sideText
+		name string
+	}
+	var docs []doc
+	var pods []string
+	for _, side := range sides {
+		if side == nil || side.sideKind == nil || side.sideText == nil {
+			continue
+		}
+		for _, name := range slices.Sorted(maps.Keys(side.pod)) {
+			docs = append(docs, doc{side.sideText, name})
+			pods = append(pods, side.pod[name])
+		}
+	}
+	if s.pod == nil || len(pods) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, docsTimeout)
+	defer cancel()
+	html, err := s.pod.Render(ctx, pods)
+	if err != nil {
+		fmt.Fprintf(s.log, "review-helper serve: no docs sent: %v\n", err)
+		return
+	}
+	for i, d := range docs {
+		if d.side.Docs == nil {
+			d.side.Docs = map[string]string{}
+		}
+		d.side.Docs[d.name] = html[i]
+	}
 }
 
 var (
@@ -320,8 +367,8 @@ var (
 	podCut   = regexp.MustCompile(`^=cut\b`)
 )
 
-// podDocs renders each block's documentation that is POD (its first line
-// a command), by block name.
+// podDocs is each block's documentation that is POD (its first line a
+// command), =cut lines left out, by block name.
 func podDocs(blocks []store.Block, content string) map[string]string {
 	lines := strings.Split(strings.TrimSuffix(content, "\n"), "\n")
 	docs := map[string]string{}
@@ -335,7 +382,7 @@ func podDocs(blocks []store.Block, content string) map[string]string {
 			}
 		}
 		if len(text) > 0 && podStart.MatchString(text[0]) {
-			docs[b.Name] = pod.HTML(strings.Join(text, "\n"))
+			docs[b.Name] = strings.Join(text, "\n")
 		}
 	}
 	return docs
@@ -358,7 +405,7 @@ func (s *Server) content(w http.ResponseWriter, r *http.Request) error {
 	ct := "text/plain; charset=utf-8"
 	if ext := extension(rel); imageExts[ext] {
 		ct = contentTypes[ext]
-	} else if isBinary(data) {
+	} else if kind.IsBinary(data) {
 		ct = "application/octet-stream"
 	}
 	h := w.Header()
@@ -384,11 +431,6 @@ func (s *Server) revision(r *http.Request, name string) (string, error) {
 		return "", notFound("Unknown revision '%s'", rev)
 	}
 	return sha, err
-}
-
-// isBinary reports whether a NUL byte is in the first 8000 bytes.
-func isBinary(data []byte) bool {
-	return bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0
 }
 
 func nonEmpty(s string) *string {

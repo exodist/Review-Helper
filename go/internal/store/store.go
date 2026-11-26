@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"maps"
 	"os"
 	"path/filepath"
@@ -52,6 +53,9 @@ const (
 type Store struct {
 	Dir  string // the review's directory
 	Name string // the review's name: its directory's
+	// Log, when set, says which of the review's files are left out of
+	// what is read because they do not parse.
+	Log *log.Logger
 
 	repo       *git.Repo
 	reviewsDir string // where the shared breakdowns are, beside the review
@@ -130,14 +134,17 @@ func (s *Store) Guide() ([]Step, error) {
 	}
 	var raw []json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
+		s.skipped(fmt.Errorf("%s: %w", s.GuideFile(), err))
 		return []Step{}, nil
 	}
 	steps := []Step{}
-	for _, r := range raw {
+	for i, r := range raw {
 		var step Step
-		if decodeObject(r, &step) == nil {
-			steps = append(steps, step)
+		if err := decodeObject(r, &step); err != nil {
+			s.skipped(fmt.Errorf("%s, step %d: %w", s.GuideFile(), i+1, err))
+			continue
 		}
+		steps = append(steps, step)
 	}
 	return steps, nil
 }
@@ -157,7 +164,8 @@ func (s *Store) Breakdown(blob string) ([]Block, error) {
 		return nil, fmt.Errorf("read breakdown: %w", err)
 	}
 	var blocks []Block
-	if json.Unmarshal(data, &blocks) != nil {
+	if err := json.Unmarshal(data, &blocks); err != nil {
+		s.skipped(fmt.Errorf("%s: %w", file, err))
 		return nil, nil
 	}
 	return blocks, nil
@@ -188,7 +196,8 @@ func (s *Store) Seen() (map[string][]SeenMark, error) {
 	seen := map[string][]SeenMark{}
 	for _, file := range files {
 		var marks seenFile
-		if readObject(file, &marks) != nil {
+		if err := readObject(file, &marks); err != nil {
+			s.skipped(err)
 			continue
 		}
 		for _, id := range slices.Sorted(maps.Keys(marks.Notes)) {
@@ -238,7 +247,8 @@ func records[T any, P identified[T]](s *Store, kind string) ([]T, error) {
 	list := []T{}
 	for _, file := range files {
 		var rec T
-		if readObject(file, &rec) != nil {
+		if err := readObject(file, &rec); err != nil {
+			s.skipped(err)
 			continue
 		}
 		P(&rec).setID(strings.TrimSuffix(filepath.Base(file), ".json"))
@@ -277,6 +287,14 @@ func record[T any, P identified[T]](s *Store, kind, what, id string) (T, error) 
 	}
 	P(&rec).setID(id)
 	return rec, nil
+}
+
+// skipped logs a file, or part of one, left out because it does not
+// parse; err names it.
+func (s *Store) skipped(err error) {
+	if s.Log != nil {
+		s.Log.Printf("left out: %v", err)
+	}
 }
 
 func (s *Store) recordFile(kind, id string) string { return filepath.Join(s.Dir, kind, id+".json") }

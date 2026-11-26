@@ -22,6 +22,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/exodist/Review-Helper/go/internal/kind"
 	"github.com/exodist/Review-Helper/go/internal/store"
 )
 
@@ -29,8 +30,9 @@ import (
 type Result struct {
 	// Problems, one line each: "where: what is wrong".
 	Problems []string
-	// Contents is how many file contents the review's commits change
-	// (before and after), and Unbroken how many of them have no breakdown.
+	// Contents is how many text file contents the review's commits
+	// change (before and after; binary files and images are not
+	// counted), and Unbroken how many of them have no breakdown.
 	Contents, Unbroken int
 }
 
@@ -303,31 +305,46 @@ func (c *checker) comment(where string, f fields, notes map[string]bool) error {
 	}
 	block, _ := text(anchor["block"])
 	blob, _ := text(anchor["blob"])
-	if !c.hasBlock(blob, block) {
+	switch has, err := c.hasBlock(blob, block); {
+	case errors.Is(err, errUnparsed):
+		c.problem(where, "'anchor' names block '%s', but the breakdown of %s does not parse", block, blob)
+	case err != nil:
+		return err
+	case !has:
 		c.problem(where, "'anchor' names no block '%s' in the breakdown of %s", block, blob)
 	}
 	return nil
 }
 
-// hasBlock reports whether the breakdown of blob has a block named name.
-func (c *checker) hasBlock(blob, name string) bool {
+// errUnparsed is a breakdown file that is not JSON.
+var errUnparsed = errors.New("breakdown does not parse")
+
+// hasBlock reports whether the breakdown of blob has a block named name;
+// errUnparsed when the breakdown is not JSON, so it cannot say.
+func (c *checker) hasBlock(blob, name string) (bool, error) {
 	file := c.store.BreakdownFile(blob)
 	if file == "" {
-		return false
+		return false, nil
 	}
 	data, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
 	if err != nil {
-		return false
+		return false, fmt.Errorf("read %s: %w", file, err)
+	}
+	if !json.Valid(data) {
+		return false, errUnparsed
 	}
 	blocks, _ := list(data)
 	for _, b := range blocks {
 		if f, ok := object(b); ok {
 			if n, _ := text(f["name"]); n == name {
-				return true
+				return true, nil
 			}
 		}
 	}
-	return false
+	return false, nil
 }
 
 // anchor checks {path, blob, lines}: the content must exist, and the lines
@@ -513,13 +530,23 @@ func (c *checker) breakdowns(target store.Target) error {
 			}
 		}
 	}
-	c.result.Contents = len(paths)
-
 	for _, blob := range slices.Sorted(maps.Keys(paths)) {
 		where := fmt.Sprintf("breakdowns/%s.json (%s)", blob, paths[blob])
+		// Only text needs a breakdown: binary files and images are
+		// not counted.
+		content, err := repo.Blob(blob)
+		if err != nil {
+			return err
+		}
+		text := kind.IsText(paths[blob], content)
+		if text {
+			c.result.Contents++
+		}
 		data, err := os.ReadFile(c.store.BreakdownFile(blob))
 		if errors.Is(err, fs.ErrNotExist) {
-			c.result.Unbroken++
+			if text {
+				c.result.Unbroken++
+			}
 			continue
 		}
 		if err != nil {

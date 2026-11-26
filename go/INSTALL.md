@@ -9,7 +9,10 @@ is a Linux program). Windows itself is not supported yet: the
 `review-helper` command is a POSIX `sh` script that would not run one named
 `review-helper-go.exe`, and Go has no Cygwin target, so under Cygwin or Git
 Bash it would be a Windows program too. It needs `git` on the `PATH`, and
-nothing else: the binary uses Go's standard library only.
+nothing else: the binary uses Go's standard library only. Optionally, a
+`perl` on the `PATH` with Pod::Simple::XHTML (part of Perl's core) renders
+Perl files' POD beside their code; without it the page shows the code
+without rendered POD.
 
 ## From a checkout
 

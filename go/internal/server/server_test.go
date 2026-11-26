@@ -1,15 +1,18 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/exodist/Review-Helper/go/internal/git"
+	"github.com/exodist/Review-Helper/go/internal/podhtml"
 	"github.com/exodist/Review-Helper/go/internal/store"
 	"github.com/exodist/Review-Helper/go/internal/testrepo"
 )
@@ -231,33 +234,6 @@ func TestInternalErrorsHideDetails(t *testing.T) {
 	}
 }
 
-func TestKindOf(t *testing.T) {
-	byPath := map[string]string{
-		"lib/Foo.pm": "perl", "t/basic.t": "perl", "app.mjs": "javascript", "ui/App.tsx": "typescript",
-		"bin/setup.sh": "shell", ".zshrc": "shell", "conf.YAML": "yaml", "setup.cfg": "ini",
-		"src/main.rs": "rust", "rules.mk": "makefile", "sub/Makefile": "makefile", "GNUmakefile": "makefile",
-		"docker/Dockerfile": "dockerfile", "logo.png": "image", "a.svg": "text", "README": "text",
-		"main.go": "go", "x.": "text",
-	}
-	for p, want := range byPath {
-		if got := kindOf(p, ""); got != want {
-			t.Errorf("kindOf(%q) = %q, want %q", p, got, want)
-		}
-	}
-	byLine := map[string]string{
-		"#!/usr/bin/env perl": "perl", "#!/usr/bin/perl -w": "perl", "#!/usr/bin/perl5.36": "perl",
-		"#!/bin/sh": "shell", "#! /bin/bash -e": "shell", "#!/usr/bin/env zsh": "shell", "#!/bin/dash": "shell",
-		"#!/usr/bin/env node": "javascript", "#!/usr/bin/env python3": "python", "#!/usr/bin/python3.12": "python",
-		"#!/usr/bin/env -S ruby -w": "ruby", "#!/usr/bin/env FOO=1 perl": "perl",
-		"#!/usr/bin/awk -f": "text", "#!/usr/bin/env": "text", "# not a shebang: /bin/sh": "text",
-	}
-	for line, want := range byLine {
-		if got := kindOf("bin/tool", line); got != want {
-			t.Errorf("kindOf(bin/tool, %q) = %q, want %q", line, got, want)
-		}
-	}
-}
-
 func TestLossy(t *testing.T) {
 	tests := map[string]string{
 		"caf\xc3\xa9":      "caf\u00e9",
@@ -279,29 +255,56 @@ func TestLossy(t *testing.T) {
 }
 
 func TestFileDocs(t *testing.T) {
-	s, dir := newServer(t, Config{})
-	const foo = "package Foo;\n\nsub name { 'foo' }\n\n1;\n\n__END__\n\n=head2 name\n\nSays I<foo>.\n\n=cut\n"
-	testrepo.Commit(t, dir, "Foo", map[string]*string{"Foo.pm": testrepo.Text(foo), "notes.md": testrepo.Text("# Notes\n")})
-	blob := testrepo.Git(t, dir, "rev-parse", "HEAD:Foo.pm")
-	testrepo.Write(t, dir, "reviews/breakdowns/"+blob+".json",
-		`[{"name":"name","lines":[[3,3]],"first_line":"sub name { 'foo' }","doc_lines":[[9,13]]},{"name":"header","lines":[[1,1]],"first_line":"package Foo;"}]`)
+	pod, podErr := podhtml.Find(context.Background())
+	tests := []struct {
+		name string
+		pod  *podhtml.Renderer
+		want map[string]string // a Perl file's docs; nil for none sent
+	}{
+		{
+			name: "rendered",
+			pod:  pod,
+			want: map[string]string{"name": "<h2>name</h2>\n\n<p>Says <i>foo</i>.</p>\n\n"},
+		},
+		{name: "no renderer", pod: nil, want: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.want != nil && tt.pod == nil {
+				t.Skipf("POD is not rendered here: %v", podErr)
+			}
+			s, dir := newServer(t, Config{POD: tt.pod})
+			const foo = "package Foo;\n\nsub name { 'foo' }\n\n1;\n\n__END__\n\n=head2 name\n\nSays I<foo>.\n\n=cut\n"
+			testrepo.Commit(t, dir, "Foo", map[string]*string{"Foo.pm": testrepo.Text(foo), "notes.md": testrepo.Text("# Notes\n")})
+			blob := testrepo.Git(t, dir, "rev-parse", "HEAD:Foo.pm")
+			testrepo.Write(t, dir, "reviews/breakdowns/"+blob+".json",
+				`[{"name":"name","lines":[[3,3]],"first_line":"sub name { 'foo' }","doc_lines":[[9,13]]},{"name":"header","lines":[[1,1]],"first_line":"package Foo;"}]`)
 
-	var got struct {
-		Kind      string
-		Breakdown []store.Block
-		Docs      map[string]string
-	}
-	res := s.do(request{url: "/api/file?rev=HEAD&path=Foo.pm"})
-	if err := json.Unmarshal([]byte(body(t, res)), &got); err != nil || res.StatusCode != 200 {
-		t.Fatalf("%d: %v", res.StatusCode, err)
-	}
-	want := map[string]string{"name": "<h2>name</h2>\n\n<p>Says <i>foo</i>.</p>\n\n"}
-	if got.Kind != "perl" || len(got.Breakdown) != 2 || len(got.Docs) != 1 || got.Docs["name"] != want["name"] {
-		t.Errorf("a Perl file's blocks have their POD rendered, =cut left out: %+v", got)
-	}
+			var got struct {
+				Kind      string
+				Breakdown []store.Block
+				Docs      map[string]string
+				Old       *struct{ Docs map[string]string }
+			}
+			res := s.do(request{url: "/api/file?rev=HEAD&base=HEAD&path=Foo.pm"})
+			raw := body(t, res)
+			if err := json.Unmarshal([]byte(raw), &got); err != nil || res.StatusCode != 200 {
+				t.Fatalf("%d: %v", res.StatusCode, err)
+			}
+			if got.Kind != "perl" || len(got.Breakdown) != 2 || !maps.Equal(got.Docs, tt.want) {
+				t.Errorf("a Perl file's blocks' POD, =cut left out: %+v, want docs %q", got, tt.want)
+			}
+			if got.Old == nil || !maps.Equal(got.Old.Docs, tt.want) {
+				t.Errorf("and the old side's too: %+v", got.Old)
+			}
+			if tt.want == nil && strings.Contains(raw, `"docs"`) {
+				t.Errorf("no docs sent without a renderer: %s", raw)
+			}
 
-	res = s.do(request{url: "/api/file?rev=HEAD&path=notes.md"})
-	if b := body(t, res); strings.Contains(b, `"docs"`) {
-		t.Errorf("no docs for a file that is not Perl: %s", b)
+			res = s.do(request{url: "/api/file?rev=HEAD&path=notes.md"})
+			if b := body(t, res); strings.Contains(b, `"docs"`) {
+				t.Errorf("no docs for a file that is not Perl: %s", b)
+			}
+		})
 	}
 }

@@ -154,7 +154,7 @@ func TestCommands(t *testing.T) {
 	if code, out, _ := run(t, "unflag", "r", flag, "--reason", "Fixed."); code != 0 || out != "unflagged, 1 thread(s) archived\n" {
 		t.Errorf("unflag: %d %q", code, out)
 	}
-	if code, out, _ := run(t, "check", "r"); code != 0 || out != "ok\n1 of 1 changed file contents have no breakdown\n" {
+	if code, out, _ := run(t, "check", "r"); code != 0 || out != "ok\n1 changed text file contents, 1 of which has no breakdown (not needed, or not written yet)\n" {
 		t.Errorf("check: %d %q", code, out)
 	}
 	testrepo.Write(t, dir, "reviews/r/notes/n1.json", `{"sentence":""}`)
@@ -166,6 +166,67 @@ func TestCommands(t *testing.T) {
 	}
 	if code, out, _ := run(t, "version"); code != 0 || !regexp.MustCompile(`^standard 2\nimplementation Review-Helper-Go \S+\n$`).MatchString(out) {
 		t.Errorf("version: %d %q", code, out)
+	}
+}
+
+func TestLinesPastTheEnd(t *testing.T) {
+	dir := testrepo.New(t)
+	testrepo.Commit(t, dir, "Start", map[string]*string{"a.txt": testrepo.Text("one\ntwo\n")})
+	testrepo.Review(t, dir, "r", `{"head":"main"}`)
+	testrepo.Write(t, dir, "wip.txt", "one\ntwo\nthree\n")
+	t.Chdir(dir)
+	t.Setenv("REVIEW_HELPER_REVIEWER", "Tess")
+
+	tests := []struct {
+		name    string
+		args    []string
+		wantErr string // "" when it is written
+	}{
+		{"a note's last line", []string{"note", "r", "--path", "a.txt", "--rev", "HEAD", "--lines", "2", "--sentence", "S."}, ""},
+		{"a note past the end", []string{"note", "r", "--path", "a.txt", "--rev", "HEAD", "--lines", "1,3", "--sentence", "S."}, "line 3 is past the end of 'a.txt' at 'HEAD', which has 2 line(s)"},
+		{"a note past the working tree's end", []string{"note", "r", "--path", "wip.txt", "--lines", "2-4", "--sentence", "S."}, "line 4 is past the end of 'wip.txt', which has 3 line(s)"},
+		{"a comment on the working tree", []string{"comment", "r", "--path", "wip.txt", "--lines", "3", "--body", "B."}, ""},
+		{"a comment past the end", []string{"comment", "r", "--path", "a.txt", "--rev", "HEAD", "--lines", "5", "--body", "B."}, "line 5 is past the end of 'a.txt'"},
+		{"a comment past the working tree's end", []string{"comment", "r", "--path", "wip.txt", "--lines", "4", "--body", "B."}, "line 4 is past the end of 'wip.txt'"},
+		{"a reply to no comment", []string{"comment", "r", "--parent", "nope", "--body", "B."}, "no comment 'nope' to reply to"},
+		{"a comment on no note", []string{"comment", "r", "--note", "nope", "--body", "B."}, "no note 'nope'"},
+	}
+	count := func() int {
+		n := 0
+		for _, sub := range []string{"notes", "discussion"} {
+			entries, _ := os.ReadDir(filepath.Join(dir, "reviews", "r", sub))
+			n += len(entries)
+		}
+		return n
+	}
+	for _, tt := range tests {
+		before := count()
+		code, out, stderr := run(t, tt.args...)
+		if tt.wantErr == "" {
+			if code != 0 || count() != before+1 {
+				t.Errorf("%s: %d %q %q; want one record written", tt.name, code, out, stderr)
+			}
+			continue
+		}
+		if code == 0 || out != "" || !strings.Contains(stderr, tt.wantErr) || count() != before {
+			t.Errorf("%s: %d %q %q; want %q, and nothing written", tt.name, code, out, stderr, tt.wantErr)
+		}
+	}
+}
+
+func TestUnbrokenLine(t *testing.T) {
+	tests := []struct {
+		contents, unbroken int
+		want               string
+	}{
+		{1, 1, "1 changed text file contents, 1 of which has no breakdown (not needed, or not written yet)"},
+		{3, 2, "3 changed text file contents, 2 of which have no breakdown (not needed, or not written yet)"},
+		{5, 0, "5 changed text file contents, 0 of which have no breakdown (not needed, or not written yet)"},
+	}
+	for _, tt := range tests {
+		if got := unbrokenLine(tt.contents, tt.unbroken); got != tt.want {
+			t.Errorf("unbrokenLine(%d, %d) = %q, want %q", tt.contents, tt.unbroken, got, tt.want)
+		}
 	}
 }
 

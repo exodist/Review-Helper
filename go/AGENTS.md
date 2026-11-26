@@ -19,23 +19,34 @@ One package per real boundary, under `internal/`:
   `comment`, `unflag`, `check`, `skills` and `version`, one struct per
   command implementing the `command` interface; `serve.go` picks the port,
   listens, prints the URLs and serves until interrupted, shutting down
-  through a context.
+  through a context. It looks for the POD renderer once, at start, and
+  gives the store and the server its log (standard error).
 - `internal/store/`: a review's directory (`standards/FORMAT.md`).
   `format.go` has the typed shapes of every file, `store.go` finding a
   review, reading records and writing files (pretty-printed, sorted keys,
   renamed into place), `target.go` resolving `base` and `head`, `edit.go`
-  anchors, line lists, comment edits, archiving, `unflag` and seen marks.
+  anchors (lines past a file's end refused), line lists, comment edits,
+  archiving, `unflag` and seen marks. `Store.Log`, when set, gets each
+  file (or guide step) left out because it does not parse.
 - `internal/check/`: `review-helper check`, the problems Perl's
   `Review::Helper::Check` reports, with its messages.
 - `internal/server/`: the HTTP API (`standards/API.md`) on a
   `net/http.ServeMux` with method and path patterns: `access.go` the local
-  access layer, `read.go` the read routes, `write.go` the POST routes,
-  `kind.go` file kinds.
+  access layer, `read.go` the read routes, `write.go` the POST routes;
+  `docs` rendered through `podhtml` when `Config.POD` is set.
 - `internal/diff/`: unified diff text to the hunks `GET /api/file` sends.
-- `internal/pod/`: POD to the HTML `GET /api/file` sends as `docs`, safe
-  to put in the page: no raw HTML from the file (`=begin html` is
-  dropped), links reduced to their text, no ids. It renders what Perl's
-  Pod::Simple::XHTML does for documentation excerpts, not all of POD.
+- `internal/kind/`: a file content's kind and whether it is binary, as
+  `GET /api/file` sends them; `check` counts only the contents that are
+  text by the same rules.
+- `internal/podhtml/`: POD to the HTML `GET /api/file` sends as `docs`,
+  rendered by the system `perl` with Pod::Simple::XHTML, configured as
+  the Perl backend configures it (an embedded Perl script passed with
+  `-e`): no raw HTML targets, links reduced to their text, no ids. No
+  POD renderer is written in Go (owner, 2026-11-26: rendered docs are
+  optional and may depend on the right tools being installed). `Find`
+  checks once that perl loads the module; `Render` renders all of a
+  file's blocks, both sides, in one run, the POD on standard input, no
+  shell, bounded by a context.
 - `internal/git/`: every git command and option the backend uses, as
   methods on a `Repo`. Nothing else runs git.
 - `internal/version/`: the implementation's name and version, and the
@@ -80,12 +91,17 @@ when a second implementation exists.
   Go's lower case for the command line (`review-helper check: no review
   'x': ...`); the API's `{"error": ...}` messages are Perl's exactly.
 - Records that do not parse into their types are left out of what the
-  server sends, as are guide steps and breakdowns that do not; `check`
-  reports them.
+  server sends, as are guide steps and breakdowns that do not (a guide
+  that does not parse is no guide); the server's log names each, and
+  `check` reports them.
+- Rewriting a file (`unflag`, comment edits, archive and restore, seen
+  marks) keeps every field this backend does not know.
 - `docs` (`standards/API.md`, `GET /api/file`) is sent as Perl sends it:
   for a Perl file with a breakdown, each block whose documentation is POD
-  (its first line a command), rendered by `internal/pod`, `=cut` lines
-  left out. The page renders Markdown and JSDoc itself.
+  (its first line a command), `=cut` lines left out, rendered by
+  `internal/podhtml`. Without perl and Pod::Simple::XHTML no `docs` is
+  sent, and `serve` says so on standard error; a render that fails is
+  logged and sends none. The page renders Markdown and JSDoc itself.
 - Windows is supported only through WSL: the `review-helper` command is a
   POSIX `sh` script that would not run a `.exe` (`PLANNED_TODO.md`, "More
   backends").
@@ -110,20 +126,27 @@ it tests:
 
 - `cli/cli_test.go`: option reading (anywhere, `--`, a lone `-`, values
   starting with `-`, repeatable and value-less options, UTF-8), help and
-  usage, error messages and exit codes, the commands end to end, the port
+  usage, error messages and exit codes, the commands end to end, `--lines`
+  past a file's end writing nothing, `check`'s count line, the port
   command, and the URLs `serve` prints.
 - `store/store_test.go`: finding a review (by name, by directory, from a
   linked worktree), the target, record order and what is left out,
-  written files' layout, `unflag` keeping unknown fields, comment edits,
-  seen marks, breakdowns, anchors, line lists, reviewer file names, and
-  the `Range` and `Time` types.
+  written files' layout, every rewrite keeping unknown fields, `unflag`
+  leaving archived threads as they are, comment edits, seen marks,
+  breakdowns, files left out and logged, anchors and lines past a file's
+  end, line lists, reviewer file names, and the `Range` and `Time` types.
 - `check/check_test.go`: every problem `check` reports, with its message,
-  and line ranges.
+  line ranges, a comment's block when its breakdown does not parse, and
+  counting only text contents.
 - `server/server_test.go`: the access layer's Host check, token, cookie
-  and POST checks, paths and static files, internal errors' details, file
-  kinds, decoding text that is not UTF-8, and `docs` for Perl files only.
-- `pod/pod_test.go`: headings, formatting codes, links, entities, lists,
-  verbatim blocks, and no raw HTML.
+  and POST checks, paths and static files, internal errors' details,
+  decoding text that is not UTF-8, and `docs` for Perl files only, on
+  both sides, and none without a renderer.
+- `kind/kind_test.go`: kinds by extension, name and `#!` line, and what
+  is text.
+- `podhtml/podhtml_test.go`: rendering through perl (skipped without perl
+  and Pod::Simple::XHTML): headings, formatting codes, an item's list,
+  links reduced to text, no ids, no raw HTML; the framing it reads back.
 - `diff/diff_test.go`: hunks, counts left out, "No newline" markers,
   stripped blank context lines, malformed diffs.
 - `git/git_test.go`: reading `diff-tree --raw -z` output.

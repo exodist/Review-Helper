@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/exodist/Review-Helper/go/internal/podhtml"
 	"github.com/exodist/Review-Helper/go/internal/share"
 	"github.com/exodist/Review-Helper/go/internal/store"
 )
@@ -37,6 +38,8 @@ type Config struct {
 	// AllowHosts are the host names, beyond loopback's, that requests
 	// may address.
 	AllowHosts []string
+	// POD renders Perl files' documentation; nil sends no docs.
+	POD *podhtml.Renderer
 	// Log gets the details of internal errors.
 	Log io.Writer
 }
@@ -46,6 +49,7 @@ type Server struct {
 	store    *store.Store
 	identity Identity
 	access   *access
+	pod      *podhtml.Renderer
 	log      io.Writer
 }
 
@@ -59,6 +63,7 @@ func New(cfg Config) *Server {
 		store:    cfg.Store,
 		identity: cfg.Identity,
 		access:   newAccess(cfg.Token, cfg.Port, cfg.AllowHosts),
+		pod:      cfg.POD,
 		log:      log,
 	}
 }

@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -274,20 +275,173 @@ func TestBreakdown(t *testing.T) {
 func TestAnchors(t *testing.T) {
 	f := newFixture(t)
 	s := f.open(t, "range")
-	a, err := s.AnchorAt("a.txt", f.c2)
-	if err != nil || a.Blob != testrepo.Git(t, f.dir, "rev-parse", f.c2+":a.txt") {
-		t.Errorf("a file at a commit: %+v, %v", a, err)
+	testrepo.Write(t, f.dir, "wip.txt", "new\nlines\nno newline")
+	tests := []struct {
+		name    string
+		path    string
+		rev     string // "" for the working tree
+		lines   []Range
+		wantErr string
+	}{
+		{name: "a file at a commit", path: "a.txt", rev: f.c2},
+		{name: "its last line", path: "a.txt", rev: f.c2, lines: []Range{{1, 1}, {2, 2}}},
+		{name: "past its end", path: "a.txt", rev: f.c2, lines: []Range{{1, 1}, {2, 3}}, wantErr: "line 3 is past the end of 'a.txt' at '" + f.c2 + "', which has 2 line(s)"},
+		{name: "no such file", path: "nope.txt", rev: f.c2, wantErr: "no file 'nope.txt'"},
+		{name: "the working tree", path: "wip.txt"},
+		{name: "a last line with no newline", path: "wip.txt", lines: []Range{{3, 3}}},
+		{name: "past the working tree's end", path: "wip.txt", lines: []Range{{2, 4}}, wantErr: "line 4 is past the end of 'wip.txt', which has 3 line(s)"},
+		{name: "not in the working tree", path: "gone.txt", lines: []Range{{1, 1}}, wantErr: "no such file: gone.txt"},
 	}
-	if _, err := s.AnchorAt("nope.txt", f.c2); err == nil || !strings.Contains(err.Error(), "no file 'nope.txt'") {
-		t.Errorf("no such file: %v", err)
+	for _, tt := range tests {
+		var a Anchor
+		var err error
+		if tt.rev != "" {
+			a, err = s.AnchorAt(tt.path, tt.rev, tt.lines)
+		} else {
+			a, err = s.AnchorWorkingTree(tt.path, tt.lines)
+		}
+		if tt.wantErr != "" {
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("%s: %v, want %q", tt.name, err, tt.wantErr)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", tt.name, err)
+			continue
+		}
+		if a.Path != tt.path || !reflect.DeepEqual(a.Lines, tt.lines) || a.Blob == "" {
+			t.Errorf("%s: %+v", tt.name, a)
+		}
+		if tt.rev != "" && a.Blob != testrepo.Git(t, f.dir, "rev-parse", tt.rev+":"+tt.path) {
+			t.Errorf("%s: the blob at the commit: %+v", tt.name, a)
+		}
+		if tt.rev == "" && testrepo.Git(t, f.dir, "cat-file", "blob", a.Blob) != "new\nlines\nno newline" {
+			t.Errorf("%s: the working tree's file, stored: %+v", tt.name, a)
+		}
 	}
-	testrepo.Write(t, f.dir, "wip.txt", "new\n")
-	a, err = s.AnchorWorkingTree("wip.txt")
-	if err != nil {
-		t.Fatal(err)
+}
+
+// TestRewritesKeepUnknownFields rewrites records that hold fields this
+// backend does not know, and checks every one is kept.
+func TestRewritesKeepUnknownFields(t *testing.T) {
+	f := newFixture(t)
+	s := f.open(t, "single")
+	write := func(rel, content string) { testrepo.Write(t, f.dir, "reviews/single/"+rel, content) }
+	write("notes/flag.json", `{"color":"red","sentence":"Broken.","x_tool":{"score":3}}`)
+	write("discussion/c1.json", `{"author":"Ann","body":"Fix it.","anchor":{"note":"flag","x_where":1},"x_tool":"a","time":1}`)
+	write("discussion/c2.json", `{"author":"Ann","body":"Hmm.","x_tool":"b","time":2}`)
+	write("discussion/c3.json", `{"author":"Ann","body":"Old.","x_tool":"c","time":3,"archived":{"by":"Bob","time":4,"x_why":"done"}}`)
+	write("seen/Ann.json", `{"reviewer":"Ann","notes":{"old":5},"x_tool":"d"}`)
+	body := "Hmm!"
+
+	tests := []struct {
+		name   string
+		change func() error
+		file   string
+		keep   []string // fields, by name, that keep the JSON they had
+	}{
+		{"unflag: the flag", func() error { _, err := s.Unflag("flag", "Fixed.", "Bot"); return err }, "notes/flag.json", []string{"x_tool", "sentence"}},
+		{"unflag: the thread it archives", nil, "discussion/c1.json", []string{"x_tool", "anchor", "body"}},
+		{"a comment edit", func() error { return s.EditComment("c2", CommentEdit{Body: &body}) }, "discussion/c2.json", []string{"x_tool", "author", "time"}},
+		{"archiving", func() error { return s.SetArchived("c3", "Ann", false) }, "discussion/c3.json", []string{"x_tool", "body"}},
+		{"restoring", func() error { return s.SetArchived("c3", "Ann", true) }, "discussion/c3.json", []string{"x_tool", "body"}},
+		{"a seen mark", func() error { return s.SetSeen("Ann", "flag", true) }, "seen/Ann.json", []string{"x_tool"}},
+		{"a seen mark cleared", func() error { return s.SetSeen("Ann", "flag", false) }, "seen/Ann.json", []string{"x_tool", "reviewer"}},
 	}
-	if got := testrepo.Git(t, f.dir, "cat-file", "blob", a.Blob); got != "new" {
-		t.Errorf("the working tree's file, stored: %q", got)
+	read := func(rel string) map[string]json.RawMessage {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(s.Dir, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(data, &fields); err != nil {
+			t.Fatal(err)
+		}
+		return fields
+	}
+	compact := func(raw json.RawMessage) string {
+		var v any
+		_ = json.Unmarshal(raw, &v)
+		b, _ := json.Marshal(v)
+		return string(b)
+	}
+	for _, tt := range tests {
+		before := read(tt.file)
+		if tt.change != nil {
+			if err := tt.change(); err != nil {
+				t.Fatalf("%s: %v", tt.name, err)
+			}
+		}
+		after := read(tt.file)
+		for _, name := range tt.keep {
+			if compact(after[name]) != compact(before[name]) {
+				t.Errorf("%s: %s was %s, is %s", tt.name, name, before[name], after[name])
+			}
+		}
+	}
+	if seen := read("seen/Ann.json"); compact(seen["notes"]) != `{"old":5}` {
+		t.Errorf("a seen file keeps the marks it does not touch: %s", seen["notes"])
+	}
+}
+
+func TestUnflagLeavesArchivedThreads(t *testing.T) {
+	f := newFixture(t)
+	s := f.open(t, "single")
+	testrepo.Write(t, f.dir, "reviews/single/notes/flag.json", `{"color":"yellow","sentence":"Hmm."}`)
+	testrepo.Write(t, f.dir, "reviews/single/discussion/old.json", `{"author":"Ann","body":"Done?","anchor":{"note":"flag"},"archived":{"by":"Bob","time":4}}`)
+	open, _ := s.AddComment(Comment{Author: "Ann", Body: "Why?", Anchor: &Anchor{Note: "flag"}})
+
+	n, err := s.Unflag("flag", "Settled.", "Cat")
+	if err != nil || n != 1 {
+		t.Fatalf("Unflag: %d, %v; want the one open thread archived", n, err)
+	}
+	if c, _ := s.Comment("old"); c.Archived == nil || *c.Archived != (Archived{By: "Bob", Time: 4}) {
+		t.Errorf("an archived thread keeps its archived time and by: %+v", c.Archived)
+	}
+	if c, _ := s.Comment(open); c.Archived == nil || c.Archived.By != "Cat" {
+		t.Errorf("an open thread is archived by Cat: %+v", c.Archived)
+	}
+}
+
+func TestLeftOutFilesAreLogged(t *testing.T) {
+	f := newFixture(t)
+	s := f.open(t, "range")
+	var logged strings.Builder
+	s.Log = log.New(&logged, "", 0)
+	blob := testrepo.Git(t, f.dir, "rev-parse", f.c2+":a.txt")
+	testrepo.Write(t, f.dir, "reviews/range/notes/broken.json", "{")
+	testrepo.Write(t, f.dir, "reviews/range/discussion/typed.json", `{"author":"Ann","body":5}`)
+	testrepo.Write(t, f.dir, "reviews/range/seen/Ann.json", `{"reviewer":"Ann","notes":[]}`)
+	testrepo.Write(t, f.dir, "reviews/breakdowns/"+blob+".json", `[{"name":5}]`)
+
+	tests := []struct {
+		name   string
+		guide  string
+		read   func() (int, error) // how many it reads
+		logged string
+	}{
+		{name: "a note", read: func() (int, error) { n, err := s.Notes(); return len(n), err }, logged: "notes/broken.json"},
+		{name: "a comment", read: func() (int, error) { c, err := s.Discussion(); return len(c), err }, logged: "discussion/typed.json"},
+		{name: "a seen file", read: func() (int, error) { m, err := s.Seen(); return len(m), err }, logged: "seen/Ann.json"},
+		{name: "a breakdown", read: func() (int, error) { b, err := s.Breakdown(blob); return len(b), err }, logged: blob + ".json"},
+		{name: "a guide that is no list", guide: `{"commentary":"Hi."}`, read: func() (int, error) { g, err := s.Guide(); return len(g), err }, logged: "guide.json:"},
+		{name: "a guide that is no JSON", guide: `[`, read: func() (int, error) { g, err := s.Guide(); return len(g), err }, logged: "guide.json:"},
+		{name: "a guide step", guide: `[{"commentary":5},{"commentary":"Hi."}]`, read: func() (int, error) { g, err := s.Guide(); return len(g) - 1, err }, logged: "guide.json, step 1:"},
+	}
+	for _, tt := range tests {
+		logged.Reset()
+		if tt.guide != "" {
+			testrepo.Write(t, f.dir, "reviews/range/guide.json", tt.guide)
+		}
+		n, err := tt.read()
+		if err != nil || n != 0 {
+			t.Errorf("%s: read %d, %v; want it left out, and no error", tt.name, n, err)
+		}
+		if !strings.Contains(logged.String(), "left out: ") || !strings.Contains(logged.String(), tt.logged) {
+			t.Errorf("%s: the log names %q: %q", tt.name, tt.logged, logged.String())
+		}
 	}
 }
 

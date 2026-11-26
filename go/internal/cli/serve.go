@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/netip"
@@ -20,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/exodist/Review-Helper/go/internal/podhtml"
 	"github.com/exodist/Review-Helper/go/internal/server"
 	"github.com/exodist/Review-Helper/go/internal/store"
 )
@@ -87,6 +89,14 @@ func (c *serveCmd) run(ctx context.Context, out output, args []string) error {
 	if strings.TrimSpace(reviewer) == "" {
 		reviewer = defaultReviewer(s.Repo())
 	}
+	// The server's log: what it could not do, and the review's files it
+	// left out because they do not parse.
+	s.Log = log.New(out.stderr, "review-helper serve: ", 0)
+	// Rendered POD is optional: it needs perl with Pod::Simple::XHTML.
+	pod, podErr := podhtml.Find(ctx)
+	if podErr != nil {
+		s.Log.Printf("POD documentation is not rendered: %v", podErr)
+	}
 	srv := &http.Server{
 		Handler: server.New(server.Config{
 			Store:      s,
@@ -94,6 +104,7 @@ func (c *serveCmd) run(ctx context.Context, out output, args []string) error {
 			Token:      token,
 			Port:       bound.Port,
 			AllowHosts: hosts,
+			POD:        pod,
 			Log:        out.stderr,
 		}).Handler(),
 		ReadHeaderTimeout: 30 * time.Second,

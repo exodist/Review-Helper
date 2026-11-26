@@ -214,11 +214,16 @@ body:not(.tree-hidden) #tree_open {
 }
 
 /* Faint dotted lines join each entry to the directory, or file, holding it:
-   a line down from the parent's twisty, and a short one across to each
-   entry; the last entry's line stops at it. */
+   a line down from under the start of the parent's name, and a short one
+   across to each entry; the last entry's line stops at it. A directory's
+   twisty follows its name, so names line up whatever they are. */
 .tree-list .tree-list {
-    margin-left: 11px;
+    margin-left: 8px;
     padding-left: 10px;
+}
+
+.node.dir .twisty {
+    margin-left: 4px;
 }
 
 .tree-list .tree-list > li {

@@ -32,7 +32,7 @@ export async function renderTree(root) {
                     toggled.set(dir.path, !open);
                     renderTree(root);
                 },
-            }, el('span', { class: 'twisty', 'aria-hidden': 'true' }, open ? '▾' : '▸'), dir.name + '/'),
+            }, dir.name + '/', el('span', { class: 'twisty', 'aria-hidden': 'true' }, open ? '▾' : '▸')),
             open ? list(dir) : null);
     };
 

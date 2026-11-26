@@ -75,6 +75,11 @@ support 1 level of breakout for now".
 
 Owner, 2026-11-25: a renamed block names its old name in `renamed_from`, which
 the agent writes; the tool detects no renames.
+Owner, 2026-11-25: blocks may share `doc_lines` (one POD paragraph often
+documents several subs); code lines are never shared, and a block's code
+never overlaps another's docs. A block with `doc_lines` and no `lines` is a
+free-standing docs section, which the page can move before or after the
+code (docs first by default).
 
 Rules out: nested packages or classes in the tree, a `package` field,
 blocks covering every line, deleted units and `old_lines`. Revisit if one

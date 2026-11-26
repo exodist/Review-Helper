@@ -62,9 +62,10 @@ function stripe(box) {
 
 // Where each change starts, among what is drawn: a changed line or diff row
 // after one that is not, a line saying lines were removed, the bar of
-// documentation the change touched (a dot on it), a line pointing to
-// changed docs. Rows inside documentation count through its bar.
-const CHANGE = 'tr.line.chg, tr.line.add, tr.line.del, tr.line.removed, tr.line:has(> td.add, > td.del), .docs-bar:has(.docs-dot), .docs-pointer.changed';
+// documentation the change touched (a dot on it). Rows inside documentation
+// count through its bar, which sits above the block's code; a line pointing
+// to docs elsewhere is not a change of its own.
+const CHANGE = 'tr.line.chg, tr.line.add, tr.line.del, tr.line.removed, tr.line:has(> td.add, > td.del), .docs-bar:has(.docs-dot)';
 
 function changeStops() {
     const body = document.querySelector('#view .file-body');

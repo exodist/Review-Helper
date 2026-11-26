@@ -374,8 +374,9 @@ In delta mode the file head has **‹ n/N ›** at its right end: the change
 being looked at (the last whose start is at or above the head's lower edge;
 "–" above the first) of how many, and buttons to the previous and next,
 wrapping around. A change is what is drawn: a run of changed lines or diff
-rows, a line saying lines were removed, a docs bar with a dot, or a line
-pointing to changed docs; rows inside documentation count through its bar.
+rows, a line saying lines were removed, or a docs bar with a dot; rows
+inside documentation count through its bar, and a line pointing to a
+block's docs is not one.
 
 ### Highlighting and diffs
 

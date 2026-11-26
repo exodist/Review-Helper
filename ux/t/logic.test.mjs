@@ -408,6 +408,20 @@ test('groupUnits: a docs section split by other blocks docs shows once, where it
     assert.deepEqual(sig(groupUnits(units, blocks, [])), ['free METHODS*', 'docs a', 'docs b', 'code a', 'code b']);
 });
 
+test('groupUnits: blocks sharing documentation each get a line pointing to it', () => {
+    const blocks = [
+        { name: 'a', lines: [[5, 5]], doc_lines: [[1, 3]] },
+        { name: 'b', lines: [[6, 6]], doc_lines: [[2, 3]] },
+        { name: 'c', lines: [[7, 7]], doc_lines: [[2, 3]] },
+    ];
+    const units = [1, 2, 3].map(n => ({ new: n, old: null, changed: n === 3 }));
+    assert.deepEqual(groupUnits(units, blocks, []), [
+        { docs: 'a', changed: true },
+        { docs: 'b', changed: true },
+        { docs: 'c', changed: true },
+    ]);
+});
+
 test('dropDocGaps: blank lines only between documentation go', () => {
     const blank = n => ({ units: [{ new: n, blank: true }] });
     const isBlank = u => u.blank;

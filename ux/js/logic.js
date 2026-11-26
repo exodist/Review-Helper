@@ -442,7 +442,8 @@ function ownerOf(line, blocks, field) {
 // per stretch, which the page shows as a line pointing to the block; the
 // documentation of a block with no code (a free-standing docs section) as
 // { free: name, changed }; the rest as { units }. Each docs or free group
-// appears once, where its block's documentation starts: the section shows
+// appears once, where its block's documentation starts (blocks sharing
+// documentation each get one, in breakdown order): the section shows
 // all of it there, so its later stretches (such as the lines between a
 // chapter's items) fold into it. A unit with a new line is placed by the new
 // breakdown, one with only an old line by the old.
@@ -452,17 +453,20 @@ export function groupUnits(units, blocks, oldBlocks) {
     for (const u of units) {
         const [line, list] = u.new != null ? [u.new, blocks] : [u.old, oldBlocks];
         const code = ownerOf(line, list, 'lines');
-        const doc = code ? null : ownerOf(line, list, 'doc_lines');
+        // Blocks may share documentation, so a line may document several.
+        const docs = code ? [] : list.filter(b => inRanges(line, b.doc_lines));
         const last = groups.at(-1);
-        if (doc) {
-            const kind = (doc.lines ?? []).length ? 'docs' : 'free';
-            const id = `${kind}\0${doc.name}`;
-            const seen = docGroups.get(id);
-            if (seen) seen.changed ||= !!u.changed;
-            else {
-                const g = { [kind]: doc.name, changed: !!u.changed };
-                docGroups.set(id, g);
-                groups.push(g);
+        if (docs.length) {
+            for (const doc of docs) {
+                const kind = (doc.lines ?? []).length ? 'docs' : 'free';
+                const id = `${kind}\0${doc.name}`;
+                const seen = docGroups.get(id);
+                if (seen) seen.changed ||= !!u.changed;
+                else {
+                    const g = { [kind]: doc.name, changed: !!u.changed };
+                    docGroups.set(id, g);
+                    groups.push(g);
+                }
             }
         }
         else if (code) {

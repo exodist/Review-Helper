@@ -151,7 +151,10 @@ sub _check_comment($self, $where, $comment, $notes) {
     }
     $self->_check_anchor("$where anchor", $anchor);
     return unless defined $anchor->{block};
-    my $blocks = $store->breakdown($anchor->{blob} // '') // [];
+    my $blocks;
+    unless (eval { $blocks = $store->breakdown($anchor->{blob} // '') // []; 1 }) {
+        return $self->_problem($where, "'anchor' names block '$anchor->{block}', but the breakdown of $anchor->{blob} does not parse");
+    }
     $self->_problem(
         $where,
         "'anchor' names no block '$anchor->{block}' in the breakdown of $anchor->{blob}"

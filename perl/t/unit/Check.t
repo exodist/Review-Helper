@@ -173,6 +173,14 @@ subtest breakdowns => sub {
     is(problems(), [], 'a block of documentation alone needs no code');
     json_file("breakdowns/$blob.json", '[{"name":"one","lines":[[3,5]],"first_line":"sub one {","doc_lines":[[9,11]]},{"name":"two","lines":[[1,1]],"first_line":"package Foo;","doc_lines":[[9,11]]}]');
     is(problems(), [], 'blocks may share documentation');
+
+    # The review's comment on block 'one' needs that blob's breakdown.
+    json_file("breakdowns/$blob.json", '[{"name":');
+    like(
+        problems(),
+        [qr/^discussion\/[^:]+: 'anchor' names block 'one', but the breakdown of \Q$blob\E does not parse$/],
+        'a comment on a block whose breakdown does not parse is a problem, not a failure'
+    );
     json_file("breakdowns/$blob.json", '[{"name":"one","lines":[[3,5]],"first_line":"sub one {"},{"name":"two","lines":[[1,1]],"first_line":"package Foo;","doc_lines":[[4,4]]}]');
     is(problems(), ["breakdowns/$blob.json (Foo.pm) block 'two': line 4 is also in block 'one'"], 'never one block\'s code');
     json_file("breakdowns/$blob.json", '[{"name":"none"}]');

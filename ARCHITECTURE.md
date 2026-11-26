@@ -386,9 +386,11 @@ what the page showed before the guide or walk began.
   the walk, remembered per browser.
 
 Code examples in rendered documentation are highlighted by the page
-(`docs.js`): in the language a Markdown fence names, else in the file's own
-language (POD's examples as Perl, JSDoc's as JavaScript); an unnamed
-Markdown fence, or a language the page does not know, stays plain.
+(`docs.js`): in the language a Markdown fence names, or POD's `=for
+highlighter language=X` before it (both backends set Pod::Simple::XHTML up
+to mark it as `class="language-X"` and drop the paragraph), else in the
+file's own language (POD's examples as Perl, JSDoc's as JavaScript); an
+unnamed Markdown fence, or a language the page does not know, stays plain.
 
 ### Free-standing documentation and where documentation goes
 

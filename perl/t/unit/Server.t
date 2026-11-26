@@ -328,6 +328,19 @@ subtest pod_links => sub {
     unlike($ids, qr/\bid=/, 'with no ids');
 };
 
+subtest pod_highlighter => sub {
+    skip_all 'Pod::Simple::XHTML is not installed' unless eval { require Pod::Simple::XHTML; 1 };
+    my $server = Review::Helper::Server->new(store => $store);
+    my $html   = $server->_pod_html("  plain;\n\n=for highlighter language=sql\n\n  SELECT 1;\n\nText.\n\n  SELECT 2;\n\n=for highlighter language=perl\n\n  my \$y;");
+    is(
+        [$html =~ m{<pre><code([^>]*)>}g],
+        ['', ' class="language-sql"', ' class="language-sql"', ' class="language-perl"'],
+        'each example is in the language named before it, until the next'
+    );
+    unlike($html,                                                               qr/highlighter|language=/, 'the highlighter paragraph itself does not show');
+    unlike($server->_pod_html(qq{=for highlighter language="><script>\n\n  x}), qr/script|class=/,         'a language that is not a name is ignored');
+};
+
 subtest broken_files => sub {
     my $guide = "$dir/reviews/r/guide.json";
     my $saved = do { local (@ARGV, $/) = ($guide); <> };

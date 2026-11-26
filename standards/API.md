@@ -183,6 +183,12 @@ diff between them:
     - `<a>` with no attributes for any other link (other schemes, man
       pages), which shows only its text.
 
+  A code example is `<pre><code>`; when the documentation names its
+  language (POD's `=for highlighter language=X`, holding for the examples
+  after it until the next), `<code class="language-X">`, X made only of
+  letters, digits, `_`, `+`, `#`, `.` and `-`. The page highlights an
+  example in that language, else in the file's own.
+
   The page follows them: a link by name to the file of that module in the
   review's tree when there is one (to the named section's block when the
   file's breakdown has one), else to its documentation on the web; a

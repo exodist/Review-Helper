@@ -48,6 +48,37 @@ sub resolve_pod_page_link {
 
 sub resolve_man_page_link { return undef }
 
+# "=for highlighter language=X" names the language of the code examples
+# after it, until the next one: they come out as
+# <pre><code class="language-X">, the paragraph itself not at all.
+sub start_for {
+    my ($self, $flags) = @_;
+    return $self->SUPER::start_for($flags) unless ($flags->{target} // '') eq 'highlighter';
+    $self->{rh_highlighter} = '';
+    return;
+}
+
+sub end_for {
+    my ($self, @rest) = @_;
+    my $text = delete $self->{rh_highlighter};
+    return $self->SUPER::end_for(@rest) unless defined $text;
+    ($self->{rh_language}) = $text =~ m/(?:\A|\s)language=([A-Za-z0-9_+#.-]+)/;
+    return;
+}
+
+sub handle_text {
+    my ($self, $text) = @_;
+    return $self->{rh_highlighter} .= $text if defined $self->{rh_highlighter};
+    return $self->SUPER::handle_text($text);
+}
+
+sub start_Verbatim {
+    my ($self, @rest) = @_;
+    $self->SUPER::start_Verbatim(@rest);
+    $self->{scratch} =~ s/<code>\z/<code class="language-$self->{rh_language}">/ if defined $self->{rh_language};
+    return;
+}
+
 # Each <a> as the page takes it: a link to POD as data-pod and
 # data-section (the section's own text), a web link's href only when it
 # is http or https, anything else with no attributes.
@@ -92,6 +123,7 @@ while (defined(my $size = <STDIN>)) {
 
     my $parser = Review::Helper::Server::XHTML->new;
     $parser->unaccept_targets(qw/html HTML/);
+    $parser->accept_targets('highlighter');
     $parser->html_header('');
     $parser->html_footer('');
     $parser->no_errata_section(1);

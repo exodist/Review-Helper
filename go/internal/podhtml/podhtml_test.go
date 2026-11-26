@@ -24,6 +24,23 @@ func TestRender(t *testing.T) {
 		not       []string // and none of these
 	}{
 		{
+			name: "a code example's language, until the next highlighter",
+			pod:  "  plain;\n\n=for highlighter language=sql\n\n  SELECT 1;\n\nText.\n\n  SELECT 2;\n\n=for highlighter language=perl\n\n  my $y;",
+			want: []string{
+				"<pre><code>  plain;</code></pre>",
+				`<pre><code class="language-sql">  SELECT 1;</code></pre>`,
+				`<pre><code class="language-sql">  SELECT 2;</code></pre>`,
+				`<pre><code class="language-perl">  my $y;</code></pre>`,
+			},
+			not: []string{"highlighter", "language="},
+		},
+		{
+			name: "a highlighter language that is not a name",
+			pod:  "=for highlighter language=\"><script>\n\n  x",
+			want: []string{"<pre><code>  x</code></pre>"},
+			not:  []string{"script", "class="},
+		},
+		{
 			name: "a heading and formatting codes",
 			pod:  "=head2 name\n\nSays I<foo> and B<bar>.",
 			want: []string{"<h2>name</h2>", "<p>Says <i>foo</i> and <b>bar</b>.</p>"},

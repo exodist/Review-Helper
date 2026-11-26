@@ -445,11 +445,16 @@ function ownerOf(line, blocks, field) {
 // appears once, where its block's documentation starts (blocks sharing
 // documentation each get one, in breakdown order): the section shows
 // all of it there, so its later stretches (such as the lines between a
-// chapter's items) fold into it. A unit with a new line is placed by the new
-// breakdown, one with only an old line by the old.
+// chapter's items) fold into it. A line pointing to a block's docs that sit
+// within a section's span, such as an item of a chapter, goes in that
+// section's pointers, to show and hide with it. A unit with a new line is
+// placed by the new breakdown, one with only an old line by the old.
 export function groupUnits(units, blocks, oldBlocks) {
     const groups = [];
     const docGroups = new Map();
+    const span = b => [Math.min(...b.doc_lines.map(r => r[0])), Math.max(...b.doc_lines.map(r => r[1]))];
+    const sectionAround = (line, list) => list.find(b => !(b.lines ?? []).length && (b.doc_lines ?? []).length
+        && line >= span(b)[0] && line <= span(b)[1] && docGroups.has(`free\0${b.name}`));
     for (const u of units) {
         const [line, list] = u.new != null ? [u.new, blocks] : [u.old, oldBlocks];
         const code = ownerOf(line, list, 'lines');
@@ -465,7 +470,10 @@ export function groupUnits(units, blocks, oldBlocks) {
                 else {
                     const g = { [kind]: doc.name, changed: !!u.changed };
                     docGroups.set(id, g);
-                    groups.push(g);
+                    const section = kind === 'docs' ? sectionAround(line, list) : null;
+                    if (section) docGroups.get(`free\0${section.name}`).pointers.push(g);
+                    else groups.push(kind === 'free' ? { ...g, pointers: [] } : g);
+                    if (kind === 'free') docGroups.set(id, groups.at(-1));
                 }
             }
         }

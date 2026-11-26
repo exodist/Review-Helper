@@ -405,7 +405,9 @@ test('groupUnits: a docs section split by other blocks docs shows once, where it
     ];
     const units = [1, 2, 3, 4, 5, 6, 7, 8].map(n => ({ new: n, old: null, changed: n === 5 }));
     const sig = gs => gs.map(g => (g.free ? `free ${g.free}${g.changed ? '*' : ''}` : g.docs ? `docs ${g.docs}` : `code ${g.code}`));
-    assert.deepEqual(sig(groupUnits(units, blocks, [])), ['free METHODS*', 'docs a', 'docs b', 'code a', 'code b']);
+    const groups = groupUnits(units, blocks, []);
+    assert.deepEqual(sig(groups), ['free METHODS*', 'code a', 'code b']);
+    assert.deepEqual(sig(groups[0].pointers), ['docs a', 'docs b'], 'the items point from inside the chapter');
 });
 
 test('groupUnits: blocks sharing documentation each get a line pointing to it', () => {

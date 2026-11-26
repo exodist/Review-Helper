@@ -18,8 +18,16 @@ const openRuns = new Map();
 // name.
 const docPlaces = new Map();
 const docForms = new Map();
-// The blocks whose documentation is closed, by path and block name.
+// The blocks whose documentation is closed (true) or open (false), by path
+// and block name.
 const docClosed = new Map();
+// Every block's documentation opened or closed at once ('open' or
+// 'closed'), until one is picked again; null when not.
+let docsAll = null;
+// On a narrow screen a block's documentation starts closed, and opens
+// inlined; docs sections of their own still start open.
+const narrow = matchMedia('(max-width: 999px)');
+narrow.addEventListener('change', () => lastRoot && redrawView());
 // The tree last drawn, so a mode change can draw the view again.
 let lastRoot = null;
 
@@ -82,7 +90,8 @@ function fileHead(file, data) {
         el('h2', { class: `path ${delta ? statusClass(file.status) : ''}` }, file.path),
         what ? el('span', { class: 'what' }, what) : null,
         canDiff(file, data) && file.status !== 'D' && file.status !== 'A' ? tabs : null,
-        orderSwitch(data));
+        orderSwitch(data),
+        allDocsButtons(data));
     queueMicrotask(() => {
         if (!tabs.isConnected) return;
         switchGroup('view_toggle', () => state.view, v => go({ view: v }));
@@ -263,7 +272,23 @@ function key(ctx, name) {
 }
 
 function placeOf(ctx, name) {
-    return docPlace(docPlaces.get(key(ctx, name)), ui.docsPlace);
+    return docPlace(docPlaces.get(key(ctx, name)), narrow.matches ? 'inlined' : ui.docsPlace);
+}
+
+// Whether a block's documentation shows: as picked for it, else as picked
+// for all, else open, except a block's own on a narrow screen.
+function isOpen(ctx, block) {
+    const closed = docClosed.get(key(ctx, block.name));
+    if (closed != null) return !closed;
+    if (docsAll) return docsAll === 'open';
+    return !(narrow.matches && (block.lines ?? []).length);
+}
+
+// Open or close every block's documentation, in every file.
+function setAllDocs(how) {
+    docsAll = how;
+    docClosed.clear();
+    redrawView();
 }
 
 // Rendered only where the documentation can be; else its source.
@@ -408,12 +433,8 @@ function regions(ctx, units) {
     // Blank lines that only separate pieces of documentation are left out.
     const isBlank = u => !u.changed && !u.body && u.new != null && !(ctx.newLines[u.new - 1] ?? '').trim();
     return arrangeGroups(dropDocGaps(groupUnits(units, blocks, oldBlocks), isBlank), orderOf(ctx)).map(g => {
-        if (g.free) return freeSection(ctx, blocks.find(b => b.name === g.free) ?? oldBlocks.find(b => b.name === g.free), table);
-        if (g.docs) {
-            g.changed &&= !!ctx.data.old?.blob;
-            return el('button', { type: 'button', class: `docs-pointer ${g.changed ? 'changed' : ''}`, title: 'Go to the block these document', onclick: () => go({ block: g.docs }) },
-                `[... Docs for ${g.docs}${g.changed ? ' (changed)' : ''} ...]`);
-        }
+        if (g.free) return freeSection(ctx, blocks.find(b => b.name === g.free) ?? oldBlocks.find(b => b.name === g.free), table, g.pointers);
+        if (g.docs) return docsPointer(ctx, g);
         if (!g.code) return table(g.units);
 
         const block = blocks.find(b => b.name === g.code) ?? oldBlocks.find(b => b.name === g.code);
@@ -422,7 +443,7 @@ function regions(ctx, units) {
             region.append(table(g.units));
             return region;
         }
-        const open = !docClosed.get(key(ctx, block.name));
+        const open = isOpen(ctx, block);
         const place = placeOf(ctx, block.name);
         const form = formOf(ctx, block);
         region.append(docsBar(ctx, block, open, place, form), blockComments(ctx, block, isNewBlock(ctx, block) ? ctx.data.blob : ctx.data.old?.blob));
@@ -480,15 +501,32 @@ function orderSwitch(data) {
         }, ORDER_LABEL[o])));
 }
 
+// Buttons opening or closing every block's documentation at once.
+function allDocsButtons(data) {
+    const hasDocs = [...(data.breakdown ?? []), ...(data.old?.breakdown ?? [])].some(b => (b.doc_lines ?? []).length);
+    if (!hasDocs) return null;
+    return el('span', { class: 'switch all-docs', role: 'group', 'aria-label': 'All documentation' },
+        el('button', { type: 'button', title: 'Show the documentation of every block', onclick: () => setAllDocs('open') }, 'Expand docs'),
+        el('button', { type: 'button', title: 'Hide the documentation of every block', onclick: () => setAllDocs('closed') }, 'Collapse docs'));
+}
+
+// A line pointing to a block's documentation, shown where its code is not.
+function docsPointer(ctx, g) {
+    g.changed &&= !!ctx.data.old?.blob;
+    return el('button', { type: 'button', class: `docs-pointer ${g.changed ? 'changed' : ''}`, title: 'Go to the block these document', onclick: () => go({ block: g.docs }) },
+        `[... Docs for ${g.docs}${g.changed ? ' (changed)' : ''} ...]`);
+}
+
 // A docs section of its own: its bar, then the documentation, rendered or as
-// rows of the view's table.
-function freeSection(ctx, block, table) {
+// rows of the view's table, then the lines pointing to the blocks documented
+// within it. Closing it hides them all.
+function freeSection(ctx, block, table, pointers) {
     const region = el('div', { class: 'region free-docs', 'data-block': block.name });
-    const open = !docClosed.get(key(ctx, block.name));
+    const open = isOpen(ctx, block);
     const form = formOf(ctx, block);
     region.append(docsBar(ctx, block, open, 'inlined', form), blockComments(ctx, block, isNewBlock(ctx, block) ? ctx.data.blob : ctx.data.old?.blob));
     if (!open) return region;
     const docs = inlinedDocs(ctx, block, form);
-    region.append(docs.div ?? table([], docs.body));
+    region.append(docs.div ?? table([], docs.body), ...(pointers ?? []).map(p => docsPointer(ctx, p)));
     return region;
 }

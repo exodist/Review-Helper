@@ -247,7 +247,10 @@ scrolls the page.
 A block of the file's breakdown that has `doc_lines` has a documentation bar
 across the top of its code, like a line: `▾ Docs for foo` and two switches.
 Clicking the bar opens or closes the documentation below it; closed, only
-the bar shows. It starts open. Where the documentation sits in the file (POD
+the bar shows. It starts open, except on a screen narrower than 1000px,
+where it starts closed and opens inlined (a choice for the block, or the
+file head's **Expand docs | Collapse docs**, which opens or closes every
+block's documentation at once in every file, overrides that). Where the documentation sits in the file (POD
 after `__END__`, say), a line `[... Docs for foo ...]` stands in for it and
 goes to the block; it says "changed" when a change touches those lines; it
 stays wherever the docs show. The switches pick a place and a form apart (a
@@ -352,7 +355,12 @@ top of a file that has documentation, **Docs first | Docs second | Docs in
 place** (`logic.js` `arrangeGroups`), moves every free-standing section, and
 the lines pointing to a block's docs, before the code, after it, or leaves
 them where they are in the file; a block's own docs stay with it in all
-three. Blank lines that only separate pieces of documentation are left out
+three. A section shows once, where its documentation starts, though its
+lines may come in stretches (a chapter owns the lines between its items);
+the lines pointing to blocks documented within its span (the chapter's
+items) show inside it, after its documentation, and close with it. Blocks
+sharing documentation each get a pointing line. Sections start open on any
+screen. Blank lines that only separate pieces of documentation are left out
 (`logic.js` `dropDocGaps`). The header's Docs menu sets the default, first.
 
 ### Highlighting and diffs

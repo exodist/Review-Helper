@@ -696,6 +696,18 @@ table.code td.mark {
     cursor: default;
 }
 
+.docs-dot {
+    display: inline-block;
+    width: 0.7em;
+    height: 0.7em;
+    border-radius: 50%;
+    flex: none;
+}
+
+.docs-dot.added   { background: var(--added); }
+.docs-dot.deleted { background: var(--deleted); }
+.docs-dot.changed { background: var(--changed); }
+
 .docs-bar .docs-controls {
     display: flex;
     flex-wrap: wrap;

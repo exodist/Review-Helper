@@ -317,6 +317,25 @@ export function rangesOverlap(first, last, ranges) {
     return (ranges ?? []).some(([a, b]) => first <= b && last >= a);
 }
 
+// How the change treats a block's documentation, for the dot on its bar:
+// added (the block had none before, or is new), deleted (an old block's,
+// gone), changed (a run touches it, on either side), or null (unchanged, or
+// no documentation). isNew says which breakdown the block is from; status
+// is the file's. Without an old breakdown, documentation is changed or not.
+export function docStatus(block, isNew, oldBlocks, runs, status) {
+    if (!(block.doc_lines ?? []).length) return null;
+    if (!isNew) return 'deleted';
+    if (status === 'A') return 'added';
+    const named = n => (oldBlocks ?? []).find(o => o.name === n);
+    const old = (block.renamed_from && named(block.renamed_from)) || named(block.name);
+    if (oldBlocks && !(old?.doc_lines ?? []).length) return 'added';
+    const touchesNew = runs.some(r => (r.new
+        ? rangesOverlap(r.new[0], r.new[1], block.doc_lines)
+        : block.doc_lines.some(([a, z]) => r.at > a && r.at <= z)));
+    const touchesOld = old && runs.some(r => r.old && rangesOverlap(r.old[0], r.old[1], old.doc_lines));
+    return touchesNew || touchesOld ? 'changed' : null;
+}
+
 // Each block of a file's breakdown with how the change treats it: added
 // (not in the old breakdown), changed (a run touches its lines or
 // documentation), or unchanged; and the old blocks the file no longer has,

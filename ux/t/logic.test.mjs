@@ -11,7 +11,7 @@ import {
     identityLine, speechSentences, SPEECH_MAX,
     buildTree, treeEntries, statusClass, parentDirs, changeRuns, fileSegments, blockStatuses, blockAt, rangeOf,
     emptyState, encodeState, decodeState,
-    DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, jsdocToMarkdown, chunkRanges, highlightChunks, splitRuns, stepState, walkOrder, DOC_ORDERS, arrangeGroups, dropDocGaps,
+    DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, jsdocToMarkdown, chunkRanges, highlightChunks, splitRuns, stepState, walkOrder, DOC_ORDERS, arrangeGroups, dropDocGaps, docStatus,
 } from '../js/logic.js';
 
 hljs.registerLanguage('perl', perl);
@@ -427,6 +427,19 @@ test('groupUnits: blocks sharing documentation each get a line pointing to it', 
         { docs: 'b', changed: true },
         { docs: 'c', changed: true },
     ]);
+});
+
+test('docStatus: added, deleted, changed or unchanged documentation', () => {
+    const old = [{ name: 'a', lines: [[10, 12]], doc_lines: [[1, 3]] }, { name: 'b', lines: [[13, 14]] }, { name: 'c', lines: [[15, 16]], doc_lines: [[5, 6]] }];
+    const now = [{ name: 'a', lines: [[11, 13]], doc_lines: [[1, 4]] }, { name: 'b', lines: [[14, 15]], doc_lines: [[6, 7]] }, { name: 'c', lines: [[16, 17]], doc_lines: [[8, 9]] }];
+    const runs = [{ old: null, new: [4, 4], at: 4 }];
+    assert.equal(docStatus(now[0], true, old, runs, 'M'), 'changed', 'a run touches it');
+    assert.equal(docStatus(now[1], true, old, runs, 'M'), 'added', 'it had no docs');
+    assert.equal(docStatus(now[2], true, old, runs, 'M'), null, 'untouched');
+    assert.equal(docStatus(old[2], false, old, runs, 'M'), 'deleted', 'an old block');
+    assert.equal(docStatus(now[2], true, old, [{ old: [5, 5], new: null, at: 8 }], 'M'), 'changed', 'lines removed from the old docs');
+    assert.equal(docStatus(now[2], true, null, runs, 'A'), 'added', 'an added file');
+    assert.equal(docStatus({ name: 'x', lines: [[1, 1]] }, true, old, runs, 'M'), null, 'no docs');
 });
 
 test('dropDocGaps: blank lines only between documentation go', () => {

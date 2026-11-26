@@ -255,7 +255,9 @@ file head's **Expand docs | Collapse docs**, which opens or closes every
 block's documentation at once in every file, overrides that). Where the documentation sits in the file (POD
 after `__END__`, say), a line `[... Docs for foo ...]` stands in for it and
 goes to the block; it says "changed" when a change touches those lines; it
-stays wherever the docs show. While it is open, the bar shows, at its right
+stays wherever the docs show. In delta mode a dot before the bar's name
+says the change touched the documentation (`logic.js` `docStatus`): green
+added, red removed, blue changed; the diff form shows how. While it is open, the bar shows, at its right
 end, a comment button and switches that pick a place and a form apart (a
 change keeps the block where it is on screen):
 

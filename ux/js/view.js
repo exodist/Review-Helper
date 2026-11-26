@@ -6,7 +6,7 @@ import hljs from './languages.js';
 import { $, el, state, ui, go, review, shown, fileData, contentUrl, switchGroup } from './app.js';
 import {
     highlightChunks, changeRuns, splitRuns, fileSegments, escapeHtml, unifiedRows, splitRows, statusClass,
-    DOC_PLACES, DOC_FORMS, DOC_ORDERS, docPlace, docForm, groupUnits, arrangeGroups, dropDocGaps, docDiffRows, docText, blockAt,
+    DOC_PLACES, DOC_FORMS, DOC_ORDERS, docPlace, docForm, docStatus, groupUnits, arrangeGroups, dropDocGaps, docDiffRows, docText, blockAt,
 } from './logic.js';
 import { renderDocs } from './docs.js';
 import { decorate, listenLines, archivedToggle, fileFlags, blockComments, blockCommentButton, summaryNotes, scrollToJump } from './notes.js';
@@ -119,6 +119,8 @@ function fileBody(file, data) {
     };
     const box = el('div', { class: 'file-body' });
     const runs = diffs ? splitRuns(changeRuns(data.hunks), data.breakdown, data.old?.breakdown) : [];
+    // In delta mode, how the change treats each block's documentation.
+    ctx.docStatus = block => (diffs ? docStatus(block, isNewBlock(ctx, block), data.old?.breakdown, runs, file.status) : null);
     // What a comment at a line can be on: the line, the change holding it,
     // the block holding it.
     const choicesAt = (side, n) => {
@@ -344,6 +346,7 @@ function docsBar(ctx, block, open, place, form) {
         },
     },
     el('span', { class: 'twisty', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
+    docsDot(ctx.docStatus?.(block)),
     el('span', { class: 'docs-name' }, free ? name : `Docs for ${name}`),
     // The switches and comment button show only while the documentation
     // does, at the bar's right end so they sit in the same place on every bar.
@@ -351,6 +354,15 @@ function docsBar(ctx, block, open, place, form) {
         free ? null : switchOf(ctx, block, DOC_PLACES, place, docPlaces, 'Place'),
         switchOf(ctx, block, DOC_FORMS.filter(f => f !== 'rendered' || renderedDocs(ctx, block) != null), form, docForms, 'Form'),
         blockCommentButton(block)) : null);
+}
+
+// A dot before a docs bar's name when the change added, deleted or changed
+// the documentation, colored as the tree colors files.
+const DOT_TITLE = { added: 'Documentation added', deleted: 'Documentation removed', changed: 'Documentation changed' };
+
+function docsDot(status) {
+    if (!status) return null;
+    return el('span', { class: `docs-dot ${status}`, title: DOT_TITLE[status], role: 'img', 'aria-label': DOT_TITLE[status] });
 }
 
 function isNewBlock(ctx, block) {

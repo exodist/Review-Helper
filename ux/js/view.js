@@ -345,8 +345,9 @@ function docsBar(ctx, block, open, place, form) {
     },
     el('span', { class: 'twisty', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
     el('span', { class: 'docs-name' }, free ? name : `Docs for ${name}`),
-    free ? null : switchOf(ctx, block, DOC_PLACES, place, docPlaces, 'Place'),
-    switchOf(ctx, block, DOC_FORMS.filter(f => f !== 'rendered' || renderedDocs(ctx, block) != null), form, docForms, 'Form'),
+    // The place and form switches show only while the documentation does.
+    free || !open ? null : switchOf(ctx, block, DOC_PLACES, place, docPlaces, 'Place'),
+    open ? switchOf(ctx, block, DOC_FORMS.filter(f => f !== 'rendered' || renderedDocs(ctx, block) != null), form, docForms, 'Form') : null,
     blockCommentButton(block));
 }
 

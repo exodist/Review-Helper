@@ -253,7 +253,7 @@ file head's **Expand docs | Collapse docs**, which opens or closes every
 block's documentation at once in every file, overrides that). Where the documentation sits in the file (POD
 after `__END__`, say), a line `[... Docs for foo ...]` stands in for it and
 goes to the block; it says "changed" when a change touches those lines; it
-stays wherever the docs show. The switches pick a place and a form apart (a
+stays wherever the docs show. The switches, shown while it is open, pick a place and a form apart (a
 change keeps the block where it is on screen):
 
 - **Place:** **beside** (the default), in the right half next to the code, a

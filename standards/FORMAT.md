@@ -138,11 +138,21 @@ each run of characters other than letters, digits, `.`, `_` and `-` made
 
 ## `guide.json`
 
-A list of steps, each `{ "target": {...}, "highlight": [[a, b]],
-"commentary": "..." }`. `commentary` is at most 400 characters and written to
-be read aloud: no backticks, `->`, `::`, `()`, or a sigil (`$`, `@`, `%`)
-followed by a word character. The shape of `target` is being reworked with
-the page.
+A list of steps, each
+
+    { "target": { "path": "lib/Foo.pm", "block": "foo", "view": "diff", "commit": "<rev>" },
+      "highlight": [[12, 20]],
+      "commentary": "..." }
+
+- `target` says what the page shows: a file (`path`), scrolled to a block of
+  its breakdown (`block`), as the file or its diff (`view`: `file`, the
+  default, or `diff`), over every commit of the review or, with `commit`,
+  that commit alone. An empty target is the review's summary.
+- `highlight`, optional, marks lines of the file as it is at the commits
+  shown.
+- `commentary` (required) is at most 400 characters and written to be read
+  aloud: no backticks, `->`, `::`, `()`, or a sigil (`$`, `@`, `%`) followed
+  by a word character.
 
 ## `breakdowns/<blob>.json`
 

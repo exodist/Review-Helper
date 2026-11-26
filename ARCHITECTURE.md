@@ -302,6 +302,33 @@ two sides shown (the last revision, or the base in delta mode).
   link to it, so each can be found from here; and the journal, each entry
   behind a disclosure arrow with its kind, where it is and its detail.
 
+### The guide, the flag walk and speech
+
+`guide.js`. One bar, fixed at the bottom of the page, large and accented,
+steps through either the agent's guide or the flags: the step's text with
+read-aloud buttons, `n / N`, back and next, replay, a speech toggle, and
+exit. Nothing advances on its own. The step is in the URL (`g`, and `w` for
+a walk), so back, forward and reload follow it; exit (or Escape) puts back
+what the page showed before the guide or walk began.
+
+- **Guide** (**▶ Play guide** in the header, shown when the review has one):
+  each step sets the page as its target asks (`logic.js` `stepState`: the
+  file, the block, file or diff view, every commit or the one named), marks
+  its `highlight` lines with a warm tint and a bar, and scrolls to them.
+- **Flag walk** (**⚑ Walk new (N)** for the flags unseen by this reviewer,
+  **Walk all (M)** for every one; `logic.js` `walkOrder`): red first, then by
+  path and line. Each step opens the flag's file with its panel open at the
+  flag. Moving off a flag closes its panel and marks it seen, unless the
+  reader set its mark by hand (**Mark seen / Mark unseen** in the bar)
+  during the walk. The list is made when the walk starts or the page loads,
+  so a flag just marked stays in it.
+- **Speech** (`speech.js`, kept from the previous page): read-aloud buttons
+  on the bar's text and on each flag panel, a voice and speed menu in the
+  header, on-device voices first and never an online one by default, one
+  sentence per utterance (`logic.js` `speechSentences`). The bar's speech
+  toggle reads each step as it shows, one setting for the guide and one for
+  the walk, remembered per browser.
+
 ### Highlighting and diffs
 
 - highlight.js (BSD-3), vendored in `ux/js/` with its license.
@@ -314,11 +341,6 @@ two sides shown (the last revision, or the base in delta mode).
   from the old side's content or the new.
 - Diff rendering is ours: two table layouts (unified, side-by-side) over the
   server's hunk JSON.
-
-### Still to come in the rework
-
-The guide, the flag walker and speech. The previous page's designs for
-them are in git history and are brought back as each lands.
 
 ---
 

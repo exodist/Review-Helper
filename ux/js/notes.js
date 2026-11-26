@@ -3,6 +3,7 @@
 // the lines, blocks, notes or review they are on; and the box to write one,
 // which can also ask the agent for an explanation.
 import { el, review, state, go, refresh, reloadReview, postJSON, prose } from './app.js';
+import { speakControls } from './speech.js';
 
 // The flags whose panel is open, by note id.
 export const openFlags = new Set();
@@ -264,6 +265,7 @@ export function flagPanel(note) {
             el('span', { class: `flag-color flag-${note.color}` }, `⚑ ${note.color}`),
             el('span', { class: 'kind' }, note.kind ?? 'other'),
             el('strong', {}, note.sentence),
+            speakControls([note.sentence, note.detail].filter(Boolean).join('\n\n')),
             el('button', { type: 'button', class: 'tool', onclick: () => write(() => postJSON('api/seen', { note: note.id, seen: !seen })) }, seen ? 'Mark unseen' : 'Mark seen'),
             el('button', { type: 'button', class: 'tool close', title: 'Close', onclick: () => toggleFlag(note) }, '×')),
         note.detail ? prose(note.detail) : null,
@@ -386,6 +388,10 @@ function codeComments() {
 
 // The flag a link jumped to, to scroll to once its file shows.
 let jumpTo = null;
+
+export function flagJump(id) {
+    jumpTo = id;
+}
 
 export function scrollToJump() {
     if (!jumpTo) return;

@@ -358,9 +358,10 @@ export function rangeOf(target, from, to) {
 
 // The page's state in the URL fragment: which commits (from and to, indexes
 // into the review's commits), the mode (delta or asis), the view (file or
-// diff), and the file and block shown. Defaults are left out.
+// diff), the file and block shown, and the guide or flag walk step (walk
+// is new or all, for a walk). Defaults are left out.
 export function emptyState(commits = 0) {
-    return { from: 0, to: Math.max(0, commits - 1), mode: 'delta', view: 'file', path: null, block: null };
+    return { from: 0, to: Math.max(0, commits - 1), mode: 'delta', view: 'file', path: null, block: null, step: null, walk: null };
 }
 
 export function encodeState(s, commits = 0) {
@@ -371,6 +372,8 @@ export function encodeState(s, commits = 0) {
     if (s.view !== d.view) p.set('v', s.view);
     if (s.path) p.set('f', s.path);
     if (s.block) p.set('b', s.block);
+    if (s.step != null) p.set('g', String(s.step));
+    if (s.step != null && s.walk) p.set('w', s.walk);
     return p.toString().replace(/%2F/g, '/');
 }
 
@@ -387,6 +390,10 @@ export function decodeState(hash, commits = 0) {
     if (p.get('v') === 'diff') s.view = 'diff';
     s.path = p.get('f') || null;
     s.block = s.path && p.get('b') || null;
+    if (/^\d+$/.test(p.get('g') ?? '')) {
+        s.step = Number(p.get('g'));
+        s.walk = ['new', 'all'].includes(p.get('w')) ? p.get('w') : null;
+    }
     return s;
 }
 
@@ -573,4 +580,41 @@ export function splitRuns(runs, blocks, oldBlocks) {
         }
     }
     return out;
+}
+
+// ---- the guide and the flag walk ----
+
+// The page state a guide step's target asks for: its file and block, its
+// view, and, for a target naming a commit, that commit alone (else every
+// commit). target: { path, block, view, commit }.
+export function stepState(target, commits) {
+    const i = target?.commit ? commits.findIndex(c => c.revision === target.commit || c.revision.startsWith(target.commit)) : -1;
+    const last = Math.max(0, commits.length - 1);
+    return {
+        from: i >= 0 ? i : 0,
+        to: i >= 0 ? i : last,
+        mode: 'delta',
+        view: target?.view === 'diff' ? 'diff' : 'file',
+        path: target?.path ?? null,
+        block: target?.path ? target.block ?? null : null,
+    };
+}
+
+// The flags a walk goes through, in order: red first, then by path and
+// line; for a walk of new ones, only those unseen by the reviewer (seen:
+// note id => [{ reviewer }]).
+export function walkOrder(notes, seen, reviewer, walk) {
+    const place = n => {
+        const a = (n.anchors ?? []).at(-1);
+        return [a?.path ?? '', a?.lines?.[0]?.[0] ?? 0];
+    };
+    return notes
+        .filter(n => n.color === 'red' || n.color === 'yellow')
+        .filter(n => walk !== 'new' || !(seen[n.id] ?? []).some(s => s.reviewer === reviewer))
+        .sort((a, b) => {
+            if (a.color !== b.color) return a.color === 'red' ? -1 : 1;
+            const [pa, la] = place(a);
+            const [pb, lb] = place(b);
+            return pa.localeCompare(pb) || la - lb;
+        });
 }

@@ -25,6 +25,10 @@
     --muted: #707070;
     --picked-bg: #FFF4D6;
     --picked-bar: #C08000;
+    --hl-bg: #E4EEFF;
+    --hl-bar: #3060D0;
+    --hl-line-tint: rgba(255, 170, 0, 0.42);
+    --hl-line-bar: #C05800;
     --flag-yellow: #E5B000;
     --flag-red: #C62828;
 }
@@ -896,4 +900,226 @@ tr.note-row > td {
 
 .thread-one + .thread-one {
     margin-top: 4px;
+}
+
+/* ---- the guide and the flag walk ---- */
+
+/* Large and accented, so it is not missed. */
+#guide_bar {
+    position: fixed;
+    bottom: 0;
+    left: calc(var(--tree-w) + var(--tab-w) + 10px);
+    right: 10px;
+    z-index: 8;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 20px;
+    padding: 14px 20px;
+    font-size: 1.25em;
+    background: var(--hl-bg);
+    border: 2px solid var(--hl-bar);
+    border-left-width: 8px;
+    border-bottom: none;
+    border-top-left-radius: 12px;
+    border-top-right-radius: 12px;
+    box-shadow: 0 -4px 16px rgba(32, 72, 168, 0.35);
+}
+
+body.tree-hidden #guide_bar {
+    left: calc(var(--tab-w) + 10px);
+}
+
+#guide_text {
+    flex: 1 1 12em;
+    overflow-wrap: anywhere;
+    margin: 0;
+    font-size: 1.15em;
+    line-height: 1.4;
+}
+
+/* The controls stack in a compact block at the right, a row each: reading
+   and the count, the topic jumps (or the walk's seen mark), back and next,
+   then replay, speech and exit. The text takes the rest of the width. */
+#guide_bar {
+    container-type: inline-size;
+}
+
+#guide_bar .controls {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+#guide_bar .crow {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 6px;
+}
+
+#guide_bar #guide_play_row {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+}
+
+#guide_bar .crow > .tool {
+    padding: 2px 10px;
+    white-space: nowrap;
+}
+
+/* Too narrow a bar for the block beside the text (a phone, a folded
+   phone, a narrow window): the controls flow in wrapped rows under it. */
+@container (max-width: 760px) {
+    #guide_bar .controls {
+        flex: 1 1 100%;
+        flex-flow: row wrap;
+        align-items: center;
+        gap: 8px;
+    }
+
+    #guide_bar .crow:not([hidden]),
+    #guide_bar #guide_play_row,
+    #guide_bar #walk_opts:not([hidden]) {
+        display: contents;
+    }
+}
+
+#guide_bar .tool {
+    font-size: 1em;
+    padding: 4px 12px;
+    border-color: var(--active-border);
+    background: white;
+}
+
+#guide_bar .tool:hover {
+    background: var(--hover);
+}
+
+#guide_bar .tool.active {
+    background: var(--active-bg);
+}
+
+#guide_count {
+    font-family: monospace;
+    font-weight: bold;
+    white-space: nowrap;
+}
+
+#guide_bar .tool:disabled {
+    color: var(--muted);
+    cursor: default;
+    background: none;
+}
+
+#guide_bar #walk_opts {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+}
+
+#walk_opts label {
+    font-size: 0.8em;
+    white-space: nowrap;
+}
+
+#speech_hint {
+    color: var(--muted);
+}
+
+#speech_opts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+#speech_voice {
+    max-width: 16em;
+}
+
+#speech_menu .speaker {
+    width: 1em;
+    height: 1em;
+    vertical-align: -0.12em;
+    fill: currentColor;
+}
+
+/* The speech menu sits at the header's right: its menu opens leftward. */
+#speech_menu > .menu {
+    left: auto;
+    right: 0;
+}
+
+/* A block's buttons to read it aloud: small, beside its heading. */
+.speak {
+    display: inline-flex;
+    gap: 2px;
+    margin-left: 8px;
+    vertical-align: middle;
+    font-size: 0.8rem;
+    font-weight: normal;
+}
+
+.speak .tool,
+#guide_bar .speak .tool {
+    padding: 0 5px;
+    line-height: 1.4;
+    border-color: #b0b0b0;
+}
+
+/* Drawn, not the stop and pause characters: phones show those as colored
+   emoji. */
+.stop-mark, .pause-mark {
+    display: inline-block;
+    width: 0.65em;
+    height: 0.65em;
+}
+
+.stop-mark {
+    background: currentColor;
+}
+
+.pause-mark {
+    box-sizing: border-box;
+    border-left: 0.22em solid currentColor;
+    border-right: 0.22em solid currentColor;
+}
+
+.speak .tool:disabled {
+    color: var(--muted);
+    cursor: default;
+}
+
+
+#header .play {
+    height: var(--ctl-h);
+    border: 1px solid var(--active-border);
+    border-radius: 6px;
+    background: var(--active-bg);
+    color: var(--accent-text);
+    cursor: pointer;
+}
+
+#header .play:disabled {
+    color: var(--muted);
+    cursor: default;
+}
+
+/* The lines a guide step talks about. */
+tr.guide-hl td.src {
+    background-image: linear-gradient(var(--hl-line-tint), var(--hl-line-tint));
+}
+
+tr.guide-hl td.num {
+    box-shadow: inset -5px 0 0 var(--hl-line-bar);
+}
+
+body.guiding #main {
+    padding-bottom: 60vh;
 }

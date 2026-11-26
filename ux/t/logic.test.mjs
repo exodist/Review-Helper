@@ -11,7 +11,7 @@ import {
     identityLine, speechSentences, SPEECH_MAX,
     buildTree, treeEntries, statusClass, parentDirs, changeRuns, fileSegments, blockStatuses, blockAt, rangeOf,
     emptyState, encodeState, decodeState,
-    DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, jsdocToMarkdown, chunkRanges, highlightChunks, splitRuns,
+    DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, jsdocToMarkdown, chunkRanges, highlightChunks, splitRuns, stepState, walkOrder,
 } from '../js/logic.js';
 
 hljs.registerLanguage('perl', perl);
@@ -261,7 +261,7 @@ test('rangeOf: the revisions a choice of commits stands for', () => {
 test('state round trip', () => {
     assert.deepEqual(decodeState('', 3), emptyState(3));
     assert.equal(encodeState(emptyState(3), 3), '');
-    const s = { from: 1, to: 2, mode: 'asis', view: 'diff', path: 'lib/Foo Bar.pm', block: 'Foo->new' };
+    const s = { from: 1, to: 2, mode: 'asis', view: 'diff', path: 'lib/Foo Bar.pm', block: 'Foo->new', step: 3, walk: 'new' };
     const hash = encodeState(s, 3);
     assert.match(hash, /f=lib\/Foo/);
     assert.deepEqual(decodeState('#' + hash, 3), s);
@@ -362,4 +362,22 @@ test('splitRuns: a deleted sub next to a new one is two changes', () => {
     ]);
     assert.equal(splitRuns(runs, [], []).length, 1, 'without breakdowns a run stays whole');
     assert.equal(splitRuns(runs, [{ name: 'files', renamed_from: 'pin', lines: [[10, 11]] }, now[1]], old).length, 2, 'a renamed block stays with what it was');
+});
+
+test('stepState: what a guide step shows', () => {
+    const commits = [{ revision: 'aaa111' }, { revision: 'bbb222' }, { revision: 'ccc333' }];
+    assert.deepEqual(stepState({ path: 'a.pm', block: 'foo' }, commits), { from: 0, to: 2, mode: 'delta', view: 'file', path: 'a.pm', block: 'foo' });
+    assert.deepEqual(stepState({ path: 'a.pm', view: 'diff', commit: 'bbb' }, commits), { from: 1, to: 1, mode: 'delta', view: 'diff', path: 'a.pm', block: null });
+    assert.deepEqual(stepState({}, commits), { from: 0, to: 2, mode: 'delta', view: 'file', path: null, block: null }, 'the summary');
+});
+
+test('walkOrder: red first, then by place; a new walk only what is unseen', () => {
+    const notes = [
+        { id: 'y1', color: 'yellow', anchors: [{ path: 'b.pm', lines: [[5, 5]] }] },
+        { id: 'r1', color: 'red', anchors: [{ path: 'z.pm', lines: [[1, 1]] }] },
+        { id: 'y2', color: 'yellow', anchors: [{ path: 'a.pm', lines: [[9, 9]] }] },
+        { id: 'j1', anchors: [] },
+    ];
+    assert.deepEqual(walkOrder(notes, {}, 'me', 'all').map(n => n.id), ['r1', 'y2', 'y1']);
+    assert.deepEqual(walkOrder(notes, { y2: [{ reviewer: 'me' }] }, 'me', 'new').map(n => n.id), ['r1', 'y1']);
 });

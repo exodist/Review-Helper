@@ -4,6 +4,7 @@
     - The page is a browser of the review's commits: a tree of files and their blocks, and each file as it is with its changes tinted, each able to show its diff in place, or as its diff.
     - A block's documentation opens and closes under a bar over the block, beside it or inlined above it, as its source, its diff or rendered, each block on its own; a renamed block may name its old name.
     - Flags show beside their lines with a panel each, comments go on lines, changes, blocks, documentation, flags or the review, and any change can ask the agent for an explanation.
+    - The guide and the flag walk step through the review in a bar at the bottom of the page, read aloud if asked.
     - The docs tab takes and shows feedback on the documentation, by heading or list item.
     - The page drops the section list: commits have details and notes tabs, files diff, source and docs tabs, and the agent's notes and flags open inline above the lines they explain.
     - Standard version 2: /api/file gives a file's whole rendered POD as docs, and /api/diff no longer takes ?section.

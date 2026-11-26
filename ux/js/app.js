@@ -5,6 +5,8 @@
 import { buildTree, decodeState, encodeState, identityLine, rangeOf, inlineCode, textBlocks, DOC_PLACES, DOC_FORMS } from './logic.js';
 import { renderTree } from './tree.js';
 import { renderView } from './view.js';
+import { setupGuide, afterDraw } from './guide.js';
+import { setupSpeech } from './speech.js';
 
 // Per-browser conveniences. Storage can be unavailable (private mode, blocked
 // site data); the page must still work, so failures fall back to defaults.
@@ -132,6 +134,7 @@ async function apply() {
     try {
         const tree = buildTree((await treeData()).files);
         await Promise.all([renderTree(tree), renderView(tree)]);
+        afterDraw();
     }
     catch (e) {
         showError(e);
@@ -311,6 +314,7 @@ function trackHeader() {
 async function start() {
     trackHeader();
     setupTree();
+    setupSpeech();
     try {
         review = await getJSON('api/review');
     }
@@ -319,6 +323,7 @@ async function start() {
         return;
     }
     setupHeader();
+    setupGuide();
     window.addEventListener('hashchange', apply);
     await apply();
 }

@@ -120,7 +120,7 @@ are never used by the standard, so extensions there cannot collide with it.
 `perl/` is the reference implementation: it reads and checks reviews,
 anchors notes and comments to git, and serves the page. It is a Perl 5.36
 Plack app, shipped as the CPAN distribution `Review-Helper`. The Go backend
-in `go/` is being brought up to the current format.
+in `go/` is a second implementation, a single binary.
 
 Other backends can follow and be checked against `conformance/`.
 `review-helper` picks the backend named by `REVIEW_HELPER_IMPL`, or else the

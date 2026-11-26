@@ -492,6 +492,8 @@ review-helper note <review> [--flag yellow|red] [--kind <kind>] [--path <p> [--r
     --sentence <text> [--detail <text>]
 review-helper comment <review> --body <text> [--author <name>] [--parent <id>]
     [--note <id> | --path <p> [--rev <r>] [--lines 3-5,9] [--block <name>]] [--kind explain]
+review-helper unflag <review> <note> --reason <text> [--author <name>]
+                                           resolve a flag into the journal, archiving its threads
 review-helper check <review>               check the review's files
 review-helper skills path                  print the shipped skills directory
 review-helper version                      print the standard and implementation versions

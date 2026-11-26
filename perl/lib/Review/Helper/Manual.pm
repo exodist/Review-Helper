@@ -89,7 +89,8 @@ its edge drags to resize it.
 B<File> shows the file as it is, each change tinted with a B<diff> toggle
 that shows that change's diff in its place. B<Diff> shows the whole diff,
 unified or side by side. A sub deleted beside a new one shows as its own
-"removed here" line.
+"removed here" line. In delta mode, B<‹ n/N ›> in the file's head steps
+to the previous or next change.
 
 =head2 Documentation
 
@@ -97,7 +98,10 @@ A sub with documentation has a bar over its code, B<Docs for foo>: click it
 to open or close the documentation. Its switches show it B<beside> the code
 or B<inlined> above it, and B<rendered>, as its B<source>, or as its
 B<diff>. Where the documentation sits in the file, a line points to its sub.
-The B<Docs> menu in the header sets the defaults.
+Documentation that belongs to no sub, such as a module's NAME and
+DESCRIPTION, is a section of its own; B<Docs first>, B<Docs second> and
+B<Docs in place> move those sections before the code, after it, or leave
+them where they are. The B<Docs> menu in the header sets the defaults.
 
 =head2 Flags
 
@@ -113,8 +117,10 @@ Click a line number to comment, on that line, the change around it, or the
 whole sub. B<Ask for an explanation> sends it as a request for the agent to
 explain what it is on. Comment on documentation from its bar, on a flag from
 its panel, and on the whole review from the summary. Each thread folds to
-one line under its bar. The summary lists every comment on code, so none is
-lost.
+one line under its bar, and B<archive> hides it; B<Archived (N)> shows
+archived threads again, each with B<restore>. The summary lists every
+comment on code, so none is lost. When the agent resolves a flag it becomes
+a journal entry and its threads are archived.
 
 =head2 The guide and the flag walk
 

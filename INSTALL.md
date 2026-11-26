@@ -8,8 +8,7 @@ one; each has its own install guide:
 | Perl, the reference implementation | [`perl/INSTALL.md`](perl/INSTALL.md) | Perl 5.36 or later, on a perl that can fork |
 | Go | [`go/INSTALL.md`](go/INSTALL.md) | Go 1.26 or later to build; nothing to run |
 
-Every backend also needs git (2.36 or later to see how a merge resolved its
-conflicts) and a web browser.
+Every backend also needs git and a web browser.
 
 ## The `review-helper` command
 
@@ -23,7 +22,7 @@ for the Go one (`go/INSTALL.md`).
 
 ## The agent skills
 
-Each backend ships the nine agent skills. Link each into your agent's skills
+Each backend ships the four agent skills. Link each into your agent's skills
 directory (`~/.claude/skills/` for Claude Code, `~/.agents/skills/` for
 Codex), or ask your agent to do it:
 

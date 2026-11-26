@@ -198,10 +198,15 @@ test('buildTree nests files in directories and marks what changed', () => {
     assert.equal(root.changed, true);
 });
 
-test('treeEntries: A-Z, or what changed first', () => {
+test('treeEntries: A-Z, directories and files mixed, or what changed first', () => {
     const root = buildTree([{ path: 'b.txt' }, { path: 'a.txt' }, { path: 'c.txt', status: 'A' }, { path: 'z/1' }, { path: 'y/2', status: 'M' }]);
-    assert.deepEqual(treeEntries(root, 'az').map(e => e.name), ['y', 'z', 'a.txt', 'b.txt', 'c.txt']);
-    assert.deepEqual(treeEntries(root, 'changed').map(e => e.name), ['y', 'c.txt', 'z', 'a.txt', 'b.txt']);
+    assert.deepEqual(treeEntries(root, 'az').map(e => e.name), ['a.txt', 'b.txt', 'c.txt', 'y', 'z']);
+    assert.deepEqual(treeEntries(root, 'changed').map(e => e.name), ['c.txt', 'y', 'a.txt', 'b.txt', 'z']);
+});
+
+test('treeEntries: a module sits beside its directory, the file first', () => {
+    const root = buildTree(['Role/x.pm', 'Role.pm', 'Map.pm', 'Manual/a.pm', 'Manual.pm', 'Dialect/b.pm', 'DB.pm', '.perltidyrc'].map(path => ({ path })));
+    assert.deepEqual(treeEntries(root, 'az').map(e => e.name), ['.perltidyrc', 'DB.pm', 'Dialect', 'Manual.pm', 'Manual', 'Map.pm', 'Role.pm', 'Role']);
 });
 
 test('statusClass and parentDirs', () => {

@@ -237,14 +237,19 @@ export function buildTree(files) {
     return root;
 }
 
-// A directory's entries in the order the tree shows them: directories, then
-// files, each A-Z; in 'changed' order, what changed comes first.
+// A directory's entries in the order the tree shows them: directories and
+// files mixed, A-Z by name without a file's extension, so Foo.pm and Foo/
+// sit together (the file first); in 'changed' order, what changed comes
+// first.
 export function treeEntries(dir, order) {
-    const byName = (a, b) => a.name.localeCompare(b.name);
-    const dirs = dir.dirs.map(d => ({ dir: d, name: d.name, changed: d.changed })).sort(byName);
-    const files = dir.files.map(f => ({ file: f, name: f.name, changed: !!f.status })).sort(byName);
-    if (order !== 'changed') return [...dirs, ...files];
-    return [...dirs.filter(e => e.changed), ...files.filter(e => e.changed), ...dirs.filter(e => !e.changed), ...files.filter(e => !e.changed)];
+    const stem = e => (e.file ? e.name.replace(/(?<=.)\.[^.]*$/, '') : e.name);
+    const byName = (a, b) => stem(a).localeCompare(stem(b)) || (a.file ? 0 : 1) - (b.file ? 0 : 1) || a.name.localeCompare(b.name);
+    const entries = [
+        ...dir.dirs.map(d => ({ dir: d, name: d.name, changed: d.changed })),
+        ...dir.files.map(f => ({ file: f, name: f.name, changed: !!f.status })),
+    ].sort(byName);
+    if (order !== 'changed') return entries;
+    return [...entries.filter(e => e.changed), ...entries.filter(e => !e.changed)];
 }
 
 // The tree color for a file status.

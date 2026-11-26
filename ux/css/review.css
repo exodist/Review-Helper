@@ -213,6 +213,44 @@ body:not(.tree-hidden) #tree_open {
     padding-left: 4px;
 }
 
+/* Faint dotted lines join each entry to the directory, or file, holding it:
+   a line down from the parent's twisty, and a short one across to each
+   entry; the last entry's line stops at it. */
+.tree-list .tree-list {
+    margin-left: 11px;
+    padding-left: 10px;
+}
+
+.tree-list .tree-list > li {
+    position: relative;
+}
+
+.tree-list .tree-list > li::before,
+.tree-list .tree-list > li::after {
+    content: '';
+    position: absolute;
+    left: -10px;
+    border: 0 dotted #A8B0BA;
+    pointer-events: none;
+}
+
+.tree-list .tree-list > li::before {
+    top: 0;
+    bottom: 0;
+    border-left-width: 1px;
+}
+
+.tree-list .tree-list > li:last-child::before {
+    bottom: auto;
+    height: 0.75em;
+}
+
+.tree-list .tree-list > li::after {
+    top: 0.75em;
+    width: 8px;
+    border-top-width: 1px;
+}
+
 .node {
     display: block;
     width: 100%;

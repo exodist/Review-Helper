@@ -195,8 +195,10 @@ mode, the view, the file and the block; back, forward and reload restore it.
 ### Tree
 
 On the left, under a **Summary** node that goes back to the commits shown:
-directories, then files, each A–Z at every level, or in
-changed-first order what changed first. In delta mode files are colored by
+directories and files mixed, A–Z at every level by name without a file's
+extension (so `Foo.pm` sits just above `Foo/`), or in changed-first order
+what changed first. Faint dotted lines join each entry to what holds it. In
+delta mode files are colored by
 what the commits did (added green, deleted red, changed or renamed blue,
 unchanged black), deleted files are listed, and a directory holding any
 change is blue and starts open. Directories open and close by hand. The file

@@ -108,7 +108,8 @@ The review: what it covers, and every record in it.
       "notes": [ { "id": "...", ...note } ],
       "discussion": [ { "id": "...", ...comment } ],
       "guide": [ ...step ],
-      "seen": { "<note id>": [ { "reviewer": "...", "time": 1700000000 } ] }
+      "seen": { "<note id>": [ { "reviewer": "...", "time": 1700000000 } ] },
+      "seen_files": { "<blob>": [ { "reviewer": "...", "time": 1700000000 } ] }
     }
 
 - `review` is `review.json` as written, with the review's `name`.
@@ -126,6 +127,8 @@ The review: what it covers, and every record in it.
   left out is not an error; `review-helper check` ([CLI.md](CLI.md)) names
   the problem, and a backend may log which file it skipped.
 - `seen` is every reviewer's seen marks, by note id.
+- `seen_files` is every reviewer's viewed file contents, by blob
+  ([FORMAT.md](FORMAT.md), "`seen/<reviewer>.json`").
 
 ### `GET /api/tree?rev=R&base=B`
 
@@ -232,6 +235,14 @@ reviewer and the time in its `archived`, restoring clears it. Returns `{}`;
 Mark a note seen, or not, by the reviewer: `{"note": "<id>", "seen": true}`.
 A mark already there keeps its time. Returns `{"seen": [{reviewer, time}]}`
 for that note. 404 for an unknown note.
+
+Or mark a file content viewed, or not: `{"file": "<blob>", "seen": true}`,
+the blob a whole content id (git: 40 or 64 hex digits). The page marks the
+content it shows of a file when it opens it: the blob at the last revision
+shown, or for a deleted file its blob before. A mark already there keeps
+its time. Returns `{"seen": [{reviewer, time}]}` for that blob. 404 when
+the blob is no file content in the repository; 400 when `note` is given
+too.
 
 ## Extensions
 

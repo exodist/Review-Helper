@@ -26,8 +26,8 @@ One package per real boundary, under `internal/`:
   review, reading records and writing files (pretty-printed, sorted keys,
   renamed into place), `target.go` resolving `base` and `head`, `edit.go`
   anchors (lines past a file's end refused), line lists, comment edits,
-  archiving, `unflag` and seen marks. `Store.Log`, when set, gets each
-  file (or guide step) left out because it does not parse.
+  archiving, `unflag`, seen marks and viewed files. `Store.Log`, when set,
+  gets each file (or guide step) left out because it does not parse.
 - `internal/check/`: `review-helper check`, the problems Perl's
   `Review::Helper::Check` reports, with its messages.
 - `internal/server/`: the HTTP API (`standards/API.md`) on a
@@ -134,16 +134,17 @@ it tests:
 - `store/store_test.go`: finding a review (by name, by directory, from a
   linked worktree), the target, record order and what is left out,
   written files' layout, every rewrite keeping unknown fields, `unflag`
-  leaving archived threads as they are, comment edits, seen marks,
-  breakdowns, files left out and logged, anchors and lines past a file's
-  end, line lists, reviewer file names, and the `Range` and `Time` types.
+  leaving archived threads as they are, comment edits, seen marks and
+  viewed files, breakdowns, files left out and logged, anchors and lines
+  past a file's end, line lists, reviewer file names, and the `Range` and
+  `Time` types.
 - `check/check_test.go`: every problem `check` reports, with its message,
   line ranges, a comment's block when its breakdown does not parse, and
   counting only text contents.
 - `server/server_test.go`: the access layer's Host check, token, cookie
-  and POST checks, paths and static files, internal errors' details,
-  decoding text that is not UTF-8, and `docs` for Perl files only, on
-  both sides, and none without a renderer.
+  and POST checks, marking a file content viewed, paths and static files,
+  internal errors' details, decoding text that is not UTF-8, and `docs`
+  for Perl files only, on both sides, and none without a renderer.
 - `kind/kind_test.go`: kinds by extension, name and `#!` line, and what
   is text.
 - `podhtml/podhtml_test.go`: rendering through perl (skipped without perl

@@ -1,12 +1,14 @@
 package server
 
-// The write routes: comments, their edits, archived threads and seen marks.
+// The write routes: comments, their edits, archived threads, seen marks
+// and viewed file contents.
 // Each records the server's reviewer.
 
 import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -40,9 +42,12 @@ type commentEdit struct {
 	Status *string `json:"status"`
 }
 
+// seenChange marks a note seen, or a file content viewed. Its ids are
+// read raw, so a field given as null still counts as given.
 type seenChange struct {
-	Note *string `json:"note"`
-	Seen *bool   `json:"seen"`
+	Note json.RawMessage `json:"note"`
+	File json.RawMessage `json:"file"`
+	Seen *bool           `json:"seen"`
 }
 
 type archiveChange struct {
@@ -181,16 +186,19 @@ func (s *Server) editComment(w http.ResponseWriter, r *http.Request) error {
 	return writeJSON(w, http.StatusOK, struct{}{})
 }
 
-// setSeen marks a note seen by the reviewer, or not, and sends who has
-// seen it.
+// setSeen marks a note seen by the reviewer, or a file content viewed, or
+// not, and sends who has.
 func (s *Server) setSeen(w http.ResponseWriter, r *http.Request) error {
 	var in seenChange
 	if err := decodeBody(r, &in); err != nil {
 		return err
 	}
-	id := ""
-	if in.Note != nil {
-		id = *in.Note
+	if in.File != nil {
+		return s.setSeenFile(w, in)
+	}
+	id, err := givenText(in.Note, "note")
+	if err != nil {
+		return err
 	}
 	if _, err := s.store.Note(id); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -208,7 +216,58 @@ func (s *Server) setSeen(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	marks := seen[id]
+	return sendMarks(w, seen[id])
+}
+
+// fileID is a whole blob id: 40 hex digits, or 64.
+var fileID = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
+// setSeenFile marks a file content (a blob in the repository) viewed by
+// the reviewer, or not.
+func (s *Server) setSeenFile(w http.ResponseWriter, in seenChange) error {
+	if in.Note != nil {
+		return badRequest("Give 'note' or 'file', not both")
+	}
+	blob, err := givenText(in.File, "file")
+	if err != nil {
+		return err
+	}
+	ok := false
+	if fileID.MatchString(blob) {
+		if ok, err = s.store.Repo().HasBlob(blob); err != nil {
+			return err
+		}
+	}
+	if !ok {
+		return notFound("No content '%s'", blob)
+	}
+	if in.Seen == nil {
+		return badRequest("'seen' must be true or false")
+	}
+	if err := s.store.SetSeenFile(s.identity.Reviewer, blob, *in.Seen); err != nil {
+		return err
+	}
+	seen, err := s.store.SeenFiles()
+	if err != nil {
+		return err
+	}
+	return sendMarks(w, seen[blob])
+}
+
+// givenText reads a text field read raw: none or null is "".
+func givenText(raw json.RawMessage, name string) (string, error) {
+	var text string
+	if raw == nil || string(raw) == "null" {
+		return "", nil
+	}
+	if err := json.Unmarshal(raw, &text); err != nil {
+		return "", badRequest("'%s' has the wrong type", name)
+	}
+	return text, nil
+}
+
+// sendMarks sends who has seen something: {"seen": [{reviewer, time}]}.
+func sendMarks(w http.ResponseWriter, marks []store.SeenMark) error {
 	if marks == nil {
 		marks = []store.SeenMark{}
 	}

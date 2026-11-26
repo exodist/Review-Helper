@@ -84,6 +84,13 @@ colored the same way; a sub the agent marked as renamed shows its old name.
 Badges count flags. The tree closes and opens with the tab on its edge, and
 its edge drags to resize it.
 
+A file you have not looked at yet is bold, and so is every directory with
+such a file under it. Opening a file marks what it shows as viewed, and the
+bold goes. A view is of the file's content: when a later commit changes the
+file, its new content is bold again, and a single commit shows a file bold
+until you have viewed it as that commit left it. Views are yours, kept with
+the review, so they last across reloads and other reviewers keep their own.
+
 =head2 A file
 
 B<File> shows the file as it is, each change tinted with a B<diff> toggle
@@ -145,8 +152,8 @@ labeled so.
 
 =head2 Who is reviewing
 
-The page records who you are on the comments and seen marks you make, so a
-review passed between several people says who left what.
+The page records who you are on the comments, seen marks and views you
+make, so a review passed between several people says who left what.
 By default you are C<< Name <email> >> from git's C<user.name> and
 C<user.email> for the repository, or your login name when git has neither
 (C<unknown> when there is no login name either). Set

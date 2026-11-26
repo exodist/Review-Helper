@@ -12,7 +12,7 @@ import {
     buildTree, treeEntries, statusClass, parentDirs, changeRuns, fileSegments, blockStatuses, blockAt, rangeOf,
     emptyState, encodeState, decodeState,
     DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, jsdocToMarkdown, chunkRanges, highlightChunks, splitRuns, stepState, walkOrder, DOC_ORDERS, arrangeGroups, dropDocGaps, docStatus,
-    webLink, podModulePath, sectionBlock, moduleUrl,
+    webLink, podModulePath, sectionBlock, moduleUrl, viewedBlobs, shownBlob, fileViewed, unviewedPaths,
 } from '../js/logic.js';
 
 hljs.registerLanguage('perl', perl);
@@ -494,4 +494,40 @@ test('moduleUrl: a module on the web, at a section', () => {
     assert.equal(moduleUrl('Foo::Bar'), 'https://metacpan.org/pod/Foo::Bar');
     assert.equal(moduleUrl('Foo::Bar', 'Two words & more'), 'https://metacpan.org/pod/Foo::Bar#Two%20words%20%26%20more');
     assert.equal(moduleUrl('Odd/Name#x'), 'https://metacpan.org/pod/Odd%2FName%23x');
+});
+
+test('viewedBlobs: the contents this reviewer has viewed, not others\' views', () => {
+    const seen = { b1: [{ reviewer: 'me', time: 1 }], b2: [{ reviewer: 'you', time: 2 }], b3: [{ reviewer: 'you' }, { reviewer: 'me' }], b4: [] };
+    assert.deepEqual([...viewedBlobs(seen, 'me')].sort(), ['b1', 'b3']);
+    assert.deepEqual([...viewedBlobs(undefined, 'me')], [], 'none given');
+});
+
+test('shownBlob and fileViewed: a file\'s content as shown, a deleted one\'s from before', () => {
+    const old = new Map([['gone.txt', 'old1']]);
+    assert.equal(shownBlob({ path: 'a.txt', blob: 'b1' }, old), 'b1');
+    assert.equal(shownBlob({ path: 'gone.txt', status: 'D' }, old), 'old1', 'a deleted file: its content before');
+    assert.equal(shownBlob({ path: 'gone.txt', status: 'D' }, null), null, 'not known');
+
+    const viewed = new Set(['b1', 'old1']);
+    assert.equal(fileViewed({ path: 'a.txt', blob: 'b1' }, viewed, old), true);
+    assert.equal(fileViewed({ path: 'a.txt', blob: 'b2' }, viewed, old), false, 'new content is not viewed');
+    assert.equal(fileViewed({ path: 'gone.txt', status: 'D' }, viewed, old), true);
+    assert.equal(fileViewed({ path: 'gone.txt', status: 'D' }, new Set(), old), false);
+    assert.equal(fileViewed({ path: 'x', status: 'D' }, new Set(), null), true, 'nothing known to view');
+});
+
+test('unviewedPaths: unviewed files, and every directory above one', () => {
+    const root = buildTree([
+        { path: 'README', blob: 'r' },
+        { path: 'lib/A.pm', blob: 'a' },
+        { path: 'lib/deep/B.pm', blob: 'b' },
+        { path: 't/a.t', blob: 't' },
+        { path: 'old/gone.txt', status: 'D' },
+    ]);
+    const old = new Map([['old/gone.txt', 'g']]);
+    assert.deepEqual([...unviewedPaths(root, new Set(['r', 'a', 't', 'g']), old)].sort(), ['lib', 'lib/deep', 'lib/deep/B.pm']);
+    assert.deepEqual([...unviewedPaths(root, new Set(['r', 'b', 't']), old)].sort(), ['lib', 'lib/A.pm', 'old', 'old/gone.txt'],
+        'a directory is unviewed while anything under it is, and only those above');
+    assert.deepEqual([...unviewedPaths(root, new Set(['r', 'a', 'b', 't', 'g']), old)], [], 'all viewed');
+    assert.deepEqual([...unviewedPaths(root, new Set(), old)].sort(), ['README', 'lib', 'lib/A.pm', 'lib/deep', 'lib/deep/B.pm', 'old', 'old/gone.txt', 't', 't/a.t']);
 });

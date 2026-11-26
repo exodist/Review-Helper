@@ -711,6 +711,46 @@ export function walkOrder(notes, seen, reviewer, walk) {
         });
 }
 
+// The file contents a reviewer has viewed, as a set of blobs, from every
+// reviewer's marks (seen_files: blob => [{ reviewer }]).
+export function viewedBlobs(seenFiles, reviewer) {
+    return new Set(Object.entries(seenFiles ?? {}).filter(([, marks]) => marks.some(m => m.reviewer === reviewer)).map(([blob]) => blob));
+}
+
+// The content a file in the tree shows: its blob at the revision shown, or
+// for a deleted file, its blob before (oldBlobs: path => blob); null when
+// neither is known.
+export function shownBlob(file, oldBlobs) {
+    return file.blob ?? oldBlobs?.get(file.path) ?? null;
+}
+
+// Whether the reviewer has viewed the content a file shows. A file whose
+// content is not known has nothing to view, so it counts as viewed.
+export function fileViewed(file, viewed, oldBlobs) {
+    const blob = shownBlob(file, oldBlobs);
+    return !blob || viewed.has(blob);
+}
+
+// The paths in a tree (buildTree) not yet viewed: each file whose shown
+// content the reviewer has not viewed, and each directory with such a file
+// anywhere under it.
+export function unviewedPaths(root, viewed, oldBlobs) {
+    const paths = new Set();
+    const walk = dir => {
+        let any = false;
+        for (const f of dir.files) {
+            if (fileViewed(f, viewed, oldBlobs)) continue;
+            paths.add(f.path);
+            any = true;
+        }
+        for (const d of dir.dirs) if (walk(d)) any = true;
+        if (any && dir.path !== '') paths.add(dir.path);
+        return any;
+    };
+    walk(root);
+    return paths;
+}
+
 // Where a file's documentation goes: first, before the code; second, after
 // it; or in place. Free-standing docs sections and the lines pointing to a
 // block's docs move; a block's code, with its own docs, stays.

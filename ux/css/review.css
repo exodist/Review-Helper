@@ -286,6 +286,12 @@ body:not(.tree-hidden) #tree_open {
     font-weight: bold;
 }
 
+/* A file whose content shown the reviewer has not viewed, and every
+   directory above one. */
+.node.unviewed {
+    font-weight: bold;
+}
+
 .twisty {
     display: inline-block;
     width: 1em;

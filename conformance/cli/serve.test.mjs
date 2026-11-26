@@ -84,6 +84,7 @@ test('serve prints the URL first, and GET /api/review gives the review and its r
         assert.deepEqual(r.discussion.map(d => [d.id, d.body, d.author]), [[reply, 'Why?', 'Ann']]);
         assert.deepEqual(r.guide, []);
         assert.deepEqual(r.seen, {});
+        assert.deepEqual(r.seen_files, {});
     });
 });
 
@@ -404,6 +405,40 @@ test('POST /api/seen marks a note seen by the reviewer, keeping the first time, 
         assert.deepEqual(ok(await post(url, 'api/seen', { note: s.flag, seen: false }), 'unmark it').seen, []);
         assert.deepEqual(ok(await get(url, 'api/review'), 'GET /api/review').seen[s.flag] ?? [], []);
         errorOf(await post(url, 'api/seen', { note: 'no-such-note', seen: true }), 404, 'an unknown note');
+    });
+});
+
+test('POST /api/seen marks a file content viewed by the reviewer, by blob, or not', { timeout: TIMEOUT }, async () => {
+    const s = setUp();
+    const blob = blobAt(s.dir, s.head, 'lib/a.txt');
+    const before = blobAt(s.dir, s.start, 'lib/a.txt');
+    const file = path.join(s.rdir, 'seen', 'Tess-Tester-tess-example.com.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ reviewer: REVIEWER, notes: { [s.flag]: 1764000000 }, x_extra: { kept: true } }));
+    await withServer(s.dir, ['serve', 'r'], async url => {
+        const first = ok(await post(url, 'api/seen', { file: blob, seen: true }), 'view it').seen;
+        assert.equal(first.length, 1);
+        assert.equal(first[0].reviewer, REVIEWER);
+        assert.ok(Number.isInteger(first[0].time));
+        await sleep(1100);
+        assert.deepEqual(ok(await post(url, 'api/seen', { file: blob, seen: true }), 'view it again').seen, first, 'a mark already there keeps its time');
+
+        assert.deepEqual(readJson(file), { reviewer: REVIEWER, notes: { [s.flag]: 1764000000 }, files: { [blob]: first[0].time }, x_extra: { kept: true } },
+            'seen/<reviewer>.json holds it beside the note marks, keeping fields it does not know');
+        const r = ok(await get(url, 'api/review'), 'GET /api/review');
+        assert.deepEqual(r.seen_files, { [blob]: first }, 'every reviewer\'s viewed contents, by blob');
+        assert.deepEqual(r.seen, { [s.flag]: [{ reviewer: REVIEWER, time: 1764000000 }] }, 'the note marks as they were');
+        assert.equal(r.seen_files[before], undefined, 'the file\'s content before is not viewed');
+
+        assert.deepEqual(ok(await post(url, 'api/seen', { file: blob, seen: false }), 'not viewed').seen, []);
+        assert.deepEqual(ok(await get(url, 'api/review'), 'GET /api/review').seen_files[blob] ?? [], []);
+        assert.deepEqual(readJson(file).x_extra, { kept: true });
+
+        errorOf(await post(url, 'api/seen', { file: 'f'.repeat(40), seen: true }), 404, 'a blob not in the repository');
+        errorOf(await post(url, 'api/seen', { file: blob.slice(0, 12), seen: true }), 404, 'part of a blob id');
+        errorOf(await post(url, 'api/seen', { file: s.head, seen: true }), 404, 'a commit, no file content');
+        errorOf(await post(url, 'api/seen', { file: blob }), 400, 'no seen');
+        errorOf(await post(url, 'api/seen', { file: blob, note: s.flag, seen: true }), 400, 'a note and a file');
     });
 });
 

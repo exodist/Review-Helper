@@ -207,6 +207,26 @@ func (s *Store) Seen() (map[string][]SeenMark, error) {
 	return seen, nil
 }
 
+// SeenFiles is every reviewer's viewed file contents, by blob.
+func (s *Store) SeenFiles() (map[string][]SeenMark, error) {
+	files, err := jsonFiles(filepath.Join(s.Dir, seenDir))
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string][]SeenMark{}
+	for _, file := range files {
+		var marks viewedFile
+		if err := readObject(file, &marks); err != nil {
+			s.skipped(err)
+			continue
+		}
+		for _, blob := range slices.Sorted(maps.Keys(marks.Files)) {
+			seen[blob] = append(seen[blob], SeenMark{Reviewer: marks.Reviewer, Time: marks.Files[blob]})
+		}
+	}
+	return seen, nil
+}
+
 // AddNote writes a new note and returns its id.
 func (s *Store) AddNote(n Note) (string, error) {
 	n.ID = newID()

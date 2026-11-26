@@ -33,6 +33,7 @@ type reviewResponse struct {
 	Discussion      []commentRecord             `json:"discussion"`
 	Guide           []store.Step                `json:"guide"`
 	Seen            map[string][]store.SeenMark `json:"seen"`
+	SeenFiles       map[string][]store.SeenMark `json:"seen_files"`
 }
 
 // reviewInfo is review.json as written, with the review's name.
@@ -111,6 +112,10 @@ func (s *Server) review(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	seenFiles, err := s.store.SeenFiles()
+	if err != nil {
+		return err
+	}
 	res := reviewResponse{
 		StandardVersion: version.Standard,
 		Review:          reviewInfo{Name: s.store.Name, Title: rv.Title, Base: rv.Base, Head: rv.Head},
@@ -120,6 +125,7 @@ func (s *Server) review(w http.ResponseWriter, r *http.Request) error {
 		Discussion:      make([]commentRecord, 0, len(comments)),
 		Guide:           guide,
 		Seen:            seen,
+		SeenFiles:       seenFiles,
 	}
 	for _, n := range notes {
 		res.Notes = append(res.Notes, noteRecord{ID: n.ID, Note: n})

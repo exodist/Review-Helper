@@ -179,6 +179,44 @@ func TestPostChecks(t *testing.T) {
 	}
 }
 
+func TestSeenFile(t *testing.T) {
+	s, dir := newServer(t, Config{})
+	blob := testrepo.Git(t, dir, "rev-parse", "main:a.txt")
+	commit := testrepo.Git(t, dir, "rev-parse", "main")
+	tests := []struct {
+		name, body string
+		want       int
+		viewers    int // who has viewed blob, after
+	}{
+		{"viewed", `{"file":"` + blob + `","seen":true}`, 200, 1},
+		{"viewed again", `{"file":"` + blob + `","seen":true}`, 200, 1},
+		{"not viewed", `{"file":"` + blob + `","seen":false}`, 200, 0},
+		{"a blob not in the repository", `{"file":"` + strings.Repeat("f", 40) + `","seen":true}`, 404, 0},
+		{"part of a blob id", `{"file":"` + blob[:12] + `","seen":true}`, 404, 0},
+		{"a commit", `{"file":"` + commit + `","seen":true}`, 404, 0},
+		{"null", `{"file":null,"seen":true}`, 404, 0},
+		{"seen is no boolean", `{"file":"` + blob + `"}`, 400, 0},
+		{"a note too", `{"file":"` + blob + `","note":"flag","seen":true}`, 400, 0},
+	}
+	for _, tt := range tests {
+		res := s.do(request{method: http.MethodPost, url: "/api/seen", contentType: "application/json", body: tt.body})
+		got := body(t, res)
+		if res.StatusCode != tt.want {
+			t.Errorf("%s: %d %s, want %d", tt.name, res.StatusCode, got, tt.want)
+			continue
+		}
+		var review struct {
+			SeenFiles map[string][]store.SeenMark `json:"seen_files"`
+		}
+		if err := json.Unmarshal([]byte(body(t, s.do(request{url: "/api/review"}))), &review); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(review.SeenFiles[blob]); n != tt.viewers || (n == 1 && review.SeenFiles[blob][0].Reviewer != ann) {
+			t.Errorf("%s: viewed by %v", tt.name, review.SeenFiles[blob])
+		}
+	}
+}
+
 func TestPaths(t *testing.T) {
 	s, _ := newServer(t, Config{})
 	tests := []struct {

@@ -273,6 +273,35 @@ async function tree() {
     await waitFor(`${S(['Basket.pm', 'Foo.pm', 'Foo/', 'New.pm', 'Util.pm'])}.join() === [...${dirList('lib')}.children].map(li => li.querySelector(':scope > button').firstChild.textContent).join()`);
 }
 
+// Files not viewed are bold, and every directory above one; opening a file
+// marks the content shown viewed, on the server, by blob.
+async function viewed() {
+    await load();
+    const unviewed = btn => js(`(b => !!b && b.classList.contains('unviewed') && Number(getComputedStyle(b).fontWeight) >= 600)(${btn})`);
+    const plain = btn => js(`(b => !!b && !b.classList.contains('unviewed'))(${btn})`);
+    check('a file not yet opened is bold', await unviewed(fileBtn('js/util.js')) && await unviewed(fileBtn('lib/Util.pm')));
+    check('a directory holding one is bold', await unviewed(dirBtn('js')) && await unviewed(dirBtn('lib')));
+    await openFile('js/util.js');
+    check('opening a file unbolds it', await waitFor(`(b => !!b && !b.classList.contains('unviewed'))(${fileBtn('js/util.js')})`));
+    check('and its directory, with nothing else under it unviewed', await plain(dirBtn('js')) && await unviewed(dirBtn('lib')));
+    const blob = await js(`fetch('api/tree?rev=feature').then(r => r.json()).then(t => t.files.find(f => f.path === 'js/util.js').blob)`);
+    check('the server holds the content viewed, by blob', await waitFor(`fetch('api/review').then(r => r.json()).then(r => (r.seen_files?.[${S(blob)}] ?? []).some(s => s.reviewer === ${S(REVIEWER)}))`));
+
+    await openFile('gone.txt');
+    check('a deleted file is viewed by its content before', await waitFor(`(b => !!b && !b.classList.contains('unviewed'))(${fileBtn('gone.txt')})`));
+    await openFile('data.bin');
+    await waitFor(`(b => !!b && !b.classList.contains('unviewed'))(${fileBtn('data.bin')})`);
+
+    await load();
+    check('a reload keeps them unbold', await plain(fileBtn('js/util.js')) && await plain(dirBtn('js')) && await plain(fileBtn('gone.txt')) && await plain(fileBtn('data.bin')));
+    await load('#c=0-0');
+    check('another content of a file is not viewed: one commit shows its own', await waitFor(`(b => !!b && b.classList.contains('unviewed'))(${fileBtn('data.bin')})`)
+        && await plain(fileBtn('js/util.js')));
+    await load('#m=asis');
+    check('as is, unviewed files are bold too', await unviewed(fileBtn('README.md')) && await plain(fileBtn('data.bin')));
+    await load();
+}
+
 async function walk() {
     await js(`${q('#walk_new')}.click()`);
     check('Walk new starts at the first unseen flag, red first',
@@ -733,7 +762,7 @@ try {
 
     await send('Page.navigate', { url });
     check('the printed URL opens the page', await waitFor(drawn, 5000) && await js('location.pathname') === '/', await js('location.href'));
-    for (const part of [header, summary, tree, walk, guide, fileView, stepper, docs, docLinks, flags, comments, commits, restore, otherFiles]) {
+    for (const part of [header, summary, tree, viewed, walk, guide, fileView, stepper, docs, docLinks, flags, comments, commits, restore, otherFiles]) {
         try {
             await part();
         }

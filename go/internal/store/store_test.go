@@ -255,6 +255,56 @@ func TestSeen(t *testing.T) {
 	}
 }
 
+func TestSeenFiles(t *testing.T) {
+	f := newFixture(t)
+	s := f.open(t, "range")
+	b1 := testrepo.Git(t, f.dir, "rev-parse", f.c1+":a.txt")
+	b2 := testrepo.Git(t, f.dir, "rev-parse", f.c2+":a.txt")
+	testrepo.Write(t, f.dir, "reviews/range/seen/Cat.json", `{"reviewer":"Cat","notes":{"n1":5}}`)
+
+	tests := []struct {
+		name   string
+		who    string
+		blob   string
+		seen   bool
+		viewed map[string][]string // blob => who has viewed it, after
+	}{
+		{"a content viewed", "Cat", b1, true, map[string][]string{b1: {"Cat"}}},
+		{"by another reviewer", "Ann <ann@example.com>", b1, true, map[string][]string{b1: {"Ann <ann@example.com>", "Cat"}}},
+		{"another content of the file", "Cat", b2, true, map[string][]string{b1: {"Ann <ann@example.com>", "Cat"}, b2: {"Cat"}}},
+		{"not viewed again", "Cat", b1, false, map[string][]string{b1: {"Ann <ann@example.com>"}, b2: {"Cat"}}},
+	}
+	for _, tt := range tests {
+		if err := s.SetSeenFile(tt.who, tt.blob, tt.seen); err != nil {
+			t.Fatalf("%s: %v", tt.name, err)
+		}
+		seen, err := s.SeenFiles()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string][]string{}
+		for blob, marks := range seen {
+			for _, m := range marks {
+				got[blob] = append(got[blob], m.Reviewer)
+			}
+		}
+		if !reflect.DeepEqual(got, tt.viewed) {
+			t.Errorf("%s: %v, want %v", tt.name, got, tt.viewed)
+		}
+	}
+
+	first, _ := s.SeenFiles()
+	if err := s.SetSeenFile("Cat", b2, true); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := s.SeenFiles(); again[b2][0] != first[b2][0] {
+		t.Errorf("a mark already there keeps its time: %v, was %v", again[b2], first[b2])
+	}
+	if seen, _ := s.Seen(); len(seen["n1"]) != 1 || seen["n1"][0].Time != 5 {
+		t.Errorf("the note marks beside them are kept: %v", seen)
+	}
+}
+
 func TestBreakdown(t *testing.T) {
 	f := newFixture(t)
 	s := f.open(t, "range")
@@ -334,6 +384,7 @@ func TestRewritesKeepUnknownFields(t *testing.T) {
 	write("discussion/c3.json", `{"author":"Ann","body":"Old.","x_tool":"c","time":3,"archived":{"by":"Bob","time":4,"x_why":"done"}}`)
 	write("seen/Ann.json", `{"reviewer":"Ann","notes":{"old":5},"x_tool":"d"}`)
 	body := "Hmm!"
+	blob := testrepo.Git(t, f.dir, "rev-parse", f.c2+":a.txt")
 
 	tests := []struct {
 		name   string
@@ -348,6 +399,8 @@ func TestRewritesKeepUnknownFields(t *testing.T) {
 		{"restoring", func() error { return s.SetArchived("c3", "Ann", true) }, "discussion/c3.json", []string{"x_tool", "body"}},
 		{"a seen mark", func() error { return s.SetSeen("Ann", "flag", true) }, "seen/Ann.json", []string{"x_tool"}},
 		{"a seen mark cleared", func() error { return s.SetSeen("Ann", "flag", false) }, "seen/Ann.json", []string{"x_tool", "reviewer"}},
+		{"a file viewed", func() error { return s.SetSeenFile("Ann", blob, true) }, "seen/Ann.json", []string{"x_tool", "notes"}},
+		{"a file not viewed", func() error { return s.SetSeenFile("Ann", blob, false) }, "seen/Ann.json", []string{"x_tool", "notes", "reviewer"}},
 	}
 	read := func(rel string) map[string]json.RawMessage {
 		t.Helper()
@@ -414,6 +467,7 @@ func TestLeftOutFilesAreLogged(t *testing.T) {
 	testrepo.Write(t, f.dir, "reviews/range/notes/broken.json", "{")
 	testrepo.Write(t, f.dir, "reviews/range/discussion/typed.json", `{"author":"Ann","body":5}`)
 	testrepo.Write(t, f.dir, "reviews/range/seen/Ann.json", `{"reviewer":"Ann","notes":[]}`)
+	testrepo.Write(t, f.dir, "reviews/range/seen/Bob.json", `{"reviewer":"Bob","files":[]}`)
 	testrepo.Write(t, f.dir, "reviews/breakdowns/"+blob+".json", `[{"name":5}]`)
 
 	tests := []struct {
@@ -425,6 +479,7 @@ func TestLeftOutFilesAreLogged(t *testing.T) {
 		{name: "a note", read: func() (int, error) { n, err := s.Notes(); return len(n), err }, logged: "notes/broken.json"},
 		{name: "a comment", read: func() (int, error) { c, err := s.Discussion(); return len(c), err }, logged: "discussion/typed.json"},
 		{name: "a seen file", read: func() (int, error) { m, err := s.Seen(); return len(m), err }, logged: "seen/Ann.json"},
+		{name: "a seen file's viewed files", read: func() (int, error) { m, err := s.SeenFiles(); return len(m), err }, logged: "seen/Bob.json"},
 		{name: "a breakdown", read: func() (int, error) { b, err := s.Breakdown(blob); return len(b), err }, logged: blob + ".json"},
 		{name: "a guide that is no list", guide: `{"commentary":"Hi."}`, read: func() (int, error) { g, err := s.Guide(); return len(g), err }, logged: "guide.json:"},
 		{name: "a guide that is no JSON", guide: `[`, read: func() (int, error) { g, err := s.Guide(); return len(g), err }, logged: "guide.json:"},

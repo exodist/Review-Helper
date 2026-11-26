@@ -32,7 +32,7 @@ answers ([API.md](../standards/API.md)):
   exact line counting changed text file contents and those without a
   breakdown (binary files and images not counted); and one review per
   problem the format names (in `review.json`, notes, the discussion,
-  `guide.json` and breakdowns) fails, with the problems on standard error.
+  `guide.json`, a reviewer's viewed files and breakdowns) fails, with the problems on standard error.
 - `serve`: the URL it prints; `GET /api/review`, `/api/tree`, `/api/file`
   and `/api/content` (a directory is 404, an unsafe `old_path` 400); a
   broken review still loading (a `guide.json` or breakdown that does not
@@ -40,8 +40,9 @@ answers ([API.md](../standards/API.md)):
   sends them, only as the standard allows; the page and its assets; the
   local access layer's
   host check, JSON-only and same-origin POSTs; and `POST /api/comment`,
-  `/api/comment/ID`, `/api/archive` and `/api/seen`, written as the page
-  writes them, keeping fields the server does not know.
+  `/api/comment/ID`, `/api/archive` and `/api/seen` (a note seen, a file
+  content viewed by its blob), written as the page writes them, keeping
+  fields the server does not know.
 
 Each test builds scratch git repositories with plain `git`, writes the
 review files an agent writes itself (`review.json`, breakdowns, and for

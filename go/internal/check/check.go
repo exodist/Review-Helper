@@ -75,6 +75,9 @@ func Run(s *store.Store) (Result, error) {
 	if err := c.guide(); err != nil {
 		return c.result, err
 	}
+	if _, err := c.records("seen", c.seen); err != nil {
+		return c.result, err
+	}
 	return c.result, c.breakdowns(target)
 }
 
@@ -418,6 +421,39 @@ func lineNumber(v json.RawMessage) (int, bool) {
 		return 0, false
 	}
 	return int(f), true
+}
+
+// fileID is a whole blob id: 40 hex digits, or 64.
+var fileID = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
+// seen checks a reviewer's marks: viewed file contents are blob => time.
+func (c *checker) seen(where string, f fields) error {
+	if !f.has("files") {
+		return nil
+	}
+	files, ok := object(f["files"])
+	if ok {
+		for blob, t := range files {
+			if !fileID.MatchString(blob) || !isTime(t) {
+				ok = false
+				break
+			}
+		}
+	}
+	if !ok {
+		c.problem(where, "'files' must map content ids (blobs) to times")
+	}
+	return nil
+}
+
+// isTime reports whether v is a whole number of seconds, not negative.
+func isTime(v json.RawMessage) bool {
+	var n json.Number
+	if json.Unmarshal(v, &n) != nil || strings.HasPrefix(strings.TrimSpace(string(v)), `"`) {
+		return false
+	}
+	f, err := strconv.ParseFloat(string(n), 64)
+	return err == nil && f >= 0 && f == math.Trunc(f)
 }
 
 // isNumber reports whether v is a number, which a reader may take as text.

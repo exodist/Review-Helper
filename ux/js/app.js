@@ -3,7 +3,7 @@
 // and the view on the right shows the file. Everything shown is in the URL
 // fragment (logic.js encodeState), so back, forward and reload restore it.
 import { buildTree, decodeState, encodeState, identityLine, rangeOf, inlineCode, textBlocks, DOC_PLACES, DOC_FORMS, DOC_ORDERS } from './logic.js';
-import { renderTree } from './tree.js';
+import { renderTree, markViewed } from './tree.js';
 import { renderView } from './view.js';
 import { setupGuide, afterDraw } from './guide.js';
 import { setupSpeech } from './speech.js';
@@ -136,6 +136,7 @@ async function apply() {
         const tree = buildTree((await treeData()).files);
         await Promise.all([renderTree(tree), renderView(tree)]);
         afterDraw();
+        markViewed(tree).catch(() => null);
     }
     catch (e) {
         showError(e);

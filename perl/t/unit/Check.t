@@ -133,6 +133,22 @@ subtest guide => sub {
     unlink("$dir/reviews/r/guide.json");
 };
 
+subtest seen => sub {
+    json_file('r/seen/Ann.json', qq({"reviewer":"Ann","notes":{},"files":{"$blob":1764000000}}));
+    is(problems(), [], 'viewed file contents map blobs to times');
+
+    for my $case (['not an object', '"files":[1]'], ['a short id', '"files":{"abc":1}'], ['a time that is no number', qq("files":{"$blob":true})], ['a negative time', qq("files":{"$blob":-1})], ['a fraction', qq("files":{"$blob":1.5})], ['null', '"files":null']) {
+        json_file('r/seen/Ann.json', qq({"reviewer":"Ann",$case->[1]}));
+        is(problems(), ["seen/Ann.json: 'files' must map content ids (blobs) to times"], $case->[0]);
+    }
+
+    json_file('r/seen/Ann.json', '{"reviewer":');
+    is(problems(), ['seen/Ann.json: is not valid JSON'], 'a seen file that does not parse');
+    json_file('r/seen/Ann.json', '[]');
+    is(problems(), ['seen/Ann.json: must be an object'], 'a seen file that is no object');
+    unlink("$dir/reviews/r/seen/Ann.json");
+};
+
 subtest breakdowns => sub {
     json_file(
         "breakdowns/$blob.json",

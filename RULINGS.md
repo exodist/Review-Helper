@@ -21,6 +21,22 @@ see `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-11-26 — Viewed files are marked by content
+
+**Ruling (owner, asked how the tree should show files not yet looked at,
+chose "a. by content"): a file the reviewer has not viewed is bold in the
+tree, and a view marks the file's content, not its path.** Opening a file
+marks the content the page shows viewed: its blob at the last revision
+shown (over all the commits or a range, the content at the end of it), or
+for a deleted file its blob before. When later commits change the file, its
+new content is unviewed, so it is bold again; viewing one commit's content
+leaves another's unviewed. A directory is bold while anything under it is
+unviewed. Views are each reviewer's own, kept on the server in
+`seen/<reviewer>.json` (`files`, blob to time) beside the note marks, and
+set through `POST /api/seen` with `file`. Rules out marking a path viewed
+once for good, and keeping views in the browser. Revisit if reviewers find
+files bolding again after small changes more noise than help.
+
 ## 2026-11-26 — Links in rendered documentation work
 
 **Ruling (owner, asked whether POD links could take the reader to the

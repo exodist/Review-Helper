@@ -245,6 +245,7 @@ subtest review => sub {
     is($data->{guide},      [{target => {path => 'lib/Foo.pm'}, commentary => 'Start here.'}],                                                                                                          'the guide');
     is($data->{discussion}, [],                                                                                                                                                                         'no discussion yet');
     is($data->{seen},       {},                                                                                                                                                                         'nothing seen yet');
+    is($data->{seen_files}, {},                                                                                                                                                                         'no file viewed yet');
 };
 
 subtest tree => sub {
@@ -401,6 +402,30 @@ subtest seen => sub {
     is($code, 404, 'no such note');
     ($code) = post_json('/api/seen', {note => $note, seen => 1});
     is($code, 400, 'seen is a boolean');
+};
+
+subtest seen_file => sub {
+    my ($code, $res) = post_json('/api/seen', {file => $blob1, seen => Cpanel::JSON::XS::true()});
+    is([$code, $res], [200, {seen => [{reviewer => $ANN, time => D()}]}], 'a file content viewed');
+    my $first = $res->{seen};
+    ($code, $res) = post_json('/api/seen', {file => $blob1, seen => Cpanel::JSON::XS::true()});
+    is($res->{seen},                          $first,             'a mark already there keeps its time');
+    is(get_json('/api/review')->{seen_files}, {$blob1 => $first}, 'GET /api/review gives it, by blob');
+    is($store->seen_files->{$blob2},          undef,              'another content of the file is not viewed');
+
+    ($code, $res) = post_json('/api/seen', {file => $blob1, seen => Cpanel::JSON::XS::false()});
+    is([$code, $res], [200, {seen => []}], 'not viewed again');
+
+    ($code) = post_json('/api/seen', {file => 'f' x 40, seen => Cpanel::JSON::XS::true()});
+    is($code, 404, 'a blob not in the repository');
+    ($code) = post_json('/api/seen', {file => substr($blob1, 0, 12), seen => Cpanel::JSON::XS::true()});
+    is($code, 404, 'only a whole blob id');
+    ($code) = post_json('/api/seen', {file => $c1, seen => Cpanel::JSON::XS::true()});
+    is($code, 404, 'a commit is no file content');
+    ($code) = post_json('/api/seen', {file => $blob1, seen => 1});
+    is($code, 400, 'seen is a boolean');
+    ($code, $res) = post_json('/api/seen', {file => $blob1, note => $note, seen => Cpanel::JSON::XS::true()});
+    is([$code, $res->{error}], [400, "Give 'note' or 'file', not both"], 'a note or a file');
 };
 
 subtest archive => sub {

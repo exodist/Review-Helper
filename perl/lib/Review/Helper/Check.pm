@@ -43,6 +43,7 @@ sub run($self) {
         sub { $self->_check_comment(@_, \%notes) }
     );
     $self->_check_guide;
+    $self->_check_seen;
     $self->_check_breakdowns($target);
 
     return $self->{+PROBLEMS};
@@ -244,6 +245,31 @@ sub _check_guide($self) {
             "'commentary' is read aloud, so it holds no code (backticks, ->, ::, (), sigils)"
         ) if $text =~ $CODE_TOKEN;
         $self->_check_target($where, $step);
+    }
+    return;
+}
+
+# Each reviewer's marks: viewed file contents are blob => time.
+sub _check_seen($self) {
+    my $dir = path($self->{+STORE}->dir)->child('seen');
+    return unless -d $dir;
+
+    for my $file (sort { $a cmp $b } $dir->children(qr/\.json\z/)) {
+        my $where = 'seen/' . $file->basename;
+        my $marks;
+        unless (eval { $marks = $self->{+STORE}->read_json($file); 1 }) {
+            $self->_problem($where, 'is not valid JSON');
+            next;
+        }
+        unless (ref($marks) eq 'HASH') {
+            $self->_problem($where, 'must be an object');
+            next;
+        }
+        next unless exists $marks->{files};
+        my $files = $marks->{files};
+        $self->_problem($where, "'files' must map content ids (blobs) to times")
+            unless ref($files) eq 'HASH'
+            && !grep { !m/\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/ || !defined($files->{$_}) || ref($files->{$_}) || $files->{$_} !~ m/\A[0-9]+\z/ } keys %$files;
     }
     return;
 }

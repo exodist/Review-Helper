@@ -70,9 +70,9 @@ done_testing;
 `;
 
 // A review that uses every shape FORMAT.md gives: notes of each sort,
-// threads with replies, anchors with lines and blocks, seen marks, a guide,
-// and a breakdown for every file content its commit changes, before and
-// after. Returns what the cases below need.
+// threads with replies, anchors with lines and blocks, seen marks and viewed
+// file contents, a guide, and a breakdown for every file content its commit
+// changes, before and after. Returns what the cases below need.
 function validReview() {
     const dir = makeRepo({ 'lib/Foo.pm': FOO_1, 'README.md': '# Scratch\n' });
     git(dir, 'checkout', '-q', '-b', 'topic');
@@ -119,7 +119,7 @@ function validReview() {
     };
     for (const [id, c] of Object.entries(discussion)) writeJson(path.join(rdir, 'discussion', `${id}.json`), c);
 
-    writeJson(path.join(rdir, 'seen', 'Tess-Tester-tess-example.com.json'), { reviewer: REVIEWER, notes: { 'flag-red': time } });
+    writeJson(path.join(rdir, 'seen', 'Tess-Tester-tess-example.com.json'), { reviewer: REVIEWER, notes: { 'flag-red': time }, files: { [foo]: time, [old]: time + 1 } });
     writeJson(path.join(rdir, 'guide.json'), [
         { target: {}, commentary: 'Start with the summary. It is 100% done, more or less.' },
         { target: { path: 'lib/Foo.pm', block: 'bar', view: 'diff', mode: 'delta' }, highlight: [[8, 10]],
@@ -218,6 +218,12 @@ const CASES = [
     ['a guide step with an unknown view', c => editStep(c, 1, s => { s.target.view = 'side' })],
     ['a guide step with an unknown mode', c => editStep(c, 1, s => { s.target.mode = 'raw' })],
 
+    // seen/<reviewer>.json
+    ['viewed files that are not an object', c => editSeen(c, m => { m.files = [c.foo] })],
+    ['a viewed file named by no blob id', c => editSeen(c, m => { m.files = { 'not-a-blob': 1764000000 } })],
+    ['a viewed file whose time is no number', c => editSeen(c, m => { m.files = { [c.foo]: 'yesterday!' } })],
+    ['a viewed file whose time is a fraction', c => editSeen(c, m => { m.files = { [c.foo]: 1.5 } })],
+
     // breakdowns of the files the commits change
     ['a breakdown whose first_line is off by a line', c => editBlocks(c, b => { b[2].lines = [[7, 10]] })],
     ['a breakdown whose first_line does not match', c => editBlocks(c, b => { b[1].first_line = 'sub food {' })],
@@ -234,6 +240,7 @@ const CASES = [
 
 function editNote(c, id, change) { edit(path.join(c.rdir, 'notes', `${id}.json`), change) }
 function editComment(c, id, change) { edit(path.join(c.rdir, 'discussion', `${id}.json`), change) }
+function editSeen(c, change) { edit(path.join(c.rdir, 'seen', 'Tess-Tester-tess-example.com.json'), change) }
 function editStep(c, n, change) { edit(path.join(c.rdir, 'guide.json'), steps => { change(steps[n]) }) }
 function editBlocks(c, change) {
     const blocks = structuredClone(c.fooBlocks);

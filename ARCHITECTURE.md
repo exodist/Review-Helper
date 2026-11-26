@@ -109,7 +109,7 @@ agent adding a note) never write the same file, and a reviews worktree
 merges cleanly. Each file is written to a temporary file beside it and
 renamed into place, mode 0644 like other files in a repository; the JSON is
 pretty-printed with sorted keys, though whitespace may differ between
-backends. A rewrite (unflag, an edit, archive or restore, a seen mark) keeps
+backends. A rewrite (unflag, an edit, archive or restore, a seen mark or a viewed file) keeps
 every field it does not know. The server writes comments and seen marks;
 agents write the rest. `review-helper check` reports every file that does
 not fit the standard, and its `ok` line counts the changed text file
@@ -171,7 +171,8 @@ sides.
   documentation. `kind: explain` asks the agent for an explanation; the
   agent answers with a reply when told to act on the feedback. Only a
   comment's author edits it.
-- **Seen marks** are each reviewer's own, one file per reviewer.
+- **Seen marks** are each reviewer's own, one file per reviewer: the notes
+  seen, and the file contents viewed, by blob.
 - **The guide** is the agent's presentation of the change, steps read aloud.
 
 ---
@@ -219,6 +220,18 @@ A block whose breakdown gives `renamed_from` shows as changed, its old
 name after its new one (`add ← add_item`); without it, a renamed block
 shows as its old name deleted and its new one added. Clicking a file shows it; clicking a block shows
 its file scrolled to it, its lines marked.
+
+In either mode a file the reviewer has not viewed is bold, as is every
+directory with such a file anywhere under it (`logic.js` `unviewedPaths`).
+A view marks the file's content, not its path (`RULINGS.md`, "Viewed files
+are marked by content"): the blob the page shows for it, at the last
+revision shown, or for a deleted file its blob before. Opening a file marks
+that content viewed by the reviewer as soon as it is drawn (`POST
+/api/seen` with the blob), and the tree is drawn again without its bold.
+New content in later commits is unviewed again, and viewing one commit's
+content leaves another's unviewed; over all the commits or a range, a file
+is viewed when its content at the end of the range is. Views are kept on
+the server, each reviewer's in their seen file.
 
 The tree opens and closes as the previous page's did: a tall `›` tab on the
 page's left edge opens it, a `‹` tab on its right edge closes it, a grip
@@ -503,13 +516,13 @@ block's docs is not one.
 ```
 GET  /                       index.html
 GET  /static/*               ux/css, ux/js, ux/html assets
-GET  /api/review             the review, its commits, notes, discussion, guide, seen marks
+GET  /api/review             the review, its commits, notes, discussion, guide, seen marks, viewed files
 GET  /api/tree?rev&base      every file at rev; with base, what changed since
 GET  /api/file?rev&base&path one file at rev, at base, the diff, breakdowns, rendered POD
 GET  /api/content/:rev/*path raw file content (text, image)
 POST /api/comment            add a comment
 POST /api/comment/:id        edit a comment (its author's only)
-POST /api/seen               mark a note seen by this reviewer, or not
+POST /api/seen               mark a note seen, or a file content viewed, by this reviewer, or not
 ```
 
 `standards/API.md` specifies every route, its JSON, and the access rules.

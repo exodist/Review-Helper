@@ -24,8 +24,8 @@ Conventions throughout:
 - Files written are readable by all, as other files in a repository are
   (mode 0644).
 - A tool that rewrites a record (resolving a flag, editing a comment,
-  archiving or restoring a thread, marking a note seen, anything) keeps
-  every field it does not know, as it was.
+  archiving or restoring a thread, marking a note seen or a file viewed,
+  anything) keeps every field it does not know, as it was.
 - A value of the wrong JSON type (a number where text is expected, say) is
   a problem, but a tool may read it as its language does instead, so tools
   may differ on such a file.
@@ -55,7 +55,7 @@ worktree `git worktree list` gives), shared by every worktree:
         review.json              what is reviewed
         notes/<id>.json          flags and journal entries
         discussion/<id>.json     comments and replies
-        seen/<reviewer>.json     what each reviewer has seen
+        seen/<reviewer>.json     what each reviewer has seen and viewed
         guide.json               the guided tour
 
 `reviews/` is either ignored by the repository (git: listed in
@@ -145,9 +145,13 @@ its own.
 
 ## `seen/<reviewer>.json`
 
-    { "reviewer": "Ann <ann@example.com>", "notes": { "<note id>": 1764000000 } }
+    { "reviewer": "Ann <ann@example.com>", "notes": { "<note id>": 1764000000 },
+      "files": { "<blob>": 1764000000 } }
 
-The notes a reviewer has seen, and when. The file name is the reviewer with
+The notes a reviewer has seen, and when; and, optionally, the file contents
+they have viewed, and when, by blob (`files`, each blob a whole content id).
+A view marks a content, not a path: a file changed later has new content,
+which is unviewed until viewed in turn. The file name is the reviewer with
 each run of characters other than letters, digits, `.`, `_` and `-` made
 `-`, then `-` and `.` removed from its start and `-` from its end; when
 nothing is left, `unknown`. A yellow flag turned red is unseen again: whoever recolors it removes

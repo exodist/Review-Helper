@@ -205,6 +205,17 @@ func (s *Store) Unflag(id, reason, by string) (int, error) {
 // already there, or clears the mark. The file keeps every field, and every
 // mark, it does not touch.
 func (s *Store) SetSeen(reviewer, noteID string, seen bool) error {
+	return s.setMark(reviewer, "notes", noteID, seen)
+}
+
+// SetSeenFile marks a file content (its blob) viewed by reviewer, as
+// SetSeen marks a note.
+func (s *Store) SetSeenFile(reviewer, blob string, seen bool) error {
+	return s.setMark(reviewer, "files", blob, seen)
+}
+
+// setMark sets or clears key in the field of the reviewer's seen file.
+func (s *Store) setMark(reviewer, field, key string, seen bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	file := filepath.Join(s.Dir, seenDir, Slug(reviewer)+".json")
@@ -212,20 +223,20 @@ func (s *Store) SetSeen(reviewer, noteID string, seen bool) error {
 	if err := readObject(file, &fields); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	notes := map[string]json.RawMessage{}
-	if raw, ok := fields["notes"]; ok && string(raw) != "null" {
-		if err := json.Unmarshal(raw, &notes); err != nil {
-			return fmt.Errorf("%s: 'notes': %w", file, err)
+	marks := map[string]json.RawMessage{}
+	if raw, ok := fields[field]; ok && string(raw) != "null" {
+		if err := json.Unmarshal(raw, &marks); err != nil {
+			return fmt.Errorf("%s: '%s': %w", file, field, err)
 		}
 	}
 	if !seen {
-		delete(notes, noteID)
-	} else if _, ok := notes[noteID]; !ok {
-		if err := set(notes, noteID, now()); err != nil {
+		delete(marks, key)
+	} else if _, ok := marks[key]; !ok {
+		if err := set(marks, key, now()); err != nil {
 			return err
 		}
 	}
-	if err := set(fields, "notes", notes); err != nil {
+	if err := set(fields, field, marks); err != nil {
 		return err
 	}
 	if err := set(fields, "reviewer", reviewer); err != nil {

@@ -1,8 +1,10 @@
 // The tree on the left: directories, files, and the blocks of the file
 // shown. In delta mode what changed is colored (added green, deleted red,
-// changed blue) and can come first; as is, nothing is.
-import { $, el, state, ui, go, fileData, hideTreeOnPhone, review } from './app.js';
-import { treeEntries, statusClass, parentDirs, changeRuns, blockStatuses, rangesOverlap } from './logic.js';
+// changed blue) and can come first; as is, nothing is. In either, a file
+// whose content shown the reviewer has not viewed is bold, as is every
+// directory above it; opening the file marks its content viewed.
+import { $, el, state, ui, go, fileData, hideTreeOnPhone, review, getJSON, shown, postJSON, reloadReview } from './app.js';
+import { treeEntries, statusClass, parentDirs, changeRuns, blockStatuses, rangesOverlap, viewedBlobs, unviewedPaths } from './logic.js';
 import { flagBadge, isFlag, anchorsOn } from './notes.js';
 
 // Directories opened or closed by hand, by path; others follow the default:
@@ -15,9 +17,14 @@ function isOpen(dir) {
     return state.mode === 'delta' && dir.changed;
 }
 
+// The tree drawn last, to draw again once a file is marked viewed.
+let lastRoot = null;
+
 export async function renderTree(root) {
+    lastRoot = root;
     const delta = state.mode === 'delta';
-    const blocks = state.path ? await blockNodes(state.path, root) : null;
+    const [blocks, oldBlobs] = await Promise.all([state.path ? blockNodes(state.path, root) : null, deletedBlobs(root)]);
+    const unviewed = unviewedPaths(root, viewedBlobs(review.seen_files, review.identity.reviewer), oldBlobs);
 
     const list = dir => el('ul', { class: 'tree-list' }, treeEntries(dir, delta ? ui.order : 'az').map(e => (e.dir ? dirNode(e.dir) : fileNode(e.file))));
 
@@ -26,7 +33,7 @@ export async function renderTree(root) {
         return el('li', { class: 'tree-dir' },
             el('button', {
                 type: 'button',
-                class: `node dir ${delta && dir.changed ? 'changed' : ''}`,
+                class: `node dir ${delta && dir.changed ? 'changed' : ''} ${unviewed.has(dir.path) ? 'unviewed' : ''}`,
                 'aria-expanded': String(open),
                 onclick: () => {
                     toggled.set(dir.path, !open);
@@ -41,7 +48,7 @@ export async function renderTree(root) {
         return el('li', { class: 'tree-file' },
             el('button', {
                 type: 'button',
-                class: `node file ${delta ? statusClass(file.status) : ''} ${current ? 'current' : ''}`,
+                class: `node file ${delta ? statusClass(file.status) : ''} ${current ? 'current' : ''} ${unviewed.has(file.path) ? 'unviewed' : ''}`,
                 title: file.old_path ? `${file.old_path} → ${file.path}` : file.path,
                 'aria-current': current ? 'true' : null,
                 onclick: () => {
@@ -61,6 +68,29 @@ export async function renderTree(root) {
     }, 'Summary');
     $('tree').replaceChildren(summary, list(root));
     $('tree').querySelector('.current')?.scrollIntoView({ block: 'nearest' });
+}
+
+// What each file deleted in the commits shown was before them, by path: the
+// content the page shows for it. Only asked for when there is one.
+async function deletedBlobs(root) {
+    const { base } = shown();
+    const deleted = dir => dir.files.some(f => !f.blob) || dir.dirs.some(deleted);
+    if (!base || !deleted(root)) return null;
+    const { files } = await getJSON('api/tree?rev=' + encodeURIComponent(base));
+    return new Map(files.filter(f => f.blob).map(f => [f.path, f.blob]));
+}
+
+// Mark the content of the file shown viewed by the reviewer, once it is
+// drawn, and draw the tree again without its bold.
+export async function markViewed(root) {
+    const file = state.path ? findFile(root, state.path) : null;
+    if (!file) return;
+    const data = await fileData(file.path, file.old_path ?? null);
+    const blob = data.blob ?? data.old?.blob;
+    if (!blob || viewedBlobs(review.seen_files, review.identity.reviewer).has(blob)) return;
+    await postJSON('api/seen', { file: blob, seen: true });
+    await reloadReview();
+    await renderTree(lastRoot);
 }
 
 // The blocks of the file shown, from its breakdown: colored by what the

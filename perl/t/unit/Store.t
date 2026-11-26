@@ -126,6 +126,29 @@ subtest seen => sub {
     is([map { $_->{reviewer} } @{$store->seen->{n1}}], ['Ann <ann@example.com>'], 'unseen');
 };
 
+subtest seen_files => sub {
+    my $store = Review::Helper::Store->find($vcs, 'range');
+    my $file  = "$dir/reviews/range/seen/Cat.json";
+    write_file($dir, 'reviews/range/seen/Cat.json', '{"reviewer":"Cat","notes":{"n1":5},"x_extra":"kept"}');
+    my ($b1, $b2) = ($vcs->file_id($c1, 'a.txt'), $vcs->file_id($c2, 'a.txt'));
+    is($store->seen_files, {}, 'nothing viewed yet');
+
+    $store->set_seen_file('Cat',                   $b1, 1);
+    $store->set_seen_file('Ann <ann@example.com>', $b1, 1);
+    my $first = $store->seen_files->{$b1};
+    is($first, [{reviewer => 'Ann <ann@example.com>', time => D()}, {reviewer => 'Cat', time => D()}], 'every reviewer\'s viewed contents, by blob');
+    $store->set_seen_file('Cat', $b1, 1);
+    is($store->seen_files->{$b1}, $first, 'a mark already there keeps its time');
+    is($store->seen_files->{$b2}, undef,  'another content of the file is not viewed');
+
+    my $marks = $store->read_json($file);
+    is($marks, {reviewer => 'Cat', notes => {n1 => 5}, files => {$b1 => D()}, x_extra => 'kept'}, 'beside the note marks, keeping fields it does not know');
+
+    $store->set_seen_file('Cat', $b1, 0);
+    is([map { $_->{reviewer} } @{$store->seen_files->{$b1}}],    ['Ann <ann@example.com>'],        'not viewed again');
+    is([grep { $_->{reviewer} eq 'Cat' } @{$store->seen->{n1}}], [{reviewer => 'Cat', time => 5}], 'note marks untouched');
+};
+
 subtest breakdown => sub {
     my $store = Review::Helper::Store->find($vcs, 'range');
     my $blob  = $vcs->file_id($c2, 'a.txt');

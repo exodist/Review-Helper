@@ -200,6 +200,35 @@ func TestGuide(t *testing.T) {
 	f.expect("a guide is a list", "guide.json: must be a list of steps")
 }
 
+func TestSeen(t *testing.T) {
+	f := newFixture(t)
+	f.write("r/seen/Ann.json", `{"reviewer":"Ann","notes":{},"files":{"`+f.blob+`":1764000000}}`)
+	f.expect("viewed file contents map blobs to times")
+
+	const bad = "seen/Ann.json: 'files' must map content ids (blobs) to times"
+	tests := []struct{ name, files, want string }{
+		{"not an object", `[1]`, bad},
+		{"a short id", `{"abc":1}`, bad},
+		{"a time that is no number", `{"` + f.blob + `":true}`, bad},
+		{"a negative time", `{"` + f.blob + `":-1}`, bad},
+		{"a fraction", `{"` + f.blob + `":1.5}`, bad},
+		{"null", `null`, bad},
+		{"empty", `{}`, ""},
+	}
+	for _, tt := range tests {
+		f.write("r/seen/Ann.json", `{"reviewer":"Ann","files":`+tt.files+`}`)
+		if tt.want == "" {
+			f.expect(tt.name)
+		} else {
+			f.expect(tt.name, tt.want)
+		}
+	}
+	f.write("r/seen/Ann.json", `{"reviewer":`)
+	f.expect("a seen file that does not parse", "seen/Ann.json: is not valid JSON")
+	f.write("r/seen/Ann.json", `[]`)
+	f.expect("a seen file that is no object", "seen/Ann.json: must be an object")
+}
+
 func TestBreakdowns(t *testing.T) {
 	f := newFixture(t)
 	where := "breakdowns/" + f.blob + ".json (Foo.pm)"

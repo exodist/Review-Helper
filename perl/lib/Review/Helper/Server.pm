@@ -143,6 +143,7 @@ sub api_review($self, $req, $match) {
         discussion => $store->discussion,
         guide      => $self->_guide,
         seen       => $store->seen,
+        seen_files => $store->seen_files,
     });
 }
 
@@ -252,15 +253,29 @@ sub api_comment_edit($self, $req, $match) {
     return $self->_json({});
 }
 
-# Set whether this server's reviewer has seen a note. Returns who has.
+# Set whether this server's reviewer has seen a note, or viewed a file's
+# content (its blob). Returns who has.
 sub api_seen($self, $req, $match) {
     my $in    = $self->_body($req);
     my $store = $self->{+STORE};
-    my $note  = !ref($in->{note}) && $store->note($in->{note}) or $self->_fail(404, "No note '" . ($in->{note} // '') . "'");
+    return $self->_seen_file($in) if exists $in->{file};
+    my $note = !ref($in->{note}) && $store->note($in->{note}) or $self->_fail(404, "No note '" . ($in->{note} // '') . "'");
     $self->_fail(400, "'seen' must be true or false") unless Cpanel::JSON::XS::is_bool($in->{seen});
 
     $store->set_seen($self->{+REVIEWER}, $note->{id}, $in->{seen} ? 1 : 0);
     return $self->_json({seen => $store->seen->{$note->{id}} // []});
+}
+
+sub _seen_file($self, $in) {
+    my $store = $self->{+STORE};
+    my $blob  = $in->{file};
+    $self->_fail(400, "Give 'note' or 'file', not both") if exists $in->{note};
+    $self->_fail(404, "No content '" . ($blob // '') . "'")
+        unless defined($blob) && !ref($blob) && $blob =~ m/\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/ && $self->{+VCS}->has_blob($blob);
+    $self->_fail(400, "'seen' must be true or false") unless Cpanel::JSON::XS::is_bool($in->{seen});
+
+    $store->set_seen_file($self->{+REVIEWER}, $blob, $in->{seen} ? 1 : 0);
+    return $self->_json({seen => $store->seen_files->{$blob} // []});
 }
 
 # Archive a thread, or restore it.
@@ -627,7 +642,7 @@ posting to the API.
     GET  /api/content/REV/PATH   a file's raw content at a revision
     POST /api/comment            add a comment: {body, kind, parent, anchor}
     POST /api/comment/ID         edit a comment: {body, status}, either or both
-    POST /api/seen               mark a note seen or not: {note, seen}
+    POST /api/seen               mark a note seen or not: {note, seen}; or a file's content viewed: {file, seen}
     POST /api/archive            archive a thread or restore it: {comment, archived}
 
 The standard's API specification, F<standards/API.md> in the share
@@ -651,7 +666,8 @@ attributes.
 
 New comments record the server's C<reviewer>, and only that reviewer may
 edit them (403 otherwise). A comment on a note marks it seen by the
-reviewer.
+reviewer. C<POST /api/seen> with C<file>, a blob in the repository (404
+otherwise), marks that file content viewed by the reviewer, or not.
 
 =head1 SYNOPSIS
 

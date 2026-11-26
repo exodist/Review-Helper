@@ -94,7 +94,7 @@ type Block struct {
 	RenamedFrom string  `json:"renamed_from,omitempty"`
 }
 
-// SeenMark is one reviewer's mark on a note.
+// SeenMark is one reviewer's mark on a note or a file content.
 type SeenMark struct {
 	Reviewer string `json:"reviewer"`
 	Time     Time   `json:"time"`
@@ -104,6 +104,14 @@ type SeenMark struct {
 // when, by note id.
 type seenFile struct {
 	Notes    map[string]Time `json:"notes"`
+	Reviewer string          `json:"reviewer"`
+}
+
+// viewedFile is the file contents seen/<reviewer>.json marks viewed, and
+// when, by blob. Read apart from the notes, so a bad one loses no note
+// marks.
+type viewedFile struct {
+	Files    map[string]Time `json:"files"`
 	Reviewer string          `json:"reviewer"`
 }
 

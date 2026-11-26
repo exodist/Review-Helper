@@ -98,6 +98,17 @@ sub seen($self) {
     return \%seen;
 }
 
+# Every reviewer's viewed file contents: blob => [{reviewer, time}].
+sub seen_files($self) {
+    my %seen;
+    for my $file (sort { $a cmp $b } $self->_json_files('seen')) {
+        my $marks = eval { $self->read_json($file) } // next;
+        next unless ref($marks) eq 'HASH' && ref($marks->{files}) eq 'HASH';
+        push @{$seen{$_}} => {reviewer => $marks->{reviewer}, time => $marks->{files}{$_}} for sort keys %{$marks->{files}};
+    }
+    return \%seen;
+}
+
 # Shared by every review: keyed by the content's id, so any commit with that
 # content uses it.
 sub breakdown($self, $blob) {
@@ -171,12 +182,17 @@ sub unflag($self, $id, $reason, $by) {
     return scalar @threads;
 }
 
-sub set_seen($self, $reviewer, $note_id, $seen) {
+sub set_seen($self, $reviewer, $note_id, $seen) { $self->_set_mark($reviewer, notes => $note_id, $seen) }
+
+sub set_seen_file($self, $reviewer, $blob, $seen) { $self->_set_mark($reviewer, files => $blob, $seen) }
+
+# A mark already there keeps its time; every other field is kept.
+sub _set_mark($self, $reviewer, $field, $key, $seen) {
     my $file  = path($self->{+DIR})->child('seen', $self->_slug($reviewer) . '.json');
     my $marks = -f $file ? $self->read_json($file) : {};
     $marks->{reviewer} = $reviewer;
-    if ($seen) { $marks->{notes}{$note_id} //= now() }
-    else       { delete $marks->{notes}{$note_id} }
+    if ($seen) { $marks->{$field}{$key} //= now() }
+    else       { delete $marks->{$field}{$key} }
     $self->write_json($file, $marks);
     return;
 }
@@ -351,6 +367,11 @@ first parent. C<start> is the empty revision when there is nothing before.
 
 Every reviewer's seen marks, by note id: C<< { $id => [{reviewer, time}] } >>.
 
+=item $viewed = $store->seen_files()
+
+Every reviewer's viewed file contents, by blob:
+C<< { $blob => [{reviewer, time}] } >>.
+
 =item $blocks = $store->breakdown($blob)
 
 The breakdown of the content with that id, or undef when there is none.
@@ -399,6 +420,11 @@ a flag.
 
 Mark a note seen, or not, by a reviewer. Each reviewer has a file of their
 own under F<seen/>.
+
+=item $store->set_seen_file($reviewer, $blob, $bool)
+
+Mark a file content (its blob) viewed, or not, by a reviewer, in the same
+file as their seen notes. A mark already there keeps its time.
 
 =item $records = $store->records($kind)
 

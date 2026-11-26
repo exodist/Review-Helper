@@ -2,7 +2,7 @@
 // they concern, each opening a panel above its first line; comments under
 // the lines, blocks, notes or review they are on; and the box to write one,
 // which can also ask the agent for an explanation.
-import { el, review, go, refresh, reloadReview, postJSON, prose } from './app.js';
+import { el, review, state, go, refresh, reloadReview, postJSON, prose } from './app.js';
 
 // The flags whose panel is open, by note id.
 export const openFlags = new Set();
@@ -205,7 +205,7 @@ export function decorate(container, ctx, choicesAt) {
         }
     }
 
-    if (box?.side) {
+    if (box?.side && box.path === data.path) {
         const tr = rowsAt(box.side, box.n)[0];
         const blob = box.side === 'new' ? data.blob : data.old?.blob;
         if (tr && blob) {
@@ -223,7 +223,7 @@ export function listenLines(container) {
         const tr = td.closest('tr');
         const side = tr.dataset.new ? 'new' : tr.dataset.old ? 'old' : null;
         if (!side) return;
-        openBox({ key: `line:${side}:${tr.dataset[side]}`, side, n: Number(tr.dataset[side]) });
+        openBox({ key: `line:${side}:${tr.dataset[side]}`, path: state.path, side, n: Number(tr.dataset[side]) });
     });
 }
 
@@ -307,7 +307,7 @@ function anyRow(ctx, a) {
 export function blockComments(ctx, block, blob) {
     const key = `block:${block.name}`;
     const comments = commentsOn(a => a?.path === ctx.data.path && a.blob === blob && a.block === block.name && !a.lines);
-    const writing = box?.key === key;
+    const writing = box?.key === key && box.path === ctx.data.path;
     return el('div', { class: 'block-comments' },
         thread(comments),
         writing
@@ -318,7 +318,7 @@ export function blockComments(ctx, block, blob) {
 export function blockCommentButton(block) {
     return el('button', { type: 'button', class: 'tool comment-docs', title: 'Comment on this documentation', onclick: e => {
         e.stopPropagation();
-        openBox({ key: `block:${block.name}` });
+        openBox({ key: `block:${block.name}`, path: state.path });
     } }, 'comment');
 }
 

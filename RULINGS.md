@@ -435,15 +435,20 @@ level needs a presentation the shared node cannot give it.
 asking for the reviewer's judgment. It is yellow, "a reviewer may object"
 (a decision, a deviation, a problem solved in a way that may not be
 accepted), or red, "this is probably a problem" (unsolved; nothing solved is
-red). Every other note is a journal entry. There is no unflagging.** It
-rules out severity levels, a resolved state, and reviewers clearing flags
+red). Every other note is a journal entry. A resolved flag becomes a
+journal entry.** It rules out severity levels and reviewers clearing flags
 for each other. The owner's answers:
 
 - **Colors.** Only the agent sets a color, and recolors a flag with a reason
   for the last change; no history. A yellow flag turned red is unseen for
   everyone again.
-- **No unflag.** A red flag needs action; a yellow one is settled by
-  seeing it, or commented on.
+- **Unflagging** (owner, 2026-11-25, replacing "no unflag"): when a flag's
+  problem is fixed or the reviewer settled it, the agent unflags it with
+  `review-helper unflag`, which drops its color, records the reason and
+  time (`resolved`), and archives its comment threads; it then shows in the
+  journal. Only agents unflag. A thread is archived by an `archived` mark on
+  its first comment, not by moving files: anyone may archive or restore one
+  from the page, and archived threads are hidden until asked for.
 - **Journal entries.** `review-helper note` records one by default;
   `--flag yellow` or `--flag red` records a flag. `build` and `iterate` copy
   the entries into that iteration's journal with their path and unit: no

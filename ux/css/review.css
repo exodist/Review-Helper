@@ -653,6 +653,14 @@ table.code td.mark {
     cursor: default;
 }
 
+.docs-bar .docs-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    margin-left: auto;
+}
+
 tr.docs-inline td.src {
     background: #FFFDF6;
 }

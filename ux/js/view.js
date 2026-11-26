@@ -345,10 +345,12 @@ function docsBar(ctx, block, open, place, form) {
     },
     el('span', { class: 'twisty', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
     el('span', { class: 'docs-name' }, free ? name : `Docs for ${name}`),
-    // The switches and comment button show only while the documentation does.
-    free || !open ? null : switchOf(ctx, block, DOC_PLACES, place, docPlaces, 'Place'),
-    open ? switchOf(ctx, block, DOC_FORMS.filter(f => f !== 'rendered' || renderedDocs(ctx, block) != null), form, docForms, 'Form') : null,
-    open ? blockCommentButton(block) : null);
+    // The switches and comment button show only while the documentation
+    // does, at the bar's right end so they sit in the same place on every bar.
+    open ? el('span', { class: 'docs-controls' },
+        free ? null : switchOf(ctx, block, DOC_PLACES, place, docPlaces, 'Place'),
+        switchOf(ctx, block, DOC_FORMS.filter(f => f !== 'rendered' || renderedDocs(ctx, block) != null), form, docForms, 'Form'),
+        blockCommentButton(block)) : null);
 }
 
 function isNewBlock(ctx, block) {

@@ -441,23 +441,29 @@ function ownerOf(line, blocks, field) {
 // name, units }; units of its documentation as one { docs: name, changed }
 // per stretch, which the page shows as a line pointing to the block; the
 // documentation of a block with no code (a free-standing docs section) as
-// one { free: name, changed } per stretch; the rest as { units }. A unit
-// with a new line is placed by the new breakdown, one with only an old line
-// by the old.
+// { free: name, changed }; the rest as { units }. Each docs or free group
+// appears once, where its block's documentation starts: the section shows
+// all of it there, so its later stretches (such as the lines between a
+// chapter's items) fold into it. A unit with a new line is placed by the new
+// breakdown, one with only an old line by the old.
 export function groupUnits(units, blocks, oldBlocks) {
     const groups = [];
+    const docGroups = new Map();
     for (const u of units) {
         const [line, list] = u.new != null ? [u.new, blocks] : [u.old, oldBlocks];
         const code = ownerOf(line, list, 'lines');
         const doc = code ? null : ownerOf(line, list, 'doc_lines');
         const last = groups.at(-1);
-        if (doc && !(doc.lines ?? []).length) {
-            if (last?.free === doc.name) last.changed ||= !!u.changed;
-            else groups.push({ free: doc.name, changed: !!u.changed });
-        }
-        else if (doc) {
-            if (last?.docs === doc.name) last.changed ||= !!u.changed;
-            else groups.push({ docs: doc.name, changed: !!u.changed });
+        if (doc) {
+            const kind = (doc.lines ?? []).length ? 'docs' : 'free';
+            const id = `${kind}\0${doc.name}`;
+            const seen = docGroups.get(id);
+            if (seen) seen.changed ||= !!u.changed;
+            else {
+                const g = { [kind]: doc.name, changed: !!u.changed };
+                docGroups.set(id, g);
+                groups.push(g);
+            }
         }
         else if (code) {
             if (last?.code === code.name) last.units.push(u);

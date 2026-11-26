@@ -395,6 +395,19 @@ test('groupUnits and arrangeGroups: free-standing docs, first, second or in plac
     assert.deepEqual(sig(arrangeGroups(groups, 'inplace')), sig(groups));
 });
 
+test('groupUnits: a docs section split by other blocks docs shows once, where it starts', () => {
+    // A chapter owns its heading and the lines between its items; each item
+    // documents a sub further down.
+    const blocks = [
+        { name: 'METHODS', doc_lines: [[1, 1], [3, 3], [5, 5]] },
+        { name: 'a', lines: [[7, 7]], doc_lines: [[2, 2]] },
+        { name: 'b', lines: [[8, 8]], doc_lines: [[4, 4], [6, 6]] },
+    ];
+    const units = [1, 2, 3, 4, 5, 6, 7, 8].map(n => ({ new: n, old: null, changed: n === 5 }));
+    const sig = gs => gs.map(g => (g.free ? `free ${g.free}${g.changed ? '*' : ''}` : g.docs ? `docs ${g.docs}` : `code ${g.code}`));
+    assert.deepEqual(sig(groupUnits(units, blocks, [])), ['free METHODS*', 'docs a', 'docs b', 'code a', 'code b']);
+});
+
 test('dropDocGaps: blank lines only between documentation go', () => {
     const blank = n => ({ units: [{ new: n, blank: true }] });
     const isBlank = u => u.blank;

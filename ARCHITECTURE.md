@@ -372,6 +372,11 @@ what the page showed before the guide or walk began.
   toggle reads each step as it shows, one setting for the guide and one for
   the walk, remembered per browser.
 
+Code examples in rendered documentation are highlighted by the page
+(`docs.js`): in the language a Markdown fence names, else in the file's own
+language (POD's examples as Perl, JSDoc's as JavaScript); an unnamed
+Markdown fence, or a language the page does not know, stays plain.
+
 ### Free-standing documentation and where documentation goes
 
 A breakdown block with `doc_lines` and no `lines` is documentation that

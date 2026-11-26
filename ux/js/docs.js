@@ -6,7 +6,8 @@
 // (data-pod) or to a section (data-section) for the view to follow; any
 // other link only its text.
 import { Marked } from './marked/marked.esm.js';
-import { escapeHtml, jsdocToMarkdown, webLink } from './logic.js';
+import hljs from './languages.js';
+import { escapeHtml, jsdocToMarkdown, langForKind, webLink } from './logic.js';
 
 const marked = new Marked({
     gfm: true,
@@ -33,8 +34,9 @@ export function renderDocs(kind, text) {
 // Rendered documentation with its links as the page takes them: an <a>
 // keeps only data-pod and data-section (a link the view follows, reached
 // by Tab and Enter), or else an http or https href (opened in a new tab);
-// every other attribute goes.
-export function safeDocs(html) {
+// every other attribute goes. Code examples are highlighted (see
+// highlightExamples).
+export function safeDocs(html, kind) {
     const box = document.createElement('template');
     box.innerHTML = html;
     for (const a of box.content.querySelectorAll('a')) {
@@ -55,5 +57,22 @@ export function safeDocs(html) {
             a.setAttribute('rel', 'noopener noreferrer');
         }
     }
+    highlightExamples(box.content, kind);
     return box.innerHTML;
+}
+
+// Highlight each code example (<pre>) in rendered documentation: in the
+// language a Markdown fence names, else in the file's own language (POD's
+// examples are Perl, JSDoc's JavaScript). An unnamed fence in Markdown, or
+// a language the page does not know, stays plain. The example's text is
+// highlighted afresh, so nothing of the HTML it came in survives.
+function highlightExamples(root, kind) {
+    for (const pre of root.querySelectorAll('pre')) {
+        const code = pre.querySelector('code') ?? pre;
+        const named = /\blanguage-([\w+#-]+)/.exec(code.getAttribute('class') ?? '')?.[1];
+        const lang = named ? (hljs.getLanguage(named) ? named : null) : kind === 'markdown' ? null : langForKind(kind);
+        if (!lang) continue;
+        code.innerHTML = hljs.highlight(code.textContent, { language: lang, ignoreIllegals: true }).value;
+        code.classList.add('hljs');
+    }
 }

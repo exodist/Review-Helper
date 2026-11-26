@@ -506,7 +506,7 @@ function renderedDocs(ctx, block) {
     const isNew = isNewBlock(ctx, block);
     const side = isNew ? ctx.data : ctx.data.old;
     const html = side.docs?.[block.name] ?? renderDocs(side.kind, docText(isNew ? ctx.newLines : ctx.oldLines, block));
-    return html == null ? null : safeDocs(html);
+    return html == null ? null : safeDocs(html, side.kind);
 }
 
 // ---- links in rendered documentation ----

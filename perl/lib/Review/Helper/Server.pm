@@ -341,15 +341,16 @@ sub _can_render_pod($self) {
     return $self->{_can_render_pod} //= eval { require Pod::Simple::XHTML; 1 } ? 1 : 0;
 }
 
-# Reviewed POD is untrusted: no raw HTML targets, no links that leave the
-# page (L<> renders as its text), and no ids that could clash with the page's.
+# Reviewed POD is untrusted: no raw HTML targets, no ids that could clash
+# with the page's, and links only as the page takes them (links in
+# Review::Helper::Server::XHTML below).
 sub _pod_html($self, $pod) {
     require Pod::Simple::XHTML;
 
     # A unit's documentation is an excerpt; an item needs a list around it.
     $pod = "=over 4\n\n$pod\n\n=back" if $pod =~ m/\A=item\b/;
 
-    my $parser = Pod::Simple::XHTML->new;
+    my $parser = Review::Helper::Server::XHTML->new;
     $parser->unaccept_targets(qw/html HTML/);
     $parser->html_header('');
     $parser->html_footer('');
@@ -358,9 +359,8 @@ sub _pod_html($self, $pod) {
     $parser->output_string(\my $html);
     $parser->parse_string_document("=pod\n\n$pod\n\n=cut\n");
 
-    $html =~ s/<a\b[^>]*>/<a>/g;
     $html =~ s/ id="[^"]*"//g;
-    return $html;
+    return $parser->links($html);
 }
 
 # A comment's anchor: a note, or a file's content, with lines or a block.
@@ -535,6 +535,47 @@ sub _identity($self) {
     };
 }
 
+# Pod::Simple::XHTML configured through its link hooks: a link to POD
+# resolves to a marker, which links() turns into data-pod and data-section
+# for the page to follow; a man page resolves to nothing.
+package Review::Helper::Server::XHTML {
+    our @ISA = ('Pod::Simple::XHTML');
+
+    sub resolve_pod_page_link ($self, $to, $section = undef) {
+        return undef unless defined($to) || defined($section);
+        my $link = 'rh-pod:' . $self->encode_url(defined($to) ? "$to" : '');
+        $link .= '#' . $self->encode_url("$section") if defined $section;
+        return $link;
+    }
+
+    sub resolve_man_page_link ($self, @) { return undef }
+
+    # Each <a> as the page takes it: a link to POD as data-pod and
+    # data-section (the section's own text), a web link's href only when it
+    # is http or https, anything else with no attributes.
+    sub links ($self, $html) {
+        $html =~ s{<a\b([^>]*)>}{$self->_link($1)}ge;
+        return $html;
+    }
+
+    sub _link ($self, $attrs) {
+        my ($href) = $attrs =~ m/\bhref="([^"]*)"/;
+        my $url = defined($href) ? $self->decode_entities($href) : '';
+        if (my ($to, $section) = $url =~ m/\Arh-pod:([^#]*)(?:#(.*))?\z/s) {
+            my @data = grep { length $_->[1] } map { [$_->[0], _unescape($_->[1] // '')] } ([pod => $to], [section => $section]);
+            return '<a' . join('' => map { " data-$_->[0]=\"" . $self->encode_entities($_->[1]) . '"' } @data) . '>';
+        }
+        return '<a href="' . $self->encode_entities($url) . '">' if $url =~ m{\Ahttps?://}i;
+        return '<a>';
+    }
+
+    sub _unescape ($text) {
+        $text =~ s/%([0-9A-Fa-f]{2})/chr(hex($1))/ge;
+        utf8::decode($text);
+        return $text;
+    }
+}
+
 1;
 
 __END__
@@ -602,7 +643,11 @@ server warns on standard error which file it skipped, and
 C<review-helper check> names the problem.
 
 POD is rendered with L<Pod::Simple::XHTML>, which ships with perl; a file's
-C<docs> are left out when it cannot be loaded.
+C<docs> are left out when it cannot be loaded. Its link hooks are configured
+so links come out as the standard allows in C<docs>: a link to POD as
+C<data-pod> and C<data-section>, for the page to follow, a web link's
+C<href> only when it is C<http> or C<https>, and any other link with no
+attributes.
 
 New comments record the server's C<reviewer>, and only that reviewer may
 edit them (403 otherwise). A comment on a note marks it seen by the

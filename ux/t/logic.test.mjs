@@ -12,6 +12,7 @@ import {
     buildTree, treeEntries, statusClass, parentDirs, changeRuns, fileSegments, blockStatuses, blockAt, rangeOf,
     emptyState, encodeState, decodeState,
     DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, jsdocToMarkdown, chunkRanges, highlightChunks, splitRuns, stepState, walkOrder, DOC_ORDERS, arrangeGroups, dropDocGaps, docStatus,
+    webLink, podModulePath, sectionBlock, moduleUrl,
 } from '../js/logic.js';
 
 hljs.registerLanguage('perl', perl);
@@ -318,11 +319,13 @@ test('docText and jsdocToMarkdown', () => {
     );
 });
 
-test('renderDocs: Markdown and JSDoc, with nothing of the reviewed text run or linked', async () => {
+test('renderDocs: Markdown and JSDoc, with nothing of the reviewed text run, and links only to the web', async () => {
     const { renderDocs } = await import('../js/docs.js');
-    const html = renderDocs('markdown', '# Title\n\nSee [the site](https://evil.example/) and ![a pic](https://evil.example/x.png).\n\n<script>alert(1)</script>\n\n<b onclick="x()">bold</b>');
+    const html = renderDocs('markdown', '# Title\n\nSee [the site](https://example.com/?a=1&b="2") and ![a pic](https://evil.example/x.png).\n\n<script>alert(1)</script>\n\n<b onclick="x()">bold</b>\n\n[run](javascript:alert(1)), [mail](mailto:a@b.c) and [here](#x).');
     assert.match(html, /<h1>Title<\/h1>/);
-    assert.doesNotMatch(html, /<a\b|<img\b|<script|<b /, 'no links, images or raw tags');
+    assert.doesNotMatch(html, /<img\b|<script|<b /, 'no images or raw tags');
+    assert.deepEqual(html.match(/<a\b[^>]*>/g), ['<a href="https://example.com/?a=1&amp;b=&quot;2&quot;">'], 'an http or https link only, its href escaped');
+    assert.match(html, /<p>run, mail and here\.<\/p>/, 'other links are their text');
     assert.match(html, /the site/);
     assert.match(html, /a pic/);
     assert.match(html, /&lt;script&gt;/);
@@ -455,4 +458,40 @@ test('splitRuns leaves a change that only adds or only removes whole', () => {
     const added = changeRuns([{ old_start: 0, old_count: 0, new_start: 1, new_count: 4, lines: [1, 2, 3, 4].map(n => ({ type: '+', new: n, text: 'x' })) }]);
     const blocks = [{ name: 'a', lines: [[2, 2]] }, { name: 'b', doc_lines: [[4, 4]] }];
     assert.equal(splitRuns(added, blocks, []).length, 1, 'an added file is one change');
+});
+
+test('podModulePath: a module to its file in the tree', () => {
+    const paths = ['README.md', 'lib/Foo.pm', 'lib/Foo/Bar.pm', 'lib/Foo/Bar.pod', 't/lib/Foo/Bar.pm', 'Bar.pm', 'x/Foo/Bar.pm'];
+    assert.equal(podModulePath('Foo::Bar', paths), 'lib/Foo/Bar.pm', 'under lib/');
+    assert.equal(podModulePath('Foo', paths), 'lib/Foo.pm', 'one name');
+    assert.equal(podModulePath('Foo::Bar', ['lib/Foo/Bar.pod', 'x/Foo/Bar.pm']), 'x/Foo/Bar.pm', '.pm before .pod, even out of lib/');
+    assert.equal(podModulePath('Foo::Bar', ['lib/Foo/Bar.pod']), 'lib/Foo/Bar.pod', 'a .pod when there is no .pm');
+    assert.equal(podModulePath('Foo::Bar', ['a/b/Foo/Bar.pm', 'c/Foo/Bar.pm']), 'c/Foo/Bar.pm', 'else the shortest');
+    assert.equal(podModulePath('Foo::Bar', ['t/lib/Foo/Bar.pm', 'Foo/Bar.pm']), 't/lib/Foo/Bar.pm', 'a lib/ anywhere in the path');
+    assert.equal(podModulePath('A::B::C::D', ['dist/lib/A/B/C/D.pm']), 'dist/lib/A/B/C/D.pm', 'nested ::');
+    assert.equal(podModulePath('Bar', ['lib/Foo/XBar.pm', 'lib/FooBar.pm']), null, 'a whole name, not part of one');
+    assert.equal(podModulePath('No::Such', paths), null, 'none');
+    assert.equal(podModulePath('', paths), null, 'no module');
+    assert.equal(podModulePath('Foo', null), null, 'no tree');
+});
+
+test('sectionBlock: the block a section names, exactly, then but for case', () => {
+    const blocks = [{ name: 'Description' }, { name: 'greet' }, { name: 'GREET' }];
+    assert.equal(sectionBlock(blocks, 'GREET'), blocks[2], 'exactly first');
+    assert.equal(sectionBlock(blocks, 'DESCRIPTION'), blocks[0], 'then but for case');
+    assert.equal(sectionBlock(blocks, 'Greet'), blocks[1], 'the first of those');
+    assert.equal(sectionBlock(blocks, 'Usage'), null, 'none');
+    assert.equal(sectionBlock(null, 'Usage'), null, 'no breakdown');
+    assert.equal(sectionBlock(blocks, null), null, 'no section');
+});
+
+test('webLink: http and https only', () => {
+    for (const href of ['https://example.com/', 'http://example.com', 'HTTPS://X.COM/a']) assert.equal(webLink(href), true, href);
+    for (const href of ['javascript:alert(1)', ' https://x', 'mailto:a@b.c', 'data:text/html,x', '//example.com', '#x', '', null, 'ftp://x']) assert.equal(webLink(href), false, String(href));
+});
+
+test('moduleUrl: a module on the web, at a section', () => {
+    assert.equal(moduleUrl('Foo::Bar'), 'https://metacpan.org/pod/Foo::Bar');
+    assert.equal(moduleUrl('Foo::Bar', 'Two words & more'), 'https://metacpan.org/pod/Foo::Bar#Two%20words%20%26%20more');
+    assert.equal(moduleUrl('Odd/Name#x'), 'https://metacpan.org/pod/Odd%2FName%23x');
 });

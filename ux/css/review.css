@@ -1309,6 +1309,15 @@ body.guiding #main {
     overflow-x: auto;
 }
 
+/* Links in rendered documentation: to the web (href), or to a module or a
+   section the view follows (doc-link). A link that goes nowhere is text. */
+.rendered a[href],
+.rendered a.doc-link {
+    color: var(--link);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
 /* A flag panel, comment box or open thread in the code covers the docs
    beside it, so it has the whole width. */
 .with-docs.docs-covered > aside.docs {

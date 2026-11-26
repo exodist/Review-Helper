@@ -21,13 +21,62 @@ import (
 // script reads POD documents from standard input, each as its length in
 // bytes on a line of its own and then its UTF-8 bytes, and writes each
 // one's HTML the same way. Reviewed POD is untrusted: no raw HTML targets,
-// no links that leave the page (L<> renders as its text), and no ids that
-// could clash with the page's.
+// no ids that could clash with the page's, and links only as the page
+// takes them: a link to POD as data-pod and data-section, a web link's href
+// only when it is http or https, anything else with no attributes. It
+// configures Pod::Simple::XHTML through its link hooks, in a subclass, as
+// the Perl backend does; it renders nothing itself.
 const script = `
 use strict;
 use warnings;
 use Encode qw(decode encode);
 use Pod::Simple::XHTML;
+
+# Pod::Simple::XHTML configured through its link hooks: a link to POD
+# resolves to a marker, which links() turns into data-pod and data-section
+# for the page to follow; a man page resolves to nothing.
+package Review::Helper::Server::XHTML;
+our @ISA = ('Pod::Simple::XHTML');
+
+sub resolve_pod_page_link {
+    my ($self, $to, $section) = @_;
+    return undef unless defined($to) || defined($section);
+    my $link = 'rh-pod:' . $self->encode_url(defined($to) ? "$to" : '');
+    $link .= '#' . $self->encode_url("$section") if defined $section;
+    return $link;
+}
+
+sub resolve_man_page_link { return undef }
+
+# Each <a> as the page takes it: a link to POD as data-pod and
+# data-section (the section's own text), a web link's href only when it
+# is http or https, anything else with no attributes.
+sub links {
+    my ($self, $html) = @_;
+    $html =~ s{<a\b([^>]*)>}{$self->_link($1)}ge;
+    return $html;
+}
+
+sub _link {
+    my ($self, $attrs) = @_;
+    my ($href) = $attrs =~ m/\bhref="([^"]*)"/;
+    my $url = defined($href) ? $self->decode_entities($href) : '';
+    if (my ($to, $section) = $url =~ m/\Arh-pod:([^#]*)(?:#(.*))?\z/s) {
+        my @data = grep { length $_->[1] } map { [$_->[0], _unescape($_->[1] // '')] } ([pod => $to], [section => $section]);
+        return '<a' . join('' => map { " data-$_->[0]=\"" . $self->encode_entities($_->[1]) . '"' } @data) . '>';
+    }
+    return '<a href="' . $self->encode_entities($url) . '">' if $url =~ m{\Ahttps?://}i;
+    return '<a>';
+}
+
+sub _unescape {
+    my ($text) = @_;
+    $text =~ s/%([0-9A-Fa-f]{2})/chr(hex($1))/ge;
+    utf8::decode($text);
+    return $text;
+}
+
+package main;
 
 binmode STDIN;
 binmode STDOUT;
@@ -41,7 +90,7 @@ while (defined(my $size = <STDIN>)) {
     # A unit's documentation is an excerpt; an item needs a list around it.
     $pod = "=over 4\n\n$pod\n\n=back" if $pod =~ m/\A=item\b/;
 
-    my $parser = Pod::Simple::XHTML->new;
+    my $parser = Review::Helper::Server::XHTML->new;
     $parser->unaccept_targets(qw/html HTML/);
     $parser->html_header('');
     $parser->html_footer('');
@@ -51,8 +100,8 @@ while (defined(my $size = <STDIN>)) {
     $parser->parse_string_document("=pod\n\n$pod\n\n=cut\n");
     $html //= '';
 
-    $html =~ s/<a\b[^>]*>/<a>/g;
     $html =~ s/ id="[^"]*"//g;
+    $html = $parser->links($html);
     my $out = encode('UTF-8', $html);
     print length($out), "\n", $out;
 }

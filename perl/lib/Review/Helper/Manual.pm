@@ -103,6 +103,13 @@ DESCRIPTION, is a section of its own; B<Docs first>, B<Docs second> and
 B<Docs in place> move those sections before the code, after it, or leave
 them where they are. The B<Docs> menu in the header sets the defaults.
 
+Links in rendered documentation work. A link to a module opens that
+module's file when the review's tree has it (at the section the link names,
+when the file has a block of that name), and otherwise its page on
+metacpan, in a new tab. A link to a section of the same documentation goes
+to the block of that name in the file. A web link opens in a new tab, and
+only if it is C<http> or C<https>; any other link is only its text.
+
 =head2 Flags
 
 A flag shows as a colored bar beside its lines and a flag icon on the first;

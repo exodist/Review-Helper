@@ -3,12 +3,13 @@
 // tinted, each change able to show its diff in place; or as its diff. A
 // block's documentation shows beside its code, in the mode picked for it.
 import hljs from './languages.js';
-import { $, el, state, ui, go, review, shown, fileData, contentUrl, switchGroup } from './app.js';
+import { $, el, state, ui, go, review, shown, fileData, treeData, contentUrl, switchGroup } from './app.js';
 import {
     highlightChunks, changeRuns, splitRuns, fileSegments, escapeHtml, unifiedRows, splitRows, statusClass,
     DOC_PLACES, DOC_FORMS, DOC_ORDERS, docPlace, docForm, docStatus, groupUnits, arrangeGroups, dropDocGaps, docDiffRows, docText, blockAt,
+    podModulePath, sectionBlock, moduleUrl,
 } from './logic.js';
-import { renderDocs } from './docs.js';
+import { renderDocs, safeDocs } from './docs.js';
 import { decorate, listenLines, archivedToggle, fileFlags, blockComments, blockCommentButton, summaryNotes, scrollToJump } from './notes.js';
 
 // The changes shown as their diff, by file and revisions: a set of run
@@ -30,6 +31,8 @@ const narrow = matchMedia('(max-width: 999px)');
 narrow.addEventListener('change', () => lastRoot && redrawView());
 // The tree last drawn, so a mode change can draw the view again.
 let lastRoot = null;
+// The file shown, as /api/file gave it, for links in its documentation.
+let shownData = null;
 
 const STATUS = { A: 'added', D: 'deleted', M: 'changed', R: 'renamed' };
 
@@ -41,6 +44,7 @@ export async function renderView(root) {
     const file = findFile(root, state.path);
     if (!file) return view.replaceChildren(el('p', { class: 'missing' }, `${state.path} is not in these commits.`));
     const data = await fileData(file.path, file.old_path ?? null);
+    shownData = data;
     const body = fileBody(file, data);
     view.replaceChildren(fileHead(file, data), body);
     if (body.ctx) view.querySelector('.file-head').after(fileFlags(body.ctx) ?? '');
@@ -473,8 +477,44 @@ function isNewBlock(ctx, block) {
 function renderedDocs(ctx, block) {
     const isNew = isNewBlock(ctx, block);
     const side = isNew ? ctx.data : ctx.data.old;
-    return side.docs?.[block.name] ?? renderDocs(side.kind, docText(isNew ? ctx.newLines : ctx.oldLines, block));
+    const html = side.docs?.[block.name] ?? renderDocs(side.kind, docText(isNew ? ctx.newLines : ctx.oldLines, block));
+    return html == null ? null : safeDocs(html);
 }
+
+// ---- links in rendered documentation ----
+
+// A link to documentation by name goes to that module's file in the
+// review's tree, at the block its section names when there is one; a
+// module not in the tree opens on the web, in a new tab. A section link
+// alone goes to the block of that name in the file shown, if any.
+async function followDocLink(a) {
+    const { pod, section } = a.dataset;
+    if (!pod) {
+        const block = sectionBlock(shownData?.breakdown, section) ?? sectionBlock(shownData?.old?.breakdown, section);
+        if (block) go({ block: block.name });
+        return;
+    }
+    const files = (await treeData()).files.filter(f => f.blob);
+    const path = podModulePath(pod, files.map(f => f.path));
+    if (!path) {
+        window.open(moduleUrl(pod, section), '_blank', 'noopener,noreferrer');
+        return;
+    }
+    const file = files.find(f => f.path === path);
+    const data = section ? await fileData(path, file.old_path ?? null) : null;
+    go({ path, block: sectionBlock(data?.breakdown, section)?.name ?? null });
+}
+
+function docLinkEvent(e) {
+    const a = e.target.closest?.('#view .rendered a.doc-link');
+    if (!a || (e.type === 'keydown' && e.key !== 'Enter')) return;
+    e.preventDefault();
+    followDocLink(a).catch(err => console.error(err));
+}
+
+// app.js, which this module's imports wait on, has not run yet: no $ here.
+document.getElementById('view').addEventListener('click', docLinkEvent);
+document.getElementById('view').addEventListener('keydown', docLinkEvent);
 
 // The block's documentation as lines, { type, old, new }: its diff, or its
 // source.

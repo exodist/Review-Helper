@@ -202,6 +202,42 @@ test('a broken review still loads: a guide or breakdown that does not parse is s
     });
 });
 
+// docs is optional (API.md): checked only when the server sends it.
+test('links in rendered docs: to POD by name or section, http(s) only to the web, nothing else', { timeout: TIMEOUT }, async () => {
+    const dir = makeRepo();
+    git(dir, 'checkout', '-q', '-b', 'topic');
+    const pod = [
+        'package Links;', '1;', '__END__', '',
+        '=head1 SEE ALSO', '',
+        'L<Some::Module/Sec>, L<it|Other::Module>, L</"Sec & \'more\'">, L<the site|https://example.com/a?b=1&c=2>,',
+        'L<x|javascript:alert(1)>, L<mailto:a@b.c>, L<crontab(5)>, L<y|data:text/html,z>.', '',
+        '=cut', '',
+    ].join('\n');
+    const head = commit(dir, 'Links', { 'lib/Links.pm': pod });
+    makeReview(dir, 'r', { title: 'Links', base: 'main', head: 'topic' });
+    writeBreakdown(dir, blobAt(dir, head, 'lib/Links.pm'), [{ name: 'See also', doc_lines: [[5, 8]] }]);
+    await withServer(dir, ['serve', 'r'], async url => {
+        const f = ok(await get(url, `api/file?rev=${head}&path=lib/Links.pm`), 'a Perl file with POD links');
+        if (!f.docs) return;
+        const html = f.docs['See also'];
+        assert.equal(typeof html, 'string', 'the block\'s POD is rendered');
+        for (const want of [
+            '<a data-pod="Some::Module" data-section="Sec">',
+            '<a data-pod="Other::Module">it</a>',
+            '<a data-section="Sec &amp; ',
+            '<a href="https://example.com/a?b=1&amp;c=2">the site</a>',
+            '<a>x</a>',
+        ]) assert.ok(html.includes(want), `has ${want}: ${html}`);
+        const tags = html.match(/<a\b[^>]*>/g) ?? [];
+        assert.equal(tags.length, 8, `every link is an <a>: ${html}`);
+        for (const tag of tags) {
+            assert.match(tag, /^<a(?: data-pod="[^"]+")?(?: data-section="[^"]+")?>$|^<a href="https?:\/\/[^"]*">$/, `only the agreed markup: ${tag}`);
+        }
+        assert.equal((html.match(/\bhref=/g) ?? []).length, 1, 'one href, the https one');
+        assert.doesNotMatch(html, /javascript:|data:text|man7|metacpan|\bid=/, 'nothing else links anywhere, and no ids');
+    });
+});
+
 test('GET /api/content gives raw bytes, typed by extension or content, sandboxed', { timeout: TIMEOUT }, async () => {
     const s = setUp();
     await withServer(s.dir, ['serve', 'r'], async url => {

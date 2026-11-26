@@ -168,8 +168,24 @@ diff between them:
   that ships with the language), and carries no renderer of its own.
   Without one it leaves `docs` out, and the page shows the documentation's
   source. Given, it is HTML by block name, safe to insert into the page: no
-  raw HTML from the reviewed file, no links that leave the page, no element
-  ids. The page renders Markdown and JSDoc itself.
+  raw HTML from the reviewed file, no element ids, and links only as these
+  `<a>` elements, with no other attributes:
+    - `<a data-pod="Foo::Bar" data-section="Section">` for a link to
+      documentation by name (POD's `L<Foo::Bar/Section>`), `data-section`
+      only when the link names a section, with its text as written;
+    - `<a data-section="Section">` for a link to a section of the same
+      document (`L</Section>`);
+    - `<a href="URL">` for a web link, only when the URL is `http` or
+      `https`;
+    - `<a>` with no attributes for any other link (other schemes, man
+      pages), which shows only its text.
+
+  The page follows them: a link by name to the file of that module in the
+  review's tree when there is one (to the named section's block when the
+  file's breakdown has one), else to its documentation on the web; a
+  section link to the block of that name in the same file; a web link in a
+  new tab. The page renders Markdown and JSDoc itself, keeping web links by
+  the same rule.
 - `hunks` is the diff from `B` to `R`, empty without `base` or when the
   content is the same. A hunk is `{old_start, old_count, new_start,
   new_count, lines}`; a line is `{type, text, old, new}` with `type` one of

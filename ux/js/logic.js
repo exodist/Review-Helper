@@ -635,6 +635,45 @@ export function splitRuns(runs, blocks, oldBlocks) {
     return out;
 }
 
+// ---- links in rendered documentation ----
+
+// Whether a link's target may be followed out of the page: http and https
+// only.
+export function webLink(href) {
+    return /^https?:\/\//i.test(String(href ?? ''));
+}
+
+// The file of the review's tree a module's documentation is in, by name
+// (Foo::Bar is Foo/Bar.pm or Foo/Bar.pod at the end of a path): a .pm before
+// a .pod, then a path under lib/, then the shortest. Null when none is.
+export function podModulePath(module, paths) {
+    if (!module) return null;
+    const rel = String(module).split('::').join('/');
+    const ends = [rel + '.pm', rel + '.pod'];
+    const fits = (paths ?? []).filter(p => ends.some(e => p === e || p.endsWith('/' + e)));
+    const rank = p => [p.endsWith('.pm') ? 0 : 1, p.startsWith('lib/') || p.includes('/lib/') ? 0 : 1, p.length];
+    fits.sort((a, b) => {
+        const [x, y] = [rank(a), rank(b)];
+        return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || (a < b ? -1 : a > b ? 1 : 0);
+    });
+    return fits[0] ?? null;
+}
+
+// The block a link's section names: the one of that name, else the first
+// whose name matches it but for case. Null when none does.
+export function sectionBlock(blocks, section) {
+    if (!section) return null;
+    const list = blocks ?? [];
+    const lower = section.toLowerCase();
+    return list.find(b => b.name === section) ?? list.find(b => String(b.name).toLowerCase() === lower) ?? null;
+}
+
+// A module's documentation on the web, at the section when one is named.
+export function moduleUrl(module, section) {
+    const page = 'https://metacpan.org/pod/' + encodeURIComponent(module).replace(/%3A/g, ':');
+    return section ? page + '#' + encodeURIComponent(section) : page;
+}
+
 // ---- the guide and the flag walk ----
 
 // The page state a guide step's target asks for: its file and block, its

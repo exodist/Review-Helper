@@ -13,6 +13,7 @@
     - Standard version 2: the review's files, the commands and the HTTP API are those of reviews as files; /api/file gives a Perl file's rendered POD as docs.
     - A diff no longer drops a blank last context line when the repository sets diff.suppressBlankEmpty.
     - Command errors no longer end with the file and line of code that raised them.
+    - Links in rendered documentation work: a link to a module opens its file in the review, at the named section's block, or else its page on metacpan; a section link goes to its block; http and https links open in a new tab; any other link is only its text.
 
 0.002     2026-11-18 14:03:19-08:00 America/Los_Angeles
 

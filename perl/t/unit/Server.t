@@ -305,6 +305,28 @@ subtest file => sub {
     is($res->code, 500, 'a git failure other than an unknown revision is an internal error');
 };
 
+subtest pod_links => sub {
+    skip_all 'Pod::Simple::XHTML is not installed' unless eval { require Pod::Simple::XHTML; 1 };
+    my $server = Review::Helper::Server->new(store => $store);
+    my $html   = sub ($pod) { $server->_pod_html($pod) };
+
+    is($html->('See L<Foo::Bar>.'),               qq{<p>See <a data-pod="Foo::Bar">Foo::Bar</a>.</p>\n\n},                     'a link to a module');
+    is($html->('See L<the size|Foo::Bar/size>.'), qq{<p>See <a data-pod="Foo::Bar" data-section="size">the size</a>.</p>\n\n}, 'a link to a module\'s section');
+    like($html->('See L</Usage Notes>.'),                      qr{<a data-section="Usage Notes">},                                      'a link to a section of the same document');
+    like($html->(q{See L<Foo/it's "q" & more>.}),              qr{<a data-pod="Foo" data-section="it&#39;s &quot;q&quot; &amp; more">}, 'the section\'s own text, escaped');
+    like($html->("See L</\x{c5}berg>."),                       qr{<a data-section="&[^"]+;berg">},                                      'and its text that is not ASCII');
+    like($html->('L<the site|https://example.com/a?b=1&c=2>'), qr{<a href="https://example\.com/a\?b=1&amp;c=2">the site</a>},          'an https link keeps its href');
+    like($html->('L<http://example.org>'),                     qr{<a href="http://example\.org">},                                      'as does an http link');
+
+    my $other = $html->('L<javascript:alert(1)>, L<x|javascript:alert(1)>, L<mailto:a@b.c>, L<data:text/html,x>, L<crontab(5)>');
+    is([$other =~ m/<a\b([^>]*)>/g], ['', '', '', '', ''], 'any other link has no attributes');
+    unlike($other, qr/href|data-|man7/, 'and links nowhere');
+
+    my $ids = $html->("=head1 NAME\n\nFoo L</NAME>");
+    like($ids, qr{<h1>NAME</h1>}, 'headings keep their text');
+    unlike($ids, qr/\bid=/, 'with no ids');
+};
+
 subtest broken_files => sub {
     my $guide = "$dir/reviews/r/guide.json";
     my $saved = do { local (@ARGV, $/) = ($guide); <> };

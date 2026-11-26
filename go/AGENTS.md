@@ -41,7 +41,9 @@ One package per real boundary, under `internal/`:
 - `internal/podhtml/`: POD to the HTML `GET /api/file` sends as `docs`,
   rendered by the system `perl` with Pod::Simple::XHTML, configured as
   the Perl backend configures it (an embedded Perl script passed with
-  `-e`): no raw HTML targets, links reduced to their text, no ids. No
+  `-e`): no raw HTML targets, no ids, links as `standards/API.md` allows
+  in `docs` (`data-pod` and `data-section`, an `http` or `https` `href`,
+  else bare), through the same link hooks as Perl's. No
   POD renderer is written in Go (owner, 2026-11-26: rendered docs are
   optional and may depend on the right tools being installed). `Find`
   checks once that perl loads the module; `Render` renders all of a
@@ -146,7 +148,8 @@ it tests:
   is text.
 - `podhtml/podhtml_test.go`: rendering through perl (skipped without perl
   and Pod::Simple::XHTML): headings, formatting codes, an item's list,
-  links reduced to text, no ids, no raw HTML; the framing it reads back.
+  links to modules, sections and the web, other links bare, a section's
+  text escaped, no ids, no raw HTML; the framing it reads back.
 - `diff/diff_test.go`: hunks, counts left out, "No newline" markers,
   stripped blank context lines, malformed diffs.
 - `git/git_test.go`: reading `diff-tree --raw -z` output.

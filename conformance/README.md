@@ -36,7 +36,9 @@ answers ([API.md](../standards/API.md)):
 - `serve`: the URL it prints; `GET /api/review`, `/api/tree`, `/api/file`
   and `/api/content` (a directory is 404, an unsafe `old_path` 400); a
   broken review still loading (a `guide.json` or breakdown that does not
-  parse served as none); the page and its assets; the local access layer's
+  parse served as none); links in a Perl file's `docs`, when the server
+  sends them, only as the standard allows; the page and its assets; the
+  local access layer's
   host check, JSON-only and same-origin POSTs; and `POST /api/comment`,
   `/api/comment/ID`, `/api/archive` and `/api/seen`, written as the page
   writes them, keeping fields the server does not know.
@@ -99,9 +101,12 @@ What it checks:
   closing a bar, Expand docs and Collapse docs, Docs first, second and in
   place, the dot for a change, shared documentation, free-standing sections,
   the lines pointing to a block's docs, POD rendered by the server and JSDoc
-  by the page (rendered docs are optional: when the server sends no `docs`
-  for the fixture's Perl module, the checks of rendered POD are skipped,
-  `# SKIP` in the TAP);
+  by the page, and links in rendered POD: to a module in the review (at a
+  section's block too, by click or Enter), to one that is not (metacpan, in
+  a new tab), to a section of the same file, to the web (a new tab, no
+  opener), and to anything else (only text) (rendered docs are optional:
+  when the server sends no `docs` for the fixture's Perl module, the checks
+  of rendered POD are skipped, `# SKIP` in the TAP);
 - flags: their color on lines, the icon, the panel and its Mark seen and
   Mark unseen, docs stepping aside, a comment on a flag;
 - comments: a line number's box and its choice of line, change or block,
@@ -129,7 +134,7 @@ directory. No backend is involved, so one fixture serves for any backend.
 
 The review covers two commits on a branch: a Perl module gaining a sub, with
 POD after `__END__` (documentation two subs share, and free-standing
-sections), a Markdown file gaining a section, added, deleted and renamed
+sections, one with links of every kind), a Markdown file gaining a section, added, deleted and renamed
 files (a renamed sub too), an image and a binary file. Its notes are flags of
 both colors (one already seen by the reviewer), a resolved flag and journal
 entries; its discussion has replies and archived threads; it has a guide and

@@ -21,6 +21,18 @@ see `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-11-26 — Links in rendered documentation work
+
+**Ruling (owner, asked whether POD links could take the reader to the
+right file or to metacpan, then approving the design): a link in rendered
+documentation is followed.** A link to a module opens its file in the
+review when the review's tree has it, at the named section's block when
+there is one, else the module on metacpan in a new tab; a link to a section
+of the same document goes to that block; an http or https link opens in a
+new tab; any other link is only its text. Backends mark POD links by
+configuring Pod::Simple::XHTML's own link hooks, not by rendering POD
+themselves (`standards/API.md`, `docs`).
+
 ## 2026-11-26 — Backends may differ only by language quirks
 
 **Ruling (owner, settling where the Perl and Go backends diverged): behavior

@@ -275,11 +275,24 @@ change keeps the block where it is on screen):
   rendered.
 - **Form:** **rendered**, first, offered only where the documentation can
   be rendered (else the form is source): POD by the server, Markdown and
-  JSDoc by the page (`docs.js`, with marked), raw HTML shown as text, links as
-  their text and images as their alt text; **source**, its lines
+  JSDoc by the page (`docs.js`, with marked), raw HTML shown as text and
+  images as their alt text; **source**, its lines
   highlighted; or **diff**, from the file's hunks: its lines now, as context
   or added, with the lines removed from the old block's documentation (by
   name, or `renamed_from`) where they were, only with an old side to compare.
+
+Links in rendered documentation follow one rule, whoever rendered it
+(`docs.js` `safeDocs` keeps only what `standards/API.md` allows in `docs`):
+a link to a module (`data-pod`) opens the module's file when the review's
+tree at the revision shown has it (`logic.js` `podModulePath`: a path ending
+in `Foo/Bar.pm` or `Foo/Bar.pod`, a `.pm` first, then one under `lib/`, then
+the shortest), at the block its `data-section` names (by name, then
+ignoring case, `sectionBlock`), else the file alone; a module not in the
+tree opens on metacpan in a new tab. A section link alone (`data-section`)
+goes to the block of that name in the file shown, or does nothing. Both
+are reached by Tab and followed by a click or Enter. A web link (an `http`
+or `https` `href`, the only kind kept) opens in a new tab with
+`rel="noopener noreferrer"`; any other link is only its text.
 
 The header's **Docs** menu sets the defaults: where documentation goes (first), the place (beside), the form
 in the file view (rendered) and in the diff view (diff), remembered per
@@ -463,7 +476,11 @@ block's docs is not one.
   accepted. Others reply. There is no delete.
 - Perl documentation is rendered with Pod::Simple::XHTML, which ships with
   perl, one piece per breakdown block with POD `doc_lines`, by block name: no
-  raw `html` targets, links reduced to their text, no element ids. Rendered
+  raw `html` targets, no element ids, and links configured through its link
+  hooks (a subclass overriding `resolve_pod_page_link` and
+  `resolve_man_page_link`) into the markup `docs` allows: a link to POD as
+  `data-pod` and `data-section`, an `http` or `https` link's `href`, any
+  other link bare. Rendered
   docs are optional: without the renderer a file has no `docs` and the page
   shows the POD's source. No backend carries a POD renderer of its own.
 - Command errors are for people: they go to standard error with a non-zero

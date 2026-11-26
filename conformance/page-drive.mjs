@@ -494,6 +494,55 @@ async function docs() {
     check('clicking a block in the tree shows it', await waitFor(`new URLSearchParams(location.hash.slice(1)).get('b') === 'name' && ${qa('#view tr.picked')}.length === 3`));
 }
 
+// Links in rendered POD (API.md, `docs`): to a module in the review, at a
+// section or not; to one that is not; to a section of the same file; to
+// the web; and to anything else, which is only its text. Skipped with the
+// other checks of rendered POD when the server sends none.
+async function docLinks() {
+    const names = [
+        'a link to a module in the review opens its file',
+        'Enter follows a link too',
+        'a link to a module\'s section opens its file at that block',
+        'a link to a module not in the review opens its page on the web, in a new tab',
+        'a section link goes to its block in the same file',
+        'a web link opens in a new tab, with no opener',
+        'a link to anything else is only its text',
+    ];
+    if (!(await serverDocs())) {
+        for (const name of names) skip(name, NO_DOCS);
+        return;
+    }
+    const link = sel => q(`${region('Description')} .rendered ${sel}`);
+    const fresh = async () => {
+        await load('#f=lib/Foo.pm');
+        return waitFor(`!!${link('a')}`);
+    };
+
+    await fresh();
+    await js(`${link('a[data-pod="Foo::Bar"]')}.click()`);
+    check(names[0], await waitFor(`${shownPath} === 'lib/Foo/Bar.pm'`), await hash());
+    await fresh();
+    await js(`${link('a[data-pod="Foo::Bar"]')}.focus()`);
+    await pressKey('Enter', 'Enter', 13);
+    check(names[1], await waitFor(`${shownPath} === 'lib/Foo/Bar.pm'`), await hash());
+    await fresh();
+    await js(`${link('a[data-pod="Basket"][data-section="sum"]')}.click()`);
+    check(names[2], await waitFor(`${shownPath} === 'lib/Basket.pm' && new URLSearchParams(location.hash.slice(1)).get('b') === 'sum'`), await hash());
+
+    await fresh();
+    await js('window.open = (...args) => { window.openedWith = args; return null }');
+    await js(`${link('a[data-pod="Some::Where"]')}.click()`);
+    check(names[3], await waitFor(`(a => !!a && a[0] === 'https://metacpan.org/pod/Some::Where#Usage' && a[1] === '_blank')(window.openedWith)`)
+        && await js(`${shownPath} === 'lib/Foo.pm'`), await js('window.openedWith ?? null'));
+    await js(`${link('a[data-section="greet"]:not([data-pod])')}.click()`);
+    check(names[4], await waitFor(`${shownPath} === 'lib/Foo.pm' && new URLSearchParams(location.hash.slice(1)).get('b') === 'greet'`), await hash());
+
+    await fresh();
+    check(names[5], await js(`(a => !!a && a.target === '_blank' && a.rel.split(' ').includes('noopener') && a.textContent === 'the site')(${link('a[href="https://example.com/foo"]')})`));
+    check(names[6], await js(`(a => !!a && a.attributes.length === 0)([...document.querySelectorAll(${S(`${region('Description')} .rendered a`)})].find(a => a.textContent === 'x'))`)
+        && !(await js(`!!${link('a[href^="javascript"]')}`)));
+}
+
 async function flags() {
     const greetLine = await js(`fetch('api/review').then(r => r.json()).then(r => r.notes.find(n => n.id === ${S(NOTE.greet.id)}).anchors[0].lines[0][0])`);
     check('a flag\'s lines get its color', await js(`${q(rowAt(greetLine))}.classList.contains('flagged-red')`));
@@ -684,7 +733,7 @@ try {
 
     await send('Page.navigate', { url });
     check('the printed URL opens the page', await waitFor(drawn, 5000) && await js('location.pathname') === '/', await js('location.href'));
-    for (const part of [header, summary, tree, walk, guide, fileView, stepper, docs, flags, comments, commits, restore, otherFiles]) {
+    for (const part of [header, summary, tree, walk, guide, fileView, stepper, docs, docLinks, flags, comments, commits, restore, otherFiles]) {
         try {
             await part();
         }

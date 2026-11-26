@@ -34,15 +34,49 @@ func TestRender(t *testing.T) {
 			want: []string{"<dl>", "<dt>one</dt>", "The first."},
 		},
 		{
-			name: "links keep only their text",
-			pod:  "=head1 SEE ALSO\n\nL<Foo::Bar> and L<the site|https://example.com/>.",
-			want: []string{"<a>Foo::Bar</a>", "<a>the site</a>"},
-			not:  []string{"href", "example.com"},
+			name: "a link to a module",
+			pod:  "See L<Foo::Bar>.",
+			want: []string{`<a data-pod="Foo::Bar">Foo::Bar</a>`},
+			not:  []string{"href", "metacpan"},
+		},
+		{
+			name: "a link to a module's section",
+			pod:  "See L<the size|Foo::Bar/size>.",
+			want: []string{`<a data-pod="Foo::Bar" data-section="size">the size</a>`},
+			not:  []string{"href"},
+		},
+		{
+			name: "a link to a section of the same document",
+			pod:  "See L</Usage Notes>.",
+			want: []string{`<a data-section="Usage Notes">`},
+			not:  []string{"href", "data-pod"},
+		},
+		{
+			name: "a section's own text, escaped",
+			pod:  `See L<Foo/it's "q" & <b>>.`,
+			want: []string{`<a data-pod="Foo" data-section="it&#39;s &quot;q&quot; &amp; &lt;b">`},
+		},
+		{
+			// Encoded as an entity, named or numbered.
+			name: "a section's text that is not ASCII",
+			pod:  "See L</Åberg>.",
+			want: []string{`<a data-section="&`, `berg">`},
+		},
+		{
+			name: "web links keep their href",
+			pod:  "L<the site|https://example.com/a?b=1&c=2> and L<http://example.org>",
+			want: []string{`<a href="https://example.com/a?b=1&amp;c=2">the site</a>`, `<a href="http://example.org">`},
+		},
+		{
+			name: "other links keep only their text",
+			pod:  "L<javascript:alert(1)>, L<x|javascript:alert(1)>, L<mailto:a@b.c>, L<data:text/html,x>, L<crontab(5)>",
+			want: []string{"<a>javascript:alert(1)</a>", "<a>x</a>", "<a>mailto:a@b.c</a>", "<a>crontab(5)</a>"},
+			not:  []string{"href", "data-", "man7"},
 		},
 		{
 			name: "no ids",
-			pod:  "=head1 NAME\n\nFoo",
-			want: []string{"<h1>NAME</h1>"},
+			pod:  "=head1 NAME\n\nFoo L</NAME>",
+			want: []string{"<h1>NAME</h1>", `<a data-section="NAME">`},
 			not:  []string{"id="},
 		},
 		{

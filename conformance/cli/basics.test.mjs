@@ -1,9 +1,12 @@
-// version, --which, note, skills path, and errors.
+// The dispatcher and the commands every implementation shares: version,
+// --which, help, skills path, how a review is named, and errors.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { TIMEOUT, rh, rhOk, makeRepo, journal, tempDir, git } from './lib.mjs';
+import { TIMEOUT, rh, rhOk, rhId, rhFails, makeRepo, makeReview, reviewDir, records, tempDir, git } from './lib.mjs';
+
+const COMMANDS = ['note', 'comment', 'unflag', 'check', 'serve', 'skills', 'version'];
 
 test('version prints the standard, then the implementation', { timeout: TIMEOUT }, () => {
     const out = rhOk(tempDir(), ['version']);
@@ -31,42 +34,30 @@ test('--which lists the implementations, marks the one it runs, then prints its 
     assert.equal(lines.join('\n'), rhOk(dir, ['version']));
 });
 
-test('note records a journal entry by default, a flag with --flag', { timeout: TIMEOUT }, () => {
+test('help names every command; help COMMAND and COMMAND --help give its usage and options', { timeout: TIMEOUT }, () => {
     const dir = makeRepo();
-    const entry = rhOk(dir, ['note', '--path', 'README', '--sentence', 'Worth knowing.']);
-    assert.match(entry, /^\S+\n$/);
-    const flag = rhOk(dir, ['note', '--flag', 'red', '--kind', 'deviation', '--path', 'README', '--unit', 'intro',
-        '--snippet', 'Scratch.', '--sentence', 'Probably wrong.', '--detail', 'The whole story.']);
+    const all = rh(dir, ['help']);
+    assert.equal(all.status, 0, all.stderr);
+    for (const c of COMMANDS) assert.match(all.stdout, new RegExp(`\\b${c}\\b`), `help names ${c}`);
 
-    const notes = journal(dir);
-    assert.equal(notes.length, 2);
-    assert.deepEqual(notes.map(n => n.id), [entry.trim(), flag.trim()]);
-    const [e, f] = notes;
-    assert.equal(e.flag ?? null, null, 'no flag: a journal entry');
-    assert.equal(e.kind, 'other', 'the kind defaults to other');
-    assert.equal(e.path, 'README');
-    assert.equal(e.sentence, 'Worth knowing.');
-    assert.ok(Number.isInteger(e.created));
-    assert.deepEqual([f.flag, f.kind, f.unit, f.snippet, f.sentence, f.detail],
-        ['red', 'deviation', 'intro', 'Scratch.', 'Probably wrong.', 'The whole story.']);
-    assert.equal(rhOk(dir, ['note', '--flag', 'yellow', '--path', 'README', '--sentence', 'May object.']).length > 1, true);
-    assert.equal(journal(dir).at(-1).flag, 'yellow');
-});
-
-test('note refuses a bad color, a bad kind, and a missing path or sentence', { timeout: TIMEOUT }, () => {
-    const dir = makeRepo();
-    for (const args of [
-        ['--flag', 'green', '--path', 'README', '--sentence', 'x'],
-        ['--kind', 'gossip', '--path', 'README', '--sentence', 'x'],
-        ['--sentence', 'x'],
-        ['--path', 'README'],
-    ]) {
-        const r = rh(dir, ['note', ...args]);
-        assert.notEqual(r.status, 0, `note ${args.join(' ')} fails`);
-        assert.equal(r.stdout, '');
-        assert.notEqual(r.stderr, '', 'and says why');
+    const options = {
+        note: ['--flag', '--kind', '--path', '--rev', '--lines', '--sentence', '--detail'],
+        comment: ['--body', '--author', '--parent', '--note', '--path', '--rev', '--lines', '--block', '--kind'],
+        unflag: ['--reason', '--author'],
+    };
+    for (const [command, opts] of Object.entries(options)) {
+        for (const args of [['help', command], [command, '--help']]) {
+            const r = rh(dir, args);
+            assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`);
+            assert.match(r.stdout, new RegExp(`\\b${command}\\b`), `${args.join(' ')} gives the usage line`);
+            for (const o of opts) assert.ok(r.stdout.includes(o), `${args.join(' ')} names ${o}`);
+        }
     }
-    assert.deepEqual(journal(dir), [], 'nothing was recorded');
+    for (const command of ['check', 'serve', 'version']) {
+        const r = rh(dir, [command, '--help']);
+        assert.equal(r.status, 0, `${command} --help: ${r.stderr}`);
+        assert.match(r.stdout, new RegExp(`\\b${command}\\b`));
+    }
 });
 
 test('skills path prints the directory of the shipped skills', { timeout: TIMEOUT }, () => {
@@ -79,17 +70,46 @@ test('skills path prints the directory of the shipped skills', { timeout: TIMEOU
     for (const skill of skills) assert.ok(fs.existsSync(path.join(dir, skill, 'SKILL.md')), `${skill} is there`);
 });
 
-test('errors go to standard error with a non-zero exit', { timeout: TIMEOUT }, () => {
+test('a first argument that is no command names a review to serve: an unknown one fails', { timeout: TIMEOUT }, () => {
     const dir = makeRepo();
-    for (const args of [['sheet', path.join(dir, 'missing.sqlite')], ['build'], ['fill', 'only-one']]) {
-        const r = rh(dir, args);
-        assert.notEqual(r.status, 0, `${args.join(' ')} fails`);
-        assert.equal(r.stdout, '', 'nothing on standard output');
-        assert.notEqual(r.stderr, '');
+    rhFails(assert, dir, ['no-such-review'], 'serving a review that does not exist');
+    rhFails(assert, dir, ['serve', 'no-such-review'], 'serve of a review that does not exist');
+});
+
+test('a review is named by its name, from any worktree, or by the path of its directory', { timeout: TIMEOUT }, () => {
+    const dir = makeRepo();
+    const rdir = makeReview(dir, 'mine', { title: 'Mine', head: 'main' });
+
+    const byName = rhId(dir, ['note', 'mine', '--sentence', 'By name.']);
+    fs.mkdirSync(path.join(dir, 'sub'));
+    const fromSub = rhId(path.join(dir, 'sub'), ['note', 'mine', '--sentence', 'From a subdirectory.']);
+
+    const other = path.join(tempDir(), 'other');
+    git(dir, 'worktree', 'add', '-q', '-b', 'other', other);
+    const fromWorktree = rhId(other, ['note', 'mine', '--sentence', 'From a linked worktree.']);
+    assert.ok(!fs.existsSync(path.join(other, 'reviews')), 'reviews live in the main worktree');
+
+    const byPath = rhId(dir, ['note', rdir, '--sentence', 'By path.']);
+    const byRelative = rhId(dir, ['note', path.join('reviews', 'mine'), '--sentence', 'By a relative path.']);
+
+    const notes = records(rdir, 'notes');
+    for (const [id, sentence] of [[byName, 'By name.'], [fromSub, 'From a subdirectory.'], [fromWorktree, 'From a linked worktree.'],
+        [byPath, 'By path.'], [byRelative, 'By a relative path.']]) {
+        assert.equal(notes[id]?.sentence, sentence, `${sentence} is in the review`);
     }
+    assert.equal(Object.keys(notes).length, 5);
+});
+
+test('commands fail outside a repository, and for a review that does not exist', { timeout: TIMEOUT }, () => {
     const outside = tempDir();
     assert.throws(() => git(outside, 'rev-parse', '--git-dir'), 'the scratch directory is in no repository');
-    const r = rh(outside, ['list']);
-    assert.notEqual(r.status, 0, 'outside a repository');
-    assert.notEqual(r.stderr, '');
+    rhFails(assert, outside, ['note', 'mine', '--sentence', 'x'], 'note outside a repository');
+    rhFails(assert, outside, ['check', 'mine'], 'check outside a repository');
+
+    const dir = makeRepo();
+    for (const args of [['note', 'missing', '--sentence', 'x'], ['comment', 'missing', '--body', 'x'], ['check', 'missing'],
+        ['unflag', 'missing', 'some-id', '--reason', 'x']]) {
+        rhFails(assert, dir, args, `${args[0]} of a review that does not exist`);
+    }
+    assert.ok(!fs.existsSync(reviewDir(dir, 'missing')), 'no review was made');
 });

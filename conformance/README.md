@@ -6,12 +6,38 @@ language it is written in: the CLI checks and the page drive.
 ## The CLI checks
 
 `cli/` checks the command line the skills rely on
-([CLI.md](../standards/CLI.md)) and the documents it reads and writes
-([FORMAT.md](../standards/FORMAT.md)): every required command, its output,
-exit status and errors, the fill sheet, feedback and the publish list, and
-export and import. Each test builds scratch git repositories with plain `git`,
-and runs only `bin/review-helper`, so the dispatcher picks the implementation;
-feedback is written through the HTTP API, as the page writes it.
+([CLI.md](../standards/CLI.md)), the review files it reads and writes
+([FORMAT.md](../standards/FORMAT.md)), and the HTTP API a served review
+answers ([API.md](../standards/API.md)):
+
+- `basics`: `version`, `--which`, `help`, `help COMMAND` and
+  `COMMAND --help`, `skills path`, a review named by its name (from a
+  subdirectory or a linked worktree) or by the path of its directory, and
+  the errors for a review that does not exist or a directory outside any
+  repository.
+- `note`: journal entries and flags, each kind, the id printed and the file
+  named by it, anchors at a revision or in the working tree (the blob stored),
+  line lists, and the options the standard does not allow.
+- `comment`: comments on the review, on a note and on a file (lines, a
+  block), replies, `explain`, the author from `--author` or the reviewer, and
+  errors.
+- `unflag`: a flag becomes a journal entry with `resolved`, the threads on
+  it are archived by the reviewer or `--author` and counted, and a journal
+  entry, an unknown note or a missing reason is refused.
+- `check`: a review using every shape of the format passes with `ok`; the
+  count of changed file contents without a breakdown; and one review per
+  problem the format names (in `review.json`, notes, the discussion,
+  `guide.json` and breakdowns) fails, with the problems on standard error.
+- `serve`: the URL it prints; `GET /api/review`, `/api/tree`, `/api/file`
+  and `/api/content`; the page and its assets; the local access layer's host
+  check, JSON-only and same-origin POSTs; and `POST /api/comment`,
+  `/api/comment/ID`, `/api/archive` and `/api/seen`, written as the page
+  writes them.
+
+Each test builds scratch git repositories with plain `git`, writes the
+review files an agent writes itself (`review.json`, breakdowns, and for
+`check` every record), and runs only `bin/review-helper`, so the dispatcher
+picks the implementation.
 
 Put the implementation on `PATH` as `review-helper-<impl>`, then:
 
@@ -21,7 +47,7 @@ Needs node 18 or later and git 2.32 or later. `REVIEW_HELPER_IMPL` may be left
 out when the implementation is the first the dispatcher finds. The checks run
 git with a configuration of their own, in scratch directories outside any
 repository, and clear the `REVIEW_HELPER_*` settings but `REVIEW_HELPER_IMPL`,
-so the caller's setup does not leak in. The feedback checks serve a review on
+so the caller's setup does not leak in. The `serve` checks serve a review on
 loopback with `REVIEW_HELPER_REVIEWER` set, as the local access layer allows
 ([API.md](../standards/API.md), "The local access layer"); each server runs in
 a process group of its own and is stopped with it. Each check has a time

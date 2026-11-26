@@ -39,9 +39,11 @@ configuration with `GIT_CONFIG_GLOBAL` and create repositories with
 
 - `t/integration/js-logic.t` runs the page's unit tests (`share/ux/t/`)
   with `node --test`; it skips without `node`.
-- The page drive and the CLI conformance checks (`conformance/`) are out of
-  the Perl suite while the page and format are reworked; they come back
-  with the Go backend's catch-up.
+- `t/integration/cli-conformance.t` runs the CLI conformance checks
+  (`conformance/cli/`) against this checkout's `review-helper-perl`, through
+  the dispatcher; it skips without `node`, and outside a checkout.
+- The page drive (`conformance/page-drive.mjs`) is out of the Perl suite
+  while the page is reworked.
 - `t/integration/dispatcher.t` tests `scripts/review-helper` with fake
   implementations on `PATH`.
 

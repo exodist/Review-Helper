@@ -138,7 +138,8 @@ its own.
 
 The notes a reviewer has seen, and when. The file name is the reviewer with
 each run of characters other than letters, digits, `.`, `_` and `-` made
-`-`. A yellow flag turned red is unseen again: whoever recolors it removes
+`-`, then `-` and `.` removed from its start and `-` from its end; when
+nothing is left, `unknown`. A yellow flag turned red is unseen again: whoever recolors it removes
 its id from every reviewer's file.
 
 ## `guide.json`

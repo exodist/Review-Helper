@@ -44,7 +44,8 @@ export async function renderView(root) {
     const body = fileBody(file, data);
     view.replaceChildren(fileHead(file, data), body);
     if (body.ctx) view.querySelector('.file-head').after(fileFlags(body.ctx) ?? '');
-    view.querySelector('.file-head').append(archivedToggle(file.path) ?? '', changeNav());
+    view.querySelector('.file-head .head-file').append(changeNav());
+    view.querySelector('.file-head .head-docs').append(archivedToggle(file.path) ?? '');
     showBlock(data);
     scrollToJump();
     updateChangeNav();
@@ -171,12 +172,16 @@ function fileHead(file, data) {
     const tabs = el('span', { class: 'switch', id: 'view_toggle', role: 'radiogroup', 'aria-label': 'View' },
         el('button', { type: 'button', role: 'radio', 'data-value': 'file' }, 'File'),
         el('button', { type: 'button', role: 'radio', 'data-value': 'diff' }, 'Diff'));
+    // Two rows: the file, its view and the change stepper; then how its
+    // documentation shows, and its archived threads.
     const head = el('div', { class: 'file-head' },
-        el('h2', { class: `path ${delta ? statusClass(file.status) : ''}` }, file.path),
-        what ? el('span', { class: 'what' }, what) : null,
-        canDiff(file, data) && file.status !== 'D' && file.status !== 'A' ? tabs : null,
-        orderSwitch(data),
-        allDocsButtons(data));
+        el('div', { class: 'head-row head-file' },
+            el('h2', { class: `path ${delta ? statusClass(file.status) : ''}`, title: file.path }, el('bdi', {}, file.path)),
+            what ? el('span', { class: 'what' }, what) : null,
+            canDiff(file, data) && file.status !== 'D' && file.status !== 'A' ? tabs : null),
+        el('div', { class: 'head-row head-docs' },
+            orderSwitch(data),
+            allDocsButtons(data)));
     queueMicrotask(() => {
         if (!tabs.isConnected) return;
         switchGroup('view_toggle', () => state.view, v => go({ view: v }));

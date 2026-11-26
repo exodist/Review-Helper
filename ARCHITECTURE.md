@@ -370,7 +370,11 @@ screen. Blank lines that only separate pieces of documentation are left out
 
 ### Stepping through changes
 
-In delta mode the file head has **‹ n/N ›** at its right end: the change
+The file head has two rows: the path, what the change did to the file, its
+File | Diff switch and the stepper, kept on one line (a long path loses its
+start); then where documentation goes, Expand docs | Collapse docs and the
+archived threads. In delta mode the first row has **‹ n/N ›** at its right
+end: the change
 being looked at (the last whose start is at or above the head's lower edge;
 "–" above the first) of how many, and buttons to the previous and next,
 wrapping around. A change is what is drawn: a run of changed lines or diff

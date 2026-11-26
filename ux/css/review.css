@@ -343,13 +343,44 @@ body.tree-hidden #main {
     position: sticky;
     top: var(--header-h);
     z-index: 5;
+    padding: 6px 0;
+    background: white;
+    border-bottom: 1px solid var(--ctl-border);
+}
+
+.file-head .head-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 12px;
-    padding: 6px 0;
-    background: white;
-    border-bottom: 1px solid var(--ctl-border);
+}
+
+.file-head .head-row + .head-row {
+    margin-top: 6px;
+}
+
+.file-head .head-row:empty {
+    display: none;
+}
+
+/* The first row stays one line: a long path gives way, losing its start
+   (the whole path is its title), so the stepper keeps its place. */
+.file-head .head-file {
+    flex-wrap: nowrap;
+}
+
+.file-head .head-file > * {
+    flex: none;
+}
+
+.file-head .head-file h2 {
+    flex: 0 1 auto;
+    min-width: 3em;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    direction: rtl;
+    text-align: left;
 }
 
 .file-head h2 {
@@ -380,7 +411,7 @@ body.tree-hidden #main {
     border: none;
     background: white;
     color: var(--link);
-    padding: 0 10px;
+    padding: 0 7px;
     font-size: 1.2em;
     cursor: pointer;
 }
@@ -390,7 +421,7 @@ body.tree-hidden #main {
 }
 
 .change-nav .count {
-    min-width: 4em;
+    min-width: 3.2em;
     text-align: center;
     font-variant-numeric: tabular-nums;
     border-left: 1px solid var(--ctl-border);

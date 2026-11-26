@@ -36,13 +36,40 @@ let shownData = null;
 
 const STATUS = { A: 'added', D: 'deleted', M: 'changed', R: 'renamed' };
 
+// Where the reader was in each file left, by path ('' for the summary), so
+// coming back to one returns there; a file not seen before opens at its top.
+const positions = new Map();
+let placeShown = null;
+
+// Moving to another file: remember where the reader was in the one left.
+// Returns whether this draw shows another file than the last.
+function leaving() {
+    const moved = placeShown !== (state.path ?? '');
+    if (moved && placeShown != null) positions.set(placeShown, scrollY);
+    placeShown = state.path ?? '';
+    return moved;
+}
+
+// After drawing another file: its last place, or its top. A block picked or
+// a flag jumped to scrolls after this.
+function arrive(moved) {
+    if (moved) scrollTo(0, positions.get(placeShown) ?? 0);
+}
+
 export async function renderView(root) {
     lastRoot = root;
     const view = $('view');
-    if (!state.path) return view.replaceChildren(overview());
+    const moved = leaving();
+    if (!state.path) {
+        view.replaceChildren(overview());
+        return arrive(moved);
+    }
 
     const file = findFile(root, state.path);
-    if (!file) return view.replaceChildren(el('p', { class: 'missing' }, `${state.path} is not in these commits.`));
+    if (!file) {
+        view.replaceChildren(el('p', { class: 'missing' }, `${state.path} is not in these commits.`));
+        return arrive(moved);
+    }
     const data = await fileData(file.path, file.old_path ?? null);
     shownData = data;
     const body = fileBody(file, data);
@@ -50,6 +77,7 @@ export async function renderView(root) {
     if (body.ctx) view.querySelector('.file-head').after(fileFlags(body.ctx) ?? '');
     view.querySelector('.file-head .head-file').append(changeNav());
     view.querySelector('.file-head .head-docs').append(archivedToggle(file.path) ?? '');
+    arrive(moved);
     showBlock(data);
     scrollToJump();
     updateChangeNav();

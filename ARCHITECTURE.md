@@ -390,6 +390,12 @@ sharing documentation each get a pointing line. Sections start open on any
 screen. Blank lines that only separate pieces of documentation are left out
 (`logic.js` `dropDocGaps`). The header's Docs menu sets the default, first.
 
+### Moving between files
+
+Opening a file shows it where the reader last left it in this page
+session, or at its top the first time; the summary likewise. A block
+picked, a flag jumped to or a guide step scrolls after that.
+
 ### Stepping through changes
 
 The file head has two rows: the path, what the change did to the file, its

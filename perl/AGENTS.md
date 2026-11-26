@@ -65,10 +65,10 @@ perl agent_scripts/audit-test-layout --mode strict --namespace Review::Helper \
 
 ## Changes
 
-`Changes` holds a single "Initial release" entry until the first release.
-Add entries only after it: `Changes` tells people upgrading between
-releases what changed, and nothing before the first release is meaningful
-to them.
+`Changes` tells people upgrading between releases what changed. Each entry
+under `{{$NEXT}}` says what differs from the last release: something added
+and removed again before the next release gets no entry, and an entry is
+rewritten when later work changes what it describes.
 
 ---
 

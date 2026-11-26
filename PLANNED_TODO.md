@@ -10,13 +10,6 @@ installed as symlinks to the `review-helper` dispatcher, so `git rh ...`
 works; `review-helper` stays the name in the standard and the skills. Caveat:
 `git rh --help` looks for a `git-rh` man page.
 
-## Prune `perl/Changes`
-
-Owner: deferred. The `{{$NEXT}}` entries include ones for things added since
-0.002 and then replaced or removed before any release (the docs tab and its
-feedback, the page's tabs, sections, carrying flags across iterations); an
-entry there should say what differs from the last release.
-
 ## Agent interaction in the browser
 
 Owner, 2026-11-11: wanted before the first release (it missed 0.001). In

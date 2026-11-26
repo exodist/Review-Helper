@@ -324,12 +324,14 @@ file for choosing, and a fixed preference order of implementations. Skills
 keep one command name whatever is installed.
 Revisit if Windows users appear (a `.cmd` dispatcher, `PLANNED_TODO.md`).
 
-## 2026-11-11 — `Changes` starts after the first release
+## 2026-11-11 — `Changes` says what differs from the last release
 
-**Ruling (owner, phase-2 review): `Changes` holds a single "Initial release"
-entry until the first release; entries are added only after it.** `Changes`
-is for people upgrading between releases, and changes made before the first
-one mean nothing to them. Revisit at the first release.
+**Ruling (owner, phase-2 review; amended 2026-11-26 when pruning before the
+next release): `Changes` is for people upgrading between releases. The first
+release's entry is "Initial release"; each entry under `{{$NEXT}}` says what
+differs from the last release, so something added and removed again between
+two releases gets no entry, and an entry is rewritten when later work
+changes what it describes.**
 
 ## 2026-11-11 — Flags are yellow or red; every other note is the journal
 

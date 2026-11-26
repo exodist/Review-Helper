@@ -114,3 +114,11 @@ nothing else.
 
 Short sentences, plain words. The reviewer reads dozens of these; make the
 first sentence carry the point.
+
+## Documentation the reviewer reads
+
+The review page renders the documentation beside the code it documents. In
+Perl POD, name the language of a large code example where practical:
+`=for highlighter language=sql` (or `perl`, `json`, `bash`, ...) on its own
+paragraph before the verbatim block. It holds for the blocks after it until
+the next `=for highlighter`. Leave short snippets and `C<...>` alone.

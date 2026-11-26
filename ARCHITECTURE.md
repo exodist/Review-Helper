@@ -552,6 +552,7 @@ skills/      the agent skills, one directory each
 conformance/ checks any backend runs: the CLI checks and the page drive
 bin/         review-helper, the dispatcher
 perl/        the Perl backend and its distribution (dist.ini, Changes)
+go/          the Go backend: one binary embedding ux/, skills/ and standards/
 AI_DOCS/     working documents for upcoming development only
 ```
 

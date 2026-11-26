@@ -229,7 +229,8 @@ for a changed text file in delta mode, a **File | Diff** switch.
   shows that line, with no toggle. Where breakdowns exist, a change is
   split where its lines belong to different blocks (`logic.js` `splitRuns`):
   git pairs any removed lines with the added lines after them, so a sub
-  deleted beside a new one would read as one change; split, the deleted sub
+  deleted beside a new one would read as one change (a change that only
+  adds or only removes lines is never split); split, the deleted sub
   shows as its own line, `pin_name removed here (9 lines)`.
 - **Diff:** the diff from the base to the last revision, unified or side by
   side. A deleted file shows only this.
@@ -342,7 +343,8 @@ top of a file that has documentation, **Docs first | Docs second | Docs in
 place** (`logic.js` `arrangeGroups`), moves every free-standing section, and
 the lines pointing to a block's docs, before the code, after it, or leaves
 them where they are in the file; a block's own docs stay with it in all
-three. The header's Docs menu sets the default, first.
+three. Blank lines that only separate pieces of documentation are left out
+(`logic.js` `dropDocGaps`). The header's Docs menu sets the default, first.
 
 ### Highlighting and diffs
 

@@ -11,7 +11,7 @@ import {
     identityLine, speechSentences, SPEECH_MAX,
     buildTree, treeEntries, statusClass, parentDirs, changeRuns, fileSegments, blockStatuses, blockAt, rangeOf,
     emptyState, encodeState, decodeState,
-    DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, jsdocToMarkdown, chunkRanges, highlightChunks, splitRuns, stepState, walkOrder, DOC_ORDERS, arrangeGroups,
+    DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, jsdocToMarkdown, chunkRanges, highlightChunks, splitRuns, stepState, walkOrder, DOC_ORDERS, arrangeGroups, dropDocGaps,
 } from '../js/logic.js';
 
 hljs.registerLanguage('perl', perl);
@@ -393,4 +393,19 @@ test('groupUnits and arrangeGroups: free-standing docs, first, second or in plac
     assert.deepEqual(sig(arrangeGroups(groups, 'first')), ['free NAME', 'docs foo', 'code foo', 'plain 5']);
     assert.deepEqual(sig(arrangeGroups(groups, 'second')), ['code foo', 'plain 5', 'free NAME', 'docs foo']);
     assert.deepEqual(sig(arrangeGroups(groups, 'inplace')), sig(groups));
+});
+
+test('dropDocGaps: blank lines only between documentation go', () => {
+    const blank = n => ({ units: [{ new: n, blank: true }] });
+    const isBlank = u => u.blank;
+    const groups = [blank(1), { free: 'NAME' }, blank(3), { docs: 'foo' }, blank(5), { code: 'foo', units: [] }, blank(7), { free: 'END' }, blank(9)];
+    const kept = dropDocGaps(groups, isBlank).map(g => g.free ?? g.docs ?? g.code ?? `blank ${g.units[0].new}`);
+    assert.deepEqual(kept, ['NAME', 'foo', 'blank 5', 'foo', 'blank 7', 'END'], 'blanks next to code stay');
+    assert.deepEqual(dropDocGaps([blank(1)], isBlank).length, 1, 'a file of nothing but blanks keeps them');
+});
+
+test('splitRuns leaves a change that only adds or only removes whole', () => {
+    const added = changeRuns([{ old_start: 0, old_count: 0, new_start: 1, new_count: 4, lines: [1, 2, 3, 4].map(n => ({ type: '+', new: n, text: 'x' })) }]);
+    const blocks = [{ name: 'a', lines: [[2, 2]] }, { name: 'b', doc_lines: [[4, 4]] }];
+    assert.equal(splitRuns(added, blocks, []).length, 1, 'an added file is one change');
 });

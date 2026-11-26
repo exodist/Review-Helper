@@ -562,6 +562,11 @@ export function splitRuns(runs, blocks, oldBlocks) {
     };
     const out = [];
     for (const run of runs) {
+        // Only a change that both removes and adds lines can pair unrelated ones.
+        if (!run.old || !run.new) {
+            out.push(run);
+            continue;
+        }
         const groups = new Map();
         for (const l of run.lines) {
             const k = l.type === '-' ? ownerOld(l) : ownerNew(l);
@@ -635,4 +640,18 @@ export function arrangeGroups(groups, order) {
     const docs = groups.filter(g => g.free || g.docs);
     const code = groups.filter(g => !g.free && !g.docs);
     return order === 'first' ? [...docs, ...code] : [...code, ...docs];
+}
+
+// The groups without the runs of blank lines that only separate pieces of
+// documentation: a group of unchanged blank lines (isBlank) whose
+// neighbors are documentation, a free-standing section or a line pointing to
+// a block's docs, or the start or end of the file.
+export function dropDocGaps(groups, isBlank) {
+    const docish = g => !g || g.free || g.docs;
+    return groups.filter((g, i) => {
+        if (!g.units || g.code || !g.units.every(isBlank)) return true;
+        const prev = groups[i - 1];
+        const next = groups[i + 1];
+        return !(docish(prev) && docish(next) && (prev || next));
+    });
 }

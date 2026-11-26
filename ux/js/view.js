@@ -6,7 +6,7 @@ import hljs from './languages.js';
 import { $, el, state, ui, go, review, shown, fileData, contentUrl, switchGroup } from './app.js';
 import {
     highlightChunks, changeRuns, splitRuns, fileSegments, escapeHtml, unifiedRows, splitRows, statusClass,
-    DOC_PLACES, DOC_FORMS, DOC_ORDERS, docPlace, docForm, groupUnits, arrangeGroups, docDiffRows, docText, blockAt,
+    DOC_PLACES, DOC_FORMS, DOC_ORDERS, docPlace, docForm, groupUnits, arrangeGroups, dropDocGaps, docDiffRows, docText, blockAt,
 } from './logic.js';
 import { renderDocs } from './docs.js';
 import { decorate, listenLines, fileFlags, blockComments, blockCommentButton, summaryNotes, scrollToJump } from './notes.js';
@@ -404,7 +404,9 @@ function regions(ctx, units) {
         return el('div', { class: 'scroll' }, t);
     };
 
-    return arrangeGroups(groupUnits(units, blocks, oldBlocks), orderOf(ctx)).map(g => {
+    // Blank lines that only separate pieces of documentation are left out.
+    const isBlank = u => !u.changed && !u.body && u.new != null && !(ctx.newLines[u.new - 1] ?? '').trim();
+    return arrangeGroups(dropDocGaps(groupUnits(units, blocks, oldBlocks), isBlank), orderOf(ctx)).map(g => {
         if (g.free) return freeSection(ctx, blocks.find(b => b.name === g.free) ?? oldBlocks.find(b => b.name === g.free), table);
         if (g.docs) {
             g.changed &&= !!ctx.data.old?.blob;

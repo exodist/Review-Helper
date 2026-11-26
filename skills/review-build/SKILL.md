@@ -45,6 +45,11 @@ review, so skip any that already exist. Their shape and naming rules are
 - Documentation that belongs to no sub (NAME, DESCRIPTION, SYNOPSIS, a
   chapter of POD) gets blocks of its own, `doc_lines` and no `lines`, named
   for what each covers.
+- Every line of documentation belongs to a block, so none shows as stray
+  code between subs. In Perl, POD's own lines (`=pod`, `=over`, `=back`,
+  `=cut`, `=begin` and `=end`) and the blank lines between items go with the
+  item or chapter around them, and POD that documents no sub goes in the
+  free-standing section of its `=head1`.
 - Files with no such parts, and generated or vendored files, get none.
 
 ## 3. Flags

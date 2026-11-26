@@ -90,5 +90,31 @@ sub perl {
             else                         { push @$ranges => [$i + 1, $last + 1] }
         }
     }
+    # Every POD line belongs to a block: what no item or chapter claimed
+    # (=pod, =over, =back, =cut, blank lines between items) goes to the
+    # chapter it sits in, or the first one after it.
+    my %claimed;
+    for my $block (@blocks, @free) {
+        for my $r (@{$block->{lines} // []}, @{$block->{doc_lines} // []}) { $claimed{$_}++ for $r->[0] .. $r->[1] }
+    }
+    my $in_pod = 0;
+    for my $i (0 .. $#$lines) {
+        my $n = $i + 1;
+        $in_pod = 1 if !$in_pod && $lines->[$i] =~ m/^=[a-zA-Z]/;
+        my $pod = $in_pod;
+        $in_pod = 0 if $lines->[$i] =~ m/^=cut\b/;
+        next if !$pod || $claimed{$n};
+        my ($home) = (grep({ $_->{doc_lines}[0][0] <= $n } reverse @free), @free);
+        push @free => $home = {name => 'Documentation', doc_lines => []} unless $home;
+        push @{$home->{doc_lines}} => [$n, $n];
+    }
+    for my $block (@free) {
+        my @merged;
+        for my $r (sort { $a->[0] <=> $b->[0] } @{$block->{doc_lines}}) {
+            if (@merged && $merged[-1][1] + 1 >= $r->[0]) { $merged[-1][1] = $r->[1] if $r->[1] > $merged[-1][1] }
+            else                                         { push @merged => [@$r] }
+        }
+        $block->{doc_lines} = \@merged;
+    }
     return [@blocks, @free];
 }

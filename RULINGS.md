@@ -43,6 +43,13 @@ Owner, 2026-11-25: build that widget now, as a button that starts a
 discussion comment asking for an explanation, and nothing more behind it;
 keep the flag walker.
 
+Owner, 2026-11-25: a note's text belongs to the agents. An agent may correct
+its own note in place, delete its own duplicate, or recolor one with a
+`reason`; once a note has comments or seen marks it is corrected, not
+deleted, with a comment saying what changed. A second-opinion agent leaves
+notes it did not write alone. Rules out a supersede field and notes that
+can never change.
+
 Rules out: debates and split requests, and explanations written for every
 commit, file or block. Revisit if reviewers keep asking for the same
 explanations everywhere.

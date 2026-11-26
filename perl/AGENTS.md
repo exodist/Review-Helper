@@ -42,8 +42,11 @@ configuration with `GIT_CONFIG_GLOBAL` and create repositories with
 - `t/integration/cli-conformance.t` runs the CLI conformance checks
   (`conformance/cli/`) against this checkout's `review-helper-perl`, through
   the dispatcher; it skips without `node`, and outside a checkout.
-- The page drive (`conformance/page-drive.mjs`) is out of the Perl suite
-  while the page is reworked.
+- `t/integration/page-drive.t` builds the page drive's fixture
+  (`conformance/fixtures.mjs`), serves it with this checkout's
+  `review-helper-perl` and runs `conformance/page-drive.mjs` against it; it
+  skips without node 22 or later, without Chrome or Chromium, and outside a
+  checkout. `REVIEW_HELPER_E2E_TIMEOUT` sets its time limit.
 - `t/integration/dispatcher.t` tests `scripts/review-helper` with fake
   implementations on `PATH`.
 

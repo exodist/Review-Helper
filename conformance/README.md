@@ -58,56 +58,78 @@ one backend.
 ## The page drive
 
 `page-drive.mjs` opens the page (`ux/`) in headless Chrome against a running
-server of the HTTP API ([API.md](../standards/API.md)) and checks its
-interactions. It knows nothing about the backend: it takes the URL the server
-printed.
+server of the HTTP API ([API.md](../standards/API.md)) serving the fixture
+review, and checks its interactions. It knows nothing about the backend: it
+takes the URL the server printed.
 
-    node conformance/page-drive.mjs [--topics] URL [screenshot-dir]
+    node conformance/page-drive.mjs URL [screenshot-dir]
 
-It prints TAP and exits non-zero when a check fails. Needs `node` and Chrome
-or Chromium.
+It prints TAP and exits non-zero when a check fails. Needs node 22 or later
+(for its built-in `WebSocket`) and Chrome or Chromium.
 
 - `CHROME` names the browser binary (default `google-chrome-stable`).
 - `REVIEW_HELPER_E2E_TIMEOUT` is the seconds the whole run may take before it
   fails itself (default 180).
-- `AUTHOR_TESTING` set and not `0` adds a slow whole-page wheel-scroll check.
 - `screenshot-dir`, when given, receives screenshots of the main states.
 
-The drive writes to the review (it adds feedback and requests, marks flags
-seen, and closes the review), so give it a fresh fixture each run.
+What it checks:
+
+- the header: title, whose review, Play guide, Walk new and Walk all with
+  their counts, the commits picker, the mode, order and layout switches;
+- the summary: the commits, flags red then yellow, the discussion with
+  replies, Archived (N) showing and hiding archived threads, the journal with
+  an unflagged flag and its reason, and the comments on code;
+- the tree: directories and files A–Z (a file above the directory of its
+  name), changed first, colors for added, deleted, changed and renamed files,
+  directories open when they hold a change and by hand, flag badges, and the
+  shown file's blocks with their colors and badges;
+- a file: File | Diff, each change's toggle, unified and side by side diffs,
+  the change stepper's count and wrapping, and added, deleted, renamed (a
+  renamed block too), image and binary files;
+- documentation: docs bars, beside or inlined, rendered, source or diff,
+  closing a bar, Expand docs and Collapse docs, Docs first, second and in
+  place, the dot for a change, shared documentation, free-standing sections,
+  the lines pointing to a block's docs, POD rendered by the server and JSDoc
+  by the page;
+- flags: their color on lines, the icon, the panel and its Mark seen and
+  Mark unseen, docs stepping aside, a comment on a flag;
+- comments: a line number's box and its choice of line, change or block,
+  Ask for an explanation, a comment on documentation and on the review,
+  replies, resolve and reopen, closing a thread to its bar, archive and
+  restore with Archived (N), and typed text kept;
+- the guide (play, next, back, replay, speech toggle, exit, reload) and the
+  flag walk (red first, seen marks on leaving, Mark seen by hand, Escape);
+- one commit, a range and As is; the state in the URL fragment restored on
+  load, back and forward;
+- no runtime errors, no failed writes, no stray `null` or `undefined`.
+
+The drive writes to the review (comments, replies, archive marks, seen
+marks), so give it a fresh fixture each run.
 
 ## Fixtures
 
-The drive expects one of two fixture reviews, each over its own throwaway
-git repository:
-
-- the history review (no option): two iterations over several commits, with
-  sections, flags of both colors, journal entries, a guide, feedback from
-  two reviewers, an image, a binary file and merges;
-- the topics review (`--topics`): a squashed review of a small codebase split
-  into the topics "Perl backend" and "Frontend".
-
-The server must name its reviewer `Tess Tester <tess@example.com>`.
-
-`fixtures.mjs` builds either one, and is the authoritative description of
-their content:
-
-    node conformance/fixtures.mjs [--topics] DIR
-
-It makes a git repository in `DIR` (new or empty), builds and fills the
-review with `bin/review-helper` (so `REVIEW_HELPER_IMPL` picks the backend,
-as for the CLI checks), adds feedback through the HTTP API from short-lived
-servers, then edits the review file with `node:sqlite`: a few rows the
-format allows but no command or route writes, and adjustments to some the
-API wrote (reviewer-less feedback, a seen mark). It prints the review file's
-path. It does not serve the review: serve it with any backend, then drive
-the page.
+`fixtures.mjs` builds the fixture review the drive expects, and is the
+authoritative description of its content. It makes a git repository in `DIR`
+(new or empty) with plain `git`, then writes the review `fixture` as an agent
+would, file by file ([FORMAT.md](../standards/FORMAT.md)), and prints its
+directory. No backend is involved, so one fixture serves for any backend.
 
     node conformance/fixtures.mjs DIR
-    review-helper serve FILE --reviewer 'Tess Tester <tess@example.com>'
+
+The review covers two commits on a branch: a Perl module gaining a sub, with
+POD after `__END__` (documentation two subs share, and free-standing
+sections), a Markdown file gaining a section, added, deleted and renamed
+files (a renamed sub too), an image and a binary file. Its notes are flags of
+both colors (one already seen by the reviewer), a resolved flag and journal
+entries; its discussion has replies and archived threads; it has a guide and
+breakdowns for every content the drive opens.
+
+Serve it with the reviewer named `Tess Tester <tess@example.com>`, then drive
+the page with the URL the server prints:
+
+    node conformance/fixtures.mjs DIR
+    cd DIR && REVIEW_HELPER_REVIEWER='Tess Tester <tess@example.com>' review-helper serve fixture
     node conformance/page-drive.mjs URL
 
-The builder needs node 22.13 or later, for `node:sqlite`. A fixture built
-by one backend can be served by another, which checks that review files are
-interchangeable. The page shows the repository's path in its header, so
-build in a short directory, as a temporary one is, for the layout checks.
+The page shows the repository's path in its header, so build in a short
+directory, as a temporary one is.

@@ -3,7 +3,7 @@
 // changed blue) and can come first; as is, nothing is. In either, a file
 // whose content shown the reviewer has not viewed is bold, as is every
 // directory above it; opening the file marks its content viewed.
-import { $, el, state, ui, go, fileData, hideTreeOnPhone, review, getJSON, shown, postJSON, reloadReview } from './app.js';
+import { $, el, state, ui, go, fileData, hideTreeOnPhone, review, getJSON, shown, postJSON, reloadReview, viewLink } from './app.js';
 import { treeEntries, statusClass, parentDirs, changeRuns, blockStatuses, rangesOverlap, viewedBlobs, unviewedPaths } from './logic.js';
 import { flagBadge, isFlag, anchorsOn } from './notes.js';
 
@@ -48,39 +48,36 @@ export async function renderTree(root) {
 
     // The file shown lists its blocks under it, open at first. Clicking it
     // again closes them, and again opens them; another file opens with its
-    // blocks shown.
+    // blocks shown. Files, blocks and the summary are links to their view,
+    // so a middle click opens one in a new tab (viewLink).
     if (blocksClosed !== state.path) blocksClosed = null;
     const fileNode = file => {
         const current = file.path === state.path;
         const folds = current && !!blocks;
         const open = folds && blocksClosed !== file.path;
         return el('li', { class: 'tree-file' },
-            el('button', {
-                type: 'button',
+            viewLink({
                 class: `node file ${delta ? statusClass(file.status) : ''} ${current ? 'current' : ''} ${unviewed.has(file.path) ? 'unviewed' : ''}`,
                 title: file.old_path ? `${file.old_path} → ${file.path}` : file.path,
                 'aria-current': current ? 'true' : null,
                 'aria-expanded': folds ? String(open) : null,
-                onclick: () => {
-                    if (folds) {
-                        blocksClosed = open ? file.path : null;
-                        return renderTree(root);
-                    }
-                    hideTreeOnPhone();
-                    go({ path: file.path, block: null });
-                },
+            }, { path: file.path, block: null }, () => {
+                if (folds) {
+                    blocksClosed = open ? file.path : null;
+                    return renderTree(root);
+                }
+                hideTreeOnPhone();
+                go({ path: file.path, block: null });
             }, file.name, delta && file.old_path ? el('span', { class: 'was' }, ` ← ${wasName(file)}`) : null,
             folds ? el('span', { class: 'twisty', 'aria-hidden': 'true' }, open ? '▾' : '▸') : null,
             flagBadge(review.notes.filter(n => isFlag(n) && anchorsOn(n, file.path, file.blob).length))),
             open ? blocks : null);
     };
 
-    const summary = el('button', {
-        type: 'button',
+    const summary = viewLink({
         class: `node root ${state.path ? '' : 'current'}`,
         'aria-current': state.path ? null : 'true',
-        onclick: () => go({ path: null, block: null }),
-    }, 'Summary');
+    }, { path: null, block: null }, () => go({ path: null, block: null }), 'Summary');
     $('tree').replaceChildren(summary, list(root));
     $('tree').querySelector('.current')?.scrollIntoView({ block: 'nearest' });
 }
@@ -120,16 +117,17 @@ async function blockNodes(path, root) {
 
     const delta = state.mode === 'delta';
     const st = blockStatuses(blocks, old, changeRuns(data.hunks), file.status);
-    const node = (b, status) => el('li', { class: 'tree-block' },
-        el('button', {
-            type: 'button',
-            class: `node block ${delta ? statusClass({ added: 'A', deleted: 'D', changed: 'M' }[status]) : ''} ${state.block === b.name ? 'current' : ''}`,
-            onclick: () => {
+    const node = (b, status) => {
+        const to = { path, block: b.name, ...(status === 'deleted' ? { view: 'diff' } : {}) };
+        return el('li', { class: 'tree-block' },
+            viewLink({
+                class: `node block ${delta ? statusClass({ added: 'A', deleted: 'D', changed: 'M' }[status]) : ''} ${state.block === b.name ? 'current' : ''}`,
+            }, to, () => {
                 hideTreeOnPhone();
-                go({ block: b.name, ...(status === 'deleted' ? { view: 'diff' } : {}) });
-            },
-        }, b.name, delta && status !== 'deleted' && b.renamed_from ? el('span', { class: 'was' }, ` ← ${b.renamed_from}`) : null,
-        flagBadge(blockFlags(b, status === 'deleted' ? data.old?.blob : data.blob))));
+                go(to);
+            }, b.name, delta && status !== 'deleted' && b.renamed_from ? el('span', { class: 'was' }, ` ← ${b.renamed_from}`) : null,
+            flagBadge(blockFlags(b, status === 'deleted' ? data.old?.blob : data.blob))));
+    };
 
     const items = blocks.map(b => node(b, st.of.get(b.name)));
     if (delta && state.view === 'diff') items.push(...st.deleted.map(b => node(b, 'deleted')));

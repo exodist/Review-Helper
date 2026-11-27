@@ -3,11 +3,11 @@
 // tinted, each change able to show its diff in place; or as its diff. A
 // block's documentation shows beside its code, in the mode picked for it.
 import hljs from './languages.js';
-import { $, el, state, ui, go, review, shown, fileData, treeData, contentUrl, switchGroup } from './app.js';
+import { $, el, state, ui, go, review, shown, fileData, treeData, contentUrl, switchGroup, viewHref, viewLink } from './app.js';
 import {
     highlightChunks, changeRuns, splitRuns, fileSegments, escapeHtml, unifiedRows, splitRows, statusClass,
     DOC_PLACES, DOC_FORMS, DOC_ORDERS, docPlace, docForm, docStatus, groupUnits, arrangeGroups, dropDocGaps, docDiffRows, docText, blockAt,
-    podModulePath, sectionBlock, moduleUrl,
+    podModulePath, sectionBlock, moduleUrl, moduleIndex, linkPerlModules, PERL_NAME_HINT, plainClick,
 } from './logic.js';
 import { renderDocs, safeDocs } from './docs.js';
 import { decorate, listenLines, archivedToggle, fileFlags, blockComments, blockCommentButton, summaryNotes, scrollToJump } from './notes.js';
@@ -33,6 +33,10 @@ narrow.addEventListener('change', () => lastRoot && redrawView());
 let lastRoot = null;
 // The file shown, as /api/file gave it, for links in its documentation.
 let shownData = null;
+// The modules in the tree shown (logic.js moduleIndex), by the revisions
+// shown, built once for each.
+const moduleIndexes = new Map();
+let modules = new Map();
 
 const STATUS = { A: 'added', D: 'deleted', M: 'changed', R: 'renamed' };
 
@@ -58,6 +62,7 @@ function arrive(moved) {
 
 export async function renderView(root) {
     lastRoot = root;
+    modules = modulesOf(root);
     const view = $('view');
     const moved = leaving();
     if (!state.path) {
@@ -184,6 +189,21 @@ function findFile(dir, path) {
     return dir.files.find(f => f.path === path) ?? dir.dirs.map(d => findFile(d, path)).find(Boolean) ?? null;
 }
 
+function modulesOf(root) {
+    const { rev, base } = shown();
+    const key = `${rev}|${base}`;
+    if (!moduleIndexes.has(key)) {
+        const paths = [];
+        const walk = dir => {
+            for (const f of dir.files) if (f.blob) paths.push(f.path);
+            dir.dirs.forEach(walk);
+        };
+        walk(root);
+        moduleIndexes.set(key, moduleIndex(paths));
+    }
+    return moduleIndexes.get(key);
+}
+
 // ---- no file: the commits shown ----
 
 function overview() {
@@ -242,8 +262,8 @@ function fileBody(file, data) {
         data,
         canDiff: diffs && !!data.old?.blob && !!data.blob,
         view: diffs && (file.status === 'D' || state.view === 'diff') ? 'diff' : 'file',
-        newHtml: lines(data, data.kind),
-        oldHtml: diffs ? lines(data.old, data.old?.kind ?? data.kind) : [],
+        newHtml: lines(data, data.kind, data.path),
+        oldHtml: diffs ? lines(data.old, data.old?.kind ?? data.kind, data.path) : [],
         newLines: (data.content ?? '').split('\n'),
         oldLines: (data.old?.content ?? '').split('\n'),
     };
@@ -266,6 +286,7 @@ function fileBody(file, data) {
         box.replaceChildren(...regions(ctx, ctx.view === 'diff' ? diffUnits(ctx) : fileUnits(ctx, runs, draw)));
         decorate(box, ctx, choicesAt);
         stripe(box);
+        sectionHrefs(box).catch(() => null);
         queueMicrotask(updateChangeNav);
     };
     listenLines(box);
@@ -274,9 +295,41 @@ function fileBody(file, data) {
     return box;
 }
 
-// A side's lines as HTML, each block of its breakdown highlighted apart.
-function lines(side, kind) {
-    return side?.content != null ? highlightChunks(hljs, side.content, kind, side.breakdown) : [];
+// A side's lines as HTML, each block of its breakdown highlighted apart; in
+// Perl, module names are links (codeLink).
+function lines(side, kind, path) {
+    if (side?.content == null) return [];
+    const html = highlightChunks(hljs, side.content, kind, side.breakdown);
+    if (kind !== 'perl') return html;
+    const link = (name, how) => codeLink(name, how, path);
+    return html.map(l => (PERL_NAME_HINT.test(l) ? linkPerlModules(l, link) : l));
+}
+
+// A module name in code (logic.js perlModuleRefs) as a link: to its file
+// when the tree shown has it (but the file it is in); else, for one a
+// use, require, parent, base, extends or with names, to metacpan in a new
+// tab; else none. Not draggable, so a drag over one selects text.
+function codeLink(name, how, path) {
+    const to = modules.get(name);
+    if (to) return to === path ? null : { class: 'code-link', href: viewHref({ path: to, block: null }), 'data-path': to, draggable: 'false' };
+    if (how !== 'use') return null;
+    return { class: 'code-link', href: moduleUrl(name), target: '_blank', rel: 'noopener noreferrer', draggable: 'false' };
+}
+
+// A plain click on a module name in code opens its file here; any other
+// click is the browser's (a new tab). A click ending a drag that selected
+// text is not followed.
+function codeLinkClick(e) {
+    const a = e.target.closest?.('#view a.code-link');
+    if (!a || !plainClick(e)) return;
+    const sel = getSelection();
+    if (sel && !sel.isCollapsed && sel.containsNode(a, true)) {
+        e.preventDefault();
+        return;
+    }
+    if (!a.dataset.path) return;
+    e.preventDefault();
+    go({ path: a.dataset.path, block: null });
 }
 
 // A row of code. Its line on each side is in data-new and data-old, for
@@ -506,10 +559,38 @@ function renderedDocs(ctx, block) {
     const isNew = isNewBlock(ctx, block);
     const side = isNew ? ctx.data : ctx.data.old;
     const html = side.docs?.[block.name] ?? renderDocs(side.kind, docText(isNew ? ctx.newLines : ctx.oldLines, block));
-    return html == null ? null : safeDocs(html, side.kind);
+    return html == null ? null : safeDocs(html, side.kind, docTarget(ctx));
 }
 
 // ---- links in rendered documentation ----
+
+// Where a link in the file's rendered documentation goes, for its href
+// (docs.js safeDocs): a module in the tree to its file (sectionHrefs adds
+// the block of its section once that file's breakdown is in), one not in
+// it to metacpan, a section of this file to its block.
+function docTarget(ctx) {
+    return ({ pod, section }) => {
+        if (!pod) {
+            const block = sectionBlock(ctx.data.breakdown, section) ?? sectionBlock(ctx.data.old?.breakdown, section);
+            return block ? { href: viewHref({ block: block.name }) } : null;
+        }
+        const path = modules.get(pod);
+        return path ? { href: viewHref({ path, block: null }) } : { href: moduleUrl(pod, section), external: true };
+    };
+}
+
+// The links to a module's section in the tree, with that block in their
+// href.
+async function sectionHrefs(box) {
+    for (const a of box.querySelectorAll('.rendered a.doc-link[data-pod][data-section][href^="#"]')) {
+        const path = modules.get(a.dataset.pod);
+        const file = path && findFile(lastRoot, path);
+        if (!file) continue;
+        const data = await fileData(path, file.old_path ?? null);
+        const block = sectionBlock(data?.breakdown, a.dataset.section);
+        if (block) a.setAttribute('href', viewHref({ path, block: block.name }));
+    }
+}
 
 // A link to documentation by name goes to that module's file in the
 // review's tree, at the block its section names when there is one; a
@@ -533,9 +614,16 @@ async function followDocLink(a) {
     go({ path, block: sectionBlock(data?.breakdown, section)?.name ?? null });
 }
 
+// A plain click (or Enter) on a link the view follows: followed here. A
+// link to the web, or any other click (the middle button, Ctrl or Cmd), is
+// the browser's: a new tab. A link with no href follows Enter itself.
 function docLinkEvent(e) {
     const a = e.target.closest?.('#view .rendered a.doc-link');
-    if (!a || (e.type === 'keydown' && e.key !== 'Enter')) return;
+    if (!a) return;
+    if (e.type === 'keydown') {
+        if (e.key !== 'Enter' || a.hasAttribute('href')) return;
+    }
+    else if (a.target === '_blank' || !plainClick(e)) return;
     e.preventDefault();
     followDocLink(a).catch(err => console.error(err));
 }
@@ -543,6 +631,7 @@ function docLinkEvent(e) {
 // app.js, which this module's imports wait on, has not run yet: no $ here.
 document.getElementById('view').addEventListener('click', docLinkEvent);
 document.getElementById('view').addEventListener('keydown', docLinkEvent);
+document.getElementById('view').addEventListener('click', codeLinkClick);
 
 // The block's documentation as lines, { type, old, new }: its diff, or its
 // source.
@@ -696,7 +785,7 @@ function allDocsButtons(data) {
 // A line pointing to a block's documentation, shown where its code is not.
 function docsPointer(ctx, g) {
     g.changed &&= !!ctx.data.old?.blob;
-    return el('button', { type: 'button', class: `docs-pointer ${g.changed ? 'changed' : ''}`, title: 'Go to the block these document', onclick: () => go({ block: g.docs }) },
+    return viewLink({ class: `docs-pointer ${g.changed ? 'changed' : ''}`, title: 'Go to the block these document' }, { block: g.docs }, () => go({ block: g.docs }),
         `[... Docs for ${g.docs}${g.changed ? ' (changed)' : ''} ...]`);
 }
 

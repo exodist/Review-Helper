@@ -75,6 +75,12 @@ The header picks the commits: all of the review's, one, or a range. B<Delta>
 shows what they changed; B<As is> shows the files as they are after them.
 The view's state is in the URL, so back, forward and reload keep your place.
 
+Files, subs and B<Summary> in the tree, the lines pointing to documentation,
+links in documentation and the places the summary lists are links: click one
+to go there, or middle-click it (or Ctrl-click, Cmd-click on a Mac) to open
+that view in a new tab. A new tab works on a server you reached with a
+token too, as the token's cookie covers it.
+
 =head2 The tree
 
 On the left: B<Summary>, then directories and files. In delta mode, added
@@ -99,6 +105,15 @@ that shows that change's diff in its place. B<Diff> shows the whole diff,
 unified or side by side. A sub deleted beside a new one shows as its own
 "removed here" line. In delta mode, B<‹ n/N ›> in the file's head steps
 to the previous or next change.
+
+In Perl code, module names are links. A module a C<use>, C<no> or
+C<require> loads, or one listed after C<use parent>, C<use base>,
+C<extends> or C<with>, opens its file when the review has it, and
+otherwise its page on metacpan, in a new tab; pragmas such as C<strict> and
+versions are not links. Other module names in the code, such as
+C<< Foo::Bar->new >>, are links only to files in the review. Names in
+comments and strings are not links, but for those lists. Underlined only
+under the pointer, they open in a new tab with a middle click too.
 
 =head2 Documentation
 

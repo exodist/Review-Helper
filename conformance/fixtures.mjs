@@ -34,9 +34,21 @@ const DESCRIBE = 'sub describe ($self) {\n    my @parts;\n'
     + Array.from({ length: 30 }, (_, i) => `    push @parts, 'part ${i + 1}';\n`).join('')
     + "    return join ', ', @parts;\n}\n";
 
-const FOO_1 = `package Foo;
+// The top of Foo.pm, the same in both commits: a module in the review, one
+// not in it and a pragma loaded; the module named in a comment, a string and
+// code. Module names in Perl code are links (the page drive).
+const FOO_HEAD = `package Foo;
 use v5.36;
+use utf8;
+use Foo::Bar;
+use List::Util qw(sum);
 
+# Foo::Bar makes the parts.
+my $MAKER = 'Foo::Bar';
+my $MAKE = Foo::Bar->can('new');
+`;
+
+const FOO_1 = `${FOO_HEAD}
 sub new ($class, %args) {
     return bless {%args}, $class;
 }
@@ -77,9 +89,7 @@ Accessors: the name, and the size.
 =cut
 `;
 
-const FOO_2 = `package Foo;
-use v5.36;
-
+const FOO_2 = `${FOO_HEAD}
 sub new ($class, %args) {
     return bless {%args}, $class;
 }

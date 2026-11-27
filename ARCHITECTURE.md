@@ -187,6 +187,21 @@ The page is a browser of the repository at the review's commits. Everything
 shown is in the URL fragment (`logic.js` `encodeState`): which commits, the
 mode, the view, the file and the block; back, forward and reload restore it.
 
+What takes the reader to another view is a real link whose `href` is that
+view's fragment (`app.js` `viewHref`: the commits, mode and view shown, the
+target's file and block, no guide or walk step): the tree's files, blocks
+and Summary, a `[... Docs for foo ...]` line, a link in rendered
+documentation, a place in the summary (a note's or a comment's file), and a
+module name in code. A plain click, or Enter, is followed in place, as a
+button would be (`logic.js` `plainClick`); the middle button, Ctrl, Cmd or
+Shift and the context menu are left to the browser, which opens that view
+in a new tab or window (`RULINGS.md`, "Page links are real links; Perl
+module names link"). Clicking the file shown still folds its blocks; a
+middle click on it opens it in a new tab. Directories, which only open and
+close, stay buttons. The links look as the buttons they replace did. A new
+tab on a server reached with a token needs no token: the cookie the token
+URL set covers it.
+
 ### Header
 
 - **Commits:** all of the review's commits (the default), any one of them,
@@ -300,12 +315,18 @@ Links in rendered documentation follow one rule, whoever rendered it
 (`docs.js` `safeDocs` keeps only what `standards/API.md` allows in `docs`):
 a link to a module (`data-pod`) opens the module's file when the review's
 tree at the revision shown has it (`logic.js` `podModulePath`: a path ending
-in `Foo/Bar.pm` or `Foo/Bar.pod`, a `.pm` first, then one under `lib/`, then
-the shortest), at the block its `data-section` names (by name, then
-ignoring case, `sectionBlock`), else the file alone; a module not in the
-tree opens on metacpan in a new tab. A section link alone (`data-section`)
-goes to the block of that name in the file shown, or does nothing. Both
-are reached by Tab and followed by a click or Enter. A web link (an `http`
+in `Foo/Bar.pm` or `Foo/Bar.pod` at the top of the repository or under a
+directory whose name does not start with a capital, such as `lib/`,
+`t/lib/` or `x/`, so `lib/Foo/Bar.pm` is `Foo::Bar` and not `Bar`; a `.pm`
+first, then one under `lib/`, then the shortest), at the block its
+`data-section` names (by name, then ignoring case, `sectionBlock`), else the
+file alone; a module not in the tree opens on metacpan in a new tab. A
+section link alone (`data-section`) goes to the block of that name in the
+file shown, or does nothing. The page gives each its `href` (`safeDocs`
+takes it from the view, never from the documentation): the view it opens,
+the module's section block added once that file's breakdown is in, or the
+metacpan page with `target="_blank"`; a section link to no block has none,
+and is reached by Tab and followed by Enter all the same. A web link (an `http`
 or `https` `href`, the only kind kept) opens in a new tab with
 `rel="noopener noreferrer"`; any other link is only its text.
 
@@ -449,6 +470,37 @@ block's docs is not one.
   from the old side's content or the new.
 - Diff rendering is ours: two table layouts (unified, side-by-side) over the
   server's hunk JSON.
+
+### Module names in code
+
+In a Perl file (kind `perl`: `.pm`, `.pl`, `.t`, `.psgi` and the rest the
+server names so), module names are links, in the file and diff views, both
+layouts, and documentation shown as its source (`RULINGS.md`, "Page links
+are real links; Perl module names link"). They are found after
+highlighting, in each line's text, never in its tags (`logic.js`
+`linkPerlModules`, `perlModuleRefs`), and only on lines a quick test
+passes (`PERL_NAME_HINT`):
+
+- A module a `use`, `no` or `require` loads, and each listed (quoted or in
+  `qw()`, options such as `-norequire` left out) after `use parent`,
+  `use base`, `extends` or `with`: to its file when the review's tree has
+  it (`podModulePath`'s rule, `moduleIndex`, built once for the revisions
+  shown), else to `https://metacpan.org/pod/Name` in a new tab. Pragmas and
+  versions are not links: nothing starting lowercase (`strict`, `lib`,
+  `parent` itself), `v5.36`, numbers.
+- Elsewhere in code, a qualified name (`Foo::Bar`, `Foo::Bar->new`, the
+  package of `Foo::Bar::f(...)`) or a class name before `->`
+  (`Basket->new`): only to its file in the review, never to metacpan; not
+  what `package` or `sub` declares, not a method after `->`, not the file
+  itself.
+- Nothing in a comment or a string (the highlighter's `hljs-comment` and
+  `hljs-string`) is a link, but those lists; nor in a variable.
+
+A link to a file in the review follows the rule above for links (a plain
+click opens the file here, at its top; another click, a new tab). The
+links keep the code's color, underlined only under the pointer; a click on
+one opens no comment box and toggles no change, a drag over one still
+selects text, and the line number still opens the comment box.
 
 ---
 

@@ -263,8 +263,10 @@ body:not(.tree-hidden) #tree_open {
 
 .node {
     display: block;
+    box-sizing: border-box;
     width: 100%;
     border: none;
+    text-decoration: none;
     background: none;
     text-align: left;
     padding: 1px 4px;
@@ -710,7 +712,9 @@ aside.docs td.src {
 
 .docs-pointer {
     display: block;
+    width: fit-content;
     border: none;
+    text-decoration: none;
     background: none;
     padding: 2px 6px;
     margin: 2px 0;
@@ -1332,6 +1336,18 @@ body.guiding #main {
     color: var(--link);
     text-decoration: underline;
     cursor: pointer;
+}
+
+/* Module names in code: links in the code's own colors, underlined only
+   under the pointer. */
+a.code-link {
+    color: inherit;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+a.code-link:hover {
+    text-decoration: underline;
 }
 
 /* A flag panel, comment box or open thread in the code covers the docs

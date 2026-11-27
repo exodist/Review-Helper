@@ -20,7 +20,8 @@ tests and these notes). Read the top-level `AGENTS.md` first.
   `js/marked/`; `js/docs.js` configures it so reviewed text runs nothing,
   and `safeDocs` keeps only the links `standards/API.md` allows in `docs`
   (`data-pod`, `data-section`, an `http` or `https` `href`), whoever
-  rendered them.
+  rendered them; the `href` of a `data-pod` or `data-section` link is the
+  page's own, from the view, never the reviewed text.
 - Pure functions live in `js/logic.js` and are unit tested in
   `t/logic.test.mjs`: `node --test ux/t/` from the top of the repository.
   `package.json` only tells node that `js/` holds ES modules; older node

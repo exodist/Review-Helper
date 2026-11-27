@@ -2,7 +2,7 @@
 // picks the commits and the mode, the tree on the left the file and block,
 // and the view on the right shows the file. Everything shown is in the URL
 // fragment (logic.js encodeState), so back, forward and reload restore it.
-import { buildTree, decodeState, encodeState, identityLine, rangeOf, inlineCode, textBlocks, DOC_PLACES, DOC_FORMS, DOC_ORDERS } from './logic.js';
+import { buildTree, decodeState, encodeState, identityLine, rangeOf, inlineCode, textBlocks, plainClick, DOC_PLACES, DOC_FORMS, DOC_ORDERS } from './logic.js';
 import { renderTree, markViewed } from './tree.js';
 import { renderView } from './view.js';
 import { setupGuide, afterDraw } from './guide.js';
@@ -120,6 +120,27 @@ export function go(changes) {
     const hash = encodeState(next, review.target.commits.length);
     if (('#' + hash) === location.hash || (!hash && !location.hash)) return apply();
     location.hash = hash;
+}
+
+// The link to what go(changes) would show, for a link's href: a new tab
+// opened on it shows that view (not the guide or walk step showing here).
+export function viewHref(changes) {
+    return '#' + encodeState({ ...state, step: null, walk: null, ...changes }, review.target.commits.length);
+}
+
+// A link to a view of the page: a real link (viewHref), so the middle
+// button, Ctrl or Cmd open it in a new tab, while a plain click (or Enter)
+// runs follow(e) here instead of loading it.
+export function viewLink(attrs, changes, follow, ...kids) {
+    return el('a', {
+        ...attrs,
+        href: viewHref(changes),
+        onclick: e => {
+            if (!plainClick(e)) return;
+            e.preventDefault();
+            follow(e);
+        },
+    }, ...kids);
 }
 
 function showError(e) {

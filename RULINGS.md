@@ -21,6 +21,25 @@ see `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-11-27 — Page links are real links; Perl module names link
+
+**Ruling (owner, approving two page features): what takes the reader to
+another view of the page is a real link, so a middle click or Ctrl/Cmd
+click opens that view in a new tab; and module names in Perl code are
+links.** The tree's files, blocks and Summary, the `[... Docs for ...]`
+lines, links in rendered documentation and the summary's places are `<a>`
+elements whose `href` is the fragment of the view they open; a plain click
+is still followed in place (and clicking the file shown still folds its
+blocks), while any other click is the browser's. Directories, which open
+and close only, stay buttons. In Perl code, a module name links to its
+file in the review; a module a `use`, `no` or `require` loads, or one
+listed after `use parent`, `use base`, `extends` or `with`, that is not in
+the review links to metacpan in a new tab; any other qualified name (or
+class name before `->`) links only when it is in the review. Pragmas,
+versions, comments and strings (but those lists) are not linked. Revisit
+if readers find links in code noisy, or want other languages' imports
+linked.
+
 ## 2026-11-26 — Viewed files are marked by content
 
 **Ruling (owner, asked how the tree should show files not yet looked at,

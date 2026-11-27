@@ -69,6 +69,7 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(signal, () =>
 process.stdout.on('error', () => finish(1));
 
 let ws;
+let port;
 let seq = 0;
 const waiting = new Map();
 const errors = [];
@@ -81,7 +82,6 @@ function send(method, params = {}) {
 }
 
 async function connect() {
-    let port;
     for (let i = 0; i < 100 && !port; i++) {
         await sleep(100);
         try { port = fs.readFileSync(path.join(tmp, 'DevToolsActivePort'), 'utf8').split('\n')[0] }
@@ -162,14 +162,14 @@ async function load(h = '') {
 }
 
 // The names of a tree list's entries, as shown (a directory with its '/').
-const entries = ul => js(`[...${ul}.children].map(li => li.querySelector(':scope > button').firstChild.textContent)`);
+const entries = ul => js(`[...${ul}.children].map(li => li.querySelector(':scope > .node').firstChild.textContent)`);
 const rootList = `document.querySelector('#tree > ul.tree-list')`;
 // The list of a directory's entries, by its path's last name.
 const dirList = name => `${qa('#tree button.node.dir')}.find(b => b.firstChild.textContent === ${S(name + '/')}).parentElement.querySelector(':scope > ul')`;
 const dirBtn = name => `${qa('#tree button.node.dir')}.find(b => b.firstChild.textContent === ${S(name + '/')})`;
 // A file's button in the tree, by its path.
-const fileBtn = p => `${qa('#tree button.node.file')}.find(b => b.title === ${S(p)} || b.title.endsWith(${S(' → ' + p)}))`;
-const blockBtn = name => `${qa('#tree button.node.block')}.find(b => b.firstChild.textContent === ${S(name)})`;
+const fileBtn = p => `${qa('#tree a.node.file')}.find(b => b.title === ${S(p)} || b.title.endsWith(${S(' → ' + p)}))`;
+const blockBtn = name => `${qa('#tree a.node.block')}.find(b => b.firstChild.textContent === ${S(name)})`;
 const shownPath = `document.querySelector('#view .file-head h2.path')?.title`;
 
 async function openFile(p) {
@@ -193,6 +193,29 @@ const threadOf = body => `${qa('#view .thread-one')}.find(t => t.querySelector('
 async function writeIn(boxSel, body, button = 'Comment') {
     await js(`(b => { const t = b.querySelector('textarea'); t.value = ${S(body)}; t.dispatchEvent(new Event('input', { bubbles: true })) })(${q(boxSel)})`);
     await js(`[...${q(boxSel)}.querySelectorAll('button')].find(b => b.textContent === ${S(button)}).click()`);
+}
+
+// The pages (tabs) Chrome has open.
+const pages = () => fetch(`http://127.0.0.1:${port}/json/list`).then(r => r.json()).then(t => t.filter(x => x.type === 'page').length);
+
+// Dispatch a click on the element el (an expression) with init's buttons
+// and keys; whether the page prevented it, and whether the page stayed
+// where it was. The default is prevented after the page's handlers, at
+// the window, so no new tab opens.
+const clickWith = (target, init) => js(`new Promise(r => {
+    const before = location.href;
+    window.addEventListener('click', e => { r([e.defaultPrevented, location.href === before]); e.preventDefault() }, { once: true });
+    ${target}.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, ...${S(init)} }));
+})`);
+const OTHER_CLICKS = [['the middle button', { button: 1 }], ['Ctrl', { button: 0, ctrlKey: true }], ['Cmd', { button: 0, metaKey: true }], ['Shift', { button: 0, shiftKey: true }]];
+
+// Each click but a plain one on a link is left to the browser.
+async function otherClicks(what, target) {
+    const at = await hash();
+    const out = [];
+    for (const [, init] of OTHER_CLICKS) out.push(await clickWith(target, init));
+    await sleep(100);
+    check(`a middle, Ctrl, Cmd or Shift click on ${what} is left to the browser`, out.every(([prevented, stayed]) => !prevented && stayed) && await hash() === at, [out, at, await hash()]);
 }
 
 // The discussion record added with this body.
@@ -266,11 +289,11 @@ async function tree() {
     check('and closes', await waitFor(`${dirBtn('t')}.getAttribute('aria-expanded') === 'false' && !${fileBtn('t/basic.t')}`));
 
     await clickText('#order_toggle button', 'Changed first');
-    check('changed first puts what changed first', await waitFor(`${S(['Basket.pm', 'Foo.pm', 'New.pm', 'Foo/', 'Util.pm'])}.join() === [...${dirList('lib')}.children].map(li => li.querySelector(':scope > button').firstChild.textContent).join()`),
+    check('changed first puts what changed first', await waitFor(`${S(['Basket.pm', 'Foo.pm', 'New.pm', 'Foo/', 'Util.pm'])}.join() === [...${dirList('lib')}.children].map(li => li.querySelector(':scope > .node').firstChild.textContent).join()`),
         await entries(dirList('lib')));
     check('and the order switch says so', await active('#order_toggle') === 'Changed first');
     await clickText('#order_toggle button', 'A–Z');
-    await waitFor(`${S(['Basket.pm', 'Foo.pm', 'Foo/', 'New.pm', 'Util.pm'])}.join() === [...${dirList('lib')}.children].map(li => li.querySelector(':scope > button').firstChild.textContent).join()`);
+    await waitFor(`${S(['Basket.pm', 'Foo.pm', 'Foo/', 'New.pm', 'Util.pm'])}.join() === [...${dirList('lib')}.children].map(li => li.querySelector(':scope > .node').firstChild.textContent).join()`);
 }
 
 // Files not viewed are bold, and every directory above one; opening a file
@@ -384,12 +407,12 @@ async function fileView() {
     check('its head says what happened to it', await text('#view .file-head .what') === 'changed');
     check('a changed file has File | Diff, File first', await active('#view_toggle') === 'File');
 
-    const blocks = await js(`[...${fileBtn('lib/Foo.pm')}.parentElement.querySelectorAll('ul.blocks button.node.block')].map(b => b.firstChild.textContent)`);
+    const blocks = await js(`[...${fileBtn('lib/Foo.pm')}.parentElement.querySelectorAll('ul.blocks a.node.block')].map(b => b.firstChild.textContent)`);
     check('the file lists its breakdown\'s blocks under it', S(blocks) === S(['new', 'name', 'size', 'greet', 'describe', 'Name', 'Description', 'Methods']), blocks);
     const bcls = n => js(`${blockBtn(n)}.className`);
     check('blocks are colored by what the change did', /\badded\b/.test(await bcls('greet')) && /\bchanged\b/.test(await bcls('name')) && !/\b(added|changed)\b/.test(await bcls('new')),
         [await bcls('greet'), await bcls('name'), await bcls('new')]);
-    const folded = async () => js(`[${fileBtn('lib/Foo.pm')}.getAttribute('aria-expanded'), ${fileBtn('lib/Foo.pm')}.parentElement.querySelectorAll('ul.blocks button.node.block').length, location.hash]`);
+    const folded = async () => js(`[${fileBtn('lib/Foo.pm')}.getAttribute('aria-expanded'), ${fileBtn('lib/Foo.pm')}.parentElement.querySelectorAll('ul.blocks a.node.block').length, location.hash]`);
     const unfolded = await folded();
     check('the file shown has an arrow and starts with its blocks open', unfolded[0] === 'true' && unfolded[1] === 8, unfolded);
     await js(`${fileBtn('lib/Foo.pm')}.click()`);
@@ -547,6 +570,9 @@ async function docLinks() {
         'a section link goes to its block in the same file',
         'a web link opens in a new tab, with no opener',
         'a link to anything else is only its text',
+        'a link to a module in the review is a link to its view, which loads it',
+        'a link to a module\'s section is a link to its view at that block, which loads it',
+        'a section link is a link to its block\'s view',
     ];
     if (!(await serverDocs())) {
         for (const name of names) skip(name, NO_DOCS);
@@ -570,10 +596,10 @@ async function docLinks() {
     check(names[2], await waitFor(`${shownPath} === 'lib/Basket.pm' && new URLSearchParams(location.hash.slice(1)).get('b') === 'sum'`), await hash());
 
     await fresh();
-    await js('window.open = (...args) => { window.openedWith = args; return null }');
-    await js(`${link('a[data-pod="Some::Where"]')}.click()`);
-    check(names[3], await waitFor(`(a => !!a && a[0] === 'https://metacpan.org/pod/Some::Where#Usage' && a[1] === '_blank')(window.openedWith)`)
-        && await js(`${shownPath} === 'lib/Foo.pm'`), await js('window.openedWith ?? null'));
+    const where = link('a[data-pod="Some::Where"]');
+    const [prevented, stayed] = await clickWith(where, { button: 0 });
+    check(names[3], await js(`(a => a.getAttribute('href') === 'https://metacpan.org/pod/Some::Where#Usage' && a.target === '_blank' && a.rel.split(' ').includes('noopener'))(${where})`)
+        && !prevented && stayed && await js(`${shownPath} === 'lib/Foo.pm'`), [await js(`${where}.outerHTML`), prevented, stayed]);
     await js(`${link('a[data-section="greet"]:not([data-pod])')}.click()`);
     check(names[4], await waitFor(`${shownPath} === 'lib/Foo.pm' && new URLSearchParams(location.hash.slice(1)).get('b') === 'greet'`), await hash());
 
@@ -581,6 +607,93 @@ async function docLinks() {
     check(names[5], await js(`(a => !!a && a.target === '_blank' && a.rel.split(' ').includes('noopener') && a.textContent === 'the site')(${link('a[href="https://example.com/foo"]')})`));
     check(names[6], await js(`(a => !!a && a.attributes.length === 0)([...document.querySelectorAll(${S(`${region('Description')} .rendered a`)})].find(a => a.textContent === 'x'))`)
         && !(await js(`!!${link('a[href^="javascript"]')}`)));
+
+    const bar = await js(`${link('a[data-pod="Foo::Bar"]')}.getAttribute('href')`);
+    await otherClicks('a link in rendered documentation', link('a[data-pod="Foo::Bar"]'));
+    check(names[7], bar === '#f=lib/Foo/Bar.pm' && await load(bar) && await waitFor(`${shownPath} === 'lib/Foo/Bar.pm'`), bar);
+    await fresh();
+    const sum = 'a[data-pod="Basket"][data-section="sum"]';
+    await waitFor(`${link(sum)}.getAttribute('href') === '#f=lib/Basket.pm&b=sum'`);
+    const sumHref = await js(`${link(sum)}.getAttribute('href')`);
+    check(names[8], sumHref === '#f=lib/Basket.pm&b=sum' && await load(sumHref)
+        && await waitFor(`${shownPath} === 'lib/Basket.pm' && ${blockBtn('sum')}?.classList.contains('current')`), sumHref);
+    await fresh();
+    check(names[9], await js(`${link('a[data-section="greet"]:not([data-pod])')}.getAttribute('href')`) === '#f=lib/Foo.pm&b=greet');
+}
+
+// Links to views of the page (files, blocks, the summary, docs pointers,
+// the summary's places) are real links: each href is the view's fragment,
+// which loads it; a plain click is followed in place, with no new tab;
+// any other click is the browser's, for a new tab.
+async function viewLinks() {
+    await load('#f=lib/Foo.pm');
+    const href = sel => js(`${sel}?.getAttribute('href') ?? null`);
+    const hrefs = [await href(fileBtn('lib/Foo.pm')), await href(fileBtn('README.md')), await href(blockBtn('greet')), await href(q('#tree .node.root'))];
+    check('tree files, blocks and the summary are links to their view', S(hrefs) === S(['#f=lib/Foo.pm', '#f=README.md', '#f=lib/Foo.pm&b=greet', '#']), hrefs);
+    check('directories stay buttons', await js(`${qa('#tree .node.dir')}.length > 0 && ${qa('#tree .node.dir')}.every(b => b.matches('button'))`));
+    check('tree links look as the buttons did: no underline, the tree\'s colors', await js(`(a => getComputedStyle(a).textDecorationLine === 'none' && getComputedStyle(a).color === getComputedStyle(document.querySelector('#tree .node.dir:not(.changed)') ?? a).color)(${fileBtn('lib/Util.pm')})`));
+    const pointer = byText('#view .docs-pointer', '[... Docs for greet (changed) ...]');
+    check('a docs pointer is a link to its block', await href(pointer) === '#f=lib/Foo.pm&b=greet', await href(pointer));
+
+    await otherClicks('a tree file', fileBtn('README.md'));
+    await otherClicks('a tree block', blockBtn('greet'));
+    await otherClicks('the summary', q('#tree .node.root'));
+    await otherClicks('a docs pointer', pointer);
+    const folded = () => js(`${fileBtn('lib/Foo.pm')}.getAttribute('aria-expanded')`);
+    await otherClicks('the file shown', fileBtn('lib/Foo.pm'));
+    check('which does not fold its blocks', await folded() === 'true');
+    await js(`${fileBtn('lib/Foo.pm')}.click()`);
+    check('a plain click on it still folds them', await waitFor(`${fileBtn('lib/Foo.pm')}.getAttribute('aria-expanded') === 'false'`) && await hash() === '#f=lib/Foo.pm');
+    await js(`${fileBtn('lib/Foo.pm')}.click()`);
+    await waitFor(`${fileBtn('lib/Foo.pm')}.getAttribute('aria-expanded') === 'true'`);
+
+    const tabs = await pages();
+    await js(`${fileBtn('README.md')}.click()`);
+    check('a plain click on a link is followed in place, with no new tab', await waitFor(`${shownPath} === 'README.md'`) && await hash() === '#f=README.md' && await pages() === tabs, [await hash(), tabs, await pages()]);
+    await js(`${fileBtn('lib/Foo.pm')}.focus()`);
+    await pressKey('Enter', 'Enter', 13);
+    check('Enter on a focused link follows it', await waitFor(`${shownPath} === 'lib/Foo.pm'`), await hash());
+
+    check('a block\'s href loads its view', await load(hrefs[2]) && await waitFor(`${shownPath} === 'lib/Foo.pm' && ${blockBtn('greet')}?.classList.contains('current') && ${qa('#view tr.picked')}.length === 4`));
+    await load('#c=1-1&m=asis&f=lib/Basket.pm');
+    const kept = await href(fileBtn('lib/Foo.pm'));
+    check('an href keeps the commits and mode shown', kept === '#c=1-1&m=asis&f=lib/Foo.pm', kept);
+
+    await load();
+    const places = await js(`${qa('#view a.link.where')}.map(a => a.getAttribute('href'))`);
+    check('the summary\'s places are links to their file', places.length > 0 && places.every(h => /^#f=[^&]+(&b=.+)?$/.test(h)) && places.includes('#f=lib/Foo.pm'), places);
+    await otherClicks('a place in the summary', q('#view a.link.where'));
+}
+
+// Module names in Perl code are links: one in the review to its file, one
+// a use names that is not to metacpan; pragmas, comments and strings not.
+async function codeLinks() {
+    await load('#f=lib/Foo.pm');
+    const line = t => `${qa('#view table.code tr.line')}.find(r => r.querySelector('td.src').textContent === ${S(t)})`;
+    const links = t => js(`[...(${line(t)}?.querySelectorAll('td.src a') ?? [])].map(a => [a.textContent, a.getAttribute('href'), a.target, a.rel, a.className])`);
+    const inReview = await links('use Foo::Bar;');
+    check('a module in the review a use names links to its file', S(inReview) === S([['Foo::Bar', '#f=lib/Foo/Bar.pm', '', '', 'code-link']]), inReview);
+    const outside = await links('use List::Util qw(sum);');
+    check('a module not in the review links to metacpan, in a new tab, with no opener',
+        S(outside) === S([['List::Util', 'https://metacpan.org/pod/List::Util', '_blank', 'noopener noreferrer', 'code-link']]), outside);
+    const plain = [await links('use utf8;'), await links('use v5.36;'), await links('# Foo::Bar makes the parts.'), await links("my $MAKER = 'Foo::Bar';")];
+    check('pragmas, versions, comments and strings are not linked', plain.every(l => l.length === 0), plain);
+    const code = await links("my $MAKE = Foo::Bar->can('new');");
+    check('a class name in code links to its file in the review', S(code) === S([['Foo::Bar', '#f=lib/Foo/Bar.pm', '', '', 'code-link']]), code);
+    const a = `${line('use Foo::Bar;')}.querySelector('a.code-link')`;
+    check('a module link keeps the code\'s color, with no underline', await js(`(a => getComputedStyle(a).textDecorationLine === 'none' && getComputedStyle(a).color === getComputedStyle(a.parentElement).color && getComputedStyle(a).cursor === 'pointer')(${a})`));
+    await otherClicks('a module link in code', a);
+    const tabs = await pages();
+    await js(`${a}.click()`);
+    check('a plain click on it opens the file here, with no comment box', await waitFor(`${shownPath} === 'lib/Foo/Bar.pm'`) && !(await js(`!!${q('#view .write-box')}`)) && await pages() === tabs, await hash());
+    check('its href loads the file', await load('#f=lib/Foo.pm') && await load(inReview[0][1]) && await waitFor(`${shownPath} === 'lib/Foo/Bar.pm'`));
+    await load('#f=lib/Foo.pm');
+    await js(`${line('use Foo::Bar;')}.querySelector('td.num').click()`);
+    check('the line number still opens the comment box', await waitFor(`!!${q('#view tr.note-row .write-box')}`));
+    await clickText('#view tr.note-row .write-box button', 'Cancel');
+    await openFile('js/util.js');
+    check('only Perl code has module links', !(await js(`!!${q('#view a.code-link')}`)));
+    await load('#f=lib/Foo.pm');
 }
 
 async function flags() {
@@ -721,7 +834,7 @@ async function commits() {
     await clickText('#mode_toggle button', 'As is');
     check('As is shows the files as they are', await waitFor(`location.hash.includes('m=asis') && !${q('#view tr.line.chg')} && !${q('#view button.run-toggle')}`), await hash());
     check('with no File | Diff, no stepper and no docs dots', !(await js(`!!${q('#view_toggle')} || !!${q('#view .docs-dot')}`)) && await js(`!${q('#view .change-nav')} || ${q('#view .change-nav')}.hidden`));
-    check('nothing in the tree is colored, deleted files are gone', !(await js(`${qa('#tree button.node')}.some(b => /\\b(added|deleted|changed)\\b/.test(b.className))`)) && !(await js(`!!${fileBtn('gone.txt')}`)));
+    check('nothing in the tree is colored, deleted files are gone', !(await js(`${qa('#tree .node')}.some(b => /\\b(added|deleted|changed)\\b/.test(b.className))`)) && !(await js(`!!${fileBtn('gone.txt')}`)));
     check('the order switch is disabled, not hidden', await js(`${qa('#order_toggle button')}.every(b => b.disabled) && !${q('#order_toggle')}.hidden`));
     await clickText('#mode_toggle button', 'Delta');
     check('Delta again', await waitFor(`!location.hash.includes('m=asis') && !!${q('#view tr.line.chg')}`));
@@ -744,7 +857,7 @@ async function restore() {
 async function otherFiles() {
     await load();
     await openFile('README.md');
-    const rb = await js(`[...${fileBtn('README.md')}.parentElement.querySelectorAll('ul.blocks button.node.block')].map(b => b.firstChild.textContent + ':' + b.className.replace(/.*\\bblock\\b\\s*/, '').trim())`);
+    const rb = await js(`[...${fileBtn('README.md')}.parentElement.querySelectorAll('ul.blocks a.node.block')].map(b => b.firstChild.textContent + ':' + b.className.replace(/.*\\bblock\\b\\s*/, '').trim())`);
     check('a Markdown file lists its sections', rb.length === 3 && rb[0].startsWith('Install:') && rb[1].startsWith('Usage:changed') && rb[2].startsWith('Limits:added'), rb);
     check('a seen flag\'s icon shows it seen', await js(`!!${q('#view button.flag-icon.flag-yellow.seen')}`));
 
@@ -773,7 +886,7 @@ try {
 
     await send('Page.navigate', { url });
     check('the printed URL opens the page', await waitFor(drawn, 5000) && await js('location.pathname') === '/', await js('location.href'));
-    for (const part of [header, summary, tree, viewed, walk, guide, fileView, stepper, docs, docLinks, flags, comments, commits, restore, otherFiles]) {
+    for (const part of [header, summary, tree, viewed, walk, guide, fileView, stepper, docs, docLinks, viewLinks, codeLinks, flags, comments, commits, restore, otherFiles]) {
         try {
             await part();
         }

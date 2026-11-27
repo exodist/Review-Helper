@@ -32,11 +32,14 @@ export function renderDocs(kind, text) {
 }
 
 // Rendered documentation with its links as the page takes them: an <a>
-// keeps only data-pod and data-section (a link the view follows, reached
-// by Tab and Enter), or else an http or https href (opened in a new tab);
-// every other attribute goes. Code examples are highlighted (see
-// highlightExamples).
-export function safeDocs(html, kind) {
+// keeps only data-pod and data-section (a link the view follows), or else
+// an http or https href (opened in a new tab); every other attribute goes.
+// target({ pod, section }), when given, says where a link the view follows
+// goes, as the page computes it, never from the reviewed text: { href } for
+// a view of the page, { href, external: true } for the web (a new tab), or
+// null; a link with no href is reached by Tab and Enter all the same. Code
+// examples are highlighted (see highlightExamples).
+export function safeDocs(html, kind, target = null) {
     const box = document.createElement('template');
     box.innerHTML = html;
     for (const a of box.content.querySelectorAll('a')) {
@@ -47,9 +50,19 @@ export function safeDocs(html, kind) {
         if (pod || section) {
             if (pod) a.setAttribute('data-pod', pod);
             if (section) a.setAttribute('data-section', section);
-            a.setAttribute('role', 'link');
-            a.setAttribute('tabindex', '0');
             a.setAttribute('class', 'doc-link');
+            const to = target?.({ pod, section });
+            if (to?.href) {
+                a.setAttribute('href', to.href);
+                if (to.external) {
+                    a.setAttribute('target', '_blank');
+                    a.setAttribute('rel', 'noopener noreferrer');
+                }
+            }
+            else {
+                a.setAttribute('role', 'link');
+                a.setAttribute('tabindex', '0');
+            }
         }
         else if (webLink(href)) {
             a.setAttribute('href', href);
@@ -69,7 +82,7 @@ export function safeDocs(html, kind) {
 function highlightExamples(root, kind) {
     for (const pre of root.querySelectorAll('pre')) {
         const code = pre.querySelector('code') ?? pre;
-        const named = /\blanguage-([\w+#-]+)/.exec(code.getAttribute('class') ?? '')?.[1];
+        const named = /\blanguage-([\w+#.-]+)/.exec(code.getAttribute('class') ?? '')?.[1];
         const lang = named ? (hljs.getLanguage(named) ? named : null) : kind === 'markdown' ? null : langForKind(kind);
         if (!lang) continue;
         code.innerHTML = hljs.highlight(code.textContent, { language: lang, ignoreIllegals: true }).value;

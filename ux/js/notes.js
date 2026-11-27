@@ -2,7 +2,7 @@
 // they concern, each opening a panel above its first line; comments under
 // the lines, blocks, notes or review they are on; and the box to write one,
 // which can also ask the agent for an explanation.
-import { el, review, state, go, refresh, reloadReview, postJSON, prose } from './app.js';
+import { el, review, state, go, refresh, reloadReview, postJSON, prose, viewLink } from './app.js';
 import { speakControls } from './speech.js';
 
 // The flags whose panel is open, by note id.
@@ -353,14 +353,12 @@ function where(note) {
     const a = (note.anchors ?? []).at(-1);
     if (!a) return null;
     const lines = a.lines ? ':' + a.lines.map(([x, z]) => (x === z ? x : `${x}-${z}`)).join(',') : '';
-    return el('button', {
-        type: 'button',
-        class: 'link where',
-        onclick: () => {
-            openFlags.add(note.id);
-            jumpTo = note.id;
-            go({ path: a.path, block: null });
-        },
+    // A link to the file: a plain click opens it at the note, with its
+    // panel; a new tab opens the file.
+    return viewLink({ class: 'link where' }, { path: a.path, block: null }, () => {
+        openFlags.add(note.id);
+        jumpTo = note.id;
+        go({ path: a.path, block: null });
     }, a.path + lines);
 }
 
@@ -406,7 +404,7 @@ function codeComments() {
     if (!on.length) return null;
     return el('div', { class: 'code-comments' }, el('h4', {}, 'On code'),
         el('ul', {}, on.map(c => el('li', {},
-            el('button', { type: 'button', class: 'link where', onclick: () => go({ path: c.anchor.path, block: c.anchor.block ?? null }) },
+            viewLink({ class: 'link where' }, { path: c.anchor.path, block: c.anchor.block ?? null }, () => go({ path: c.anchor.path, block: c.anchor.block ?? null }),
                 c.anchor.path + (c.anchor.lines ? ':' + c.anchor.lines.map(([x, z]) => (x === z ? x : `${x}-${z}`)).join(',') : '') + (c.anchor.block ? ` (${c.anchor.block})` : '')),
             ` ${c.author}: `, c.body.split('\n')[0], replies(c).length ? ` (${replies(c).length} repl${replies(c).length === 1 ? 'y' : 'ies'})` : ''))));
 }

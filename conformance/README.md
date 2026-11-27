@@ -105,7 +105,8 @@ What it checks:
   by the page, and links in rendered POD: to a module in the review (at a
   section's block too, by click or Enter), to one that is not (metacpan, in
   a new tab), to a section of the same file, to the web (a new tab, no
-  opener), and to anything else (only text) (rendered docs are optional:
+  opener), and to anything else (only text), each with the href of the
+  view it opens (rendered docs are optional:
   when the server sends no `docs` for the fixture's Perl module, the checks
   of rendered POD are skipped, `# SKIP` in the TAP);
 - flags: their color on lines, the icon, the panel and its Mark seen and
@@ -116,6 +117,16 @@ What it checks:
   restore with Archived (N), and typed text kept;
 - the guide (play, next, back, replay, speech toggle, exit, reload) and the
   flag walk (red first, seen marks on leaving, Mark seen by hand, Escape);
+- links to views: the tree's files, blocks and Summary, docs pointers and
+  the summary's places are links whose href loads their view (keeping the
+  commits and mode), directories stay buttons, a plain click or Enter is
+  followed in place with no new tab (the file shown still folds), and a
+  middle, Ctrl, Cmd or Shift click is left to the browser;
+- module names in Perl code: a module in the review a `use` names links to
+  its file, one not in it to metacpan in a new tab, a class name in code to
+  its file; pragmas, versions, comments and strings are not linked; the
+  links keep the code's color, a plain click opens the file with no comment
+  box, the line number still opens one, and JavaScript has none;
 - one commit, a range and As is; the state in the URL fragment restored on
   load, back and forward;
 - no runtime errors, no failed writes, no stray `null` or `undefined`.
@@ -133,7 +144,9 @@ directory. No backend is involved, so one fixture serves for any backend.
 
     node conformance/fixtures.mjs DIR
 
-The review covers two commits on a branch: a Perl module gaining a sub, with
+The review covers two commits on a branch: a Perl module gaining a sub
+(loading a module in the review, one not in it and a pragma, and naming a
+module in a comment, a string and code), with
 POD after `__END__` (documentation two subs share, and free-standing
 sections, one with links of every kind), a Markdown file gaining a section, added, deleted and renamed
 files (a renamed sub too), an image and a binary file. Its notes are flags of

@@ -4,8 +4,9 @@ export function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
-// The highlight.js language for each file kind (standards/FORMAT.md, "File
-// kind"); kinds not here (text, and any the page does not know) are plain.
+// The highlight.js language for each file kind (`kind` in GET /api/file,
+// standards/API.md); kinds not here (text, and any the page does not know)
+// are plain.
 const LANG = {
     perl: 'perl', javascript: 'javascript', typescript: 'typescript', css: 'css', html: 'xml', xml: 'xml', markdown: 'markdown',
     shell: 'bash', sql: 'sql', json: 'json', yaml: 'yaml', ini: 'ini', toml: 'ini', python: 'python', ruby: 'ruby', go: 'go',
@@ -643,20 +644,34 @@ export function webLink(href) {
     return /^https?:\/\//i.test(String(href ?? ''));
 }
 
+// Whether a path ending in a module's file (Foo/Bar.pm for Foo::Bar) is
+// that module's: the file at the top of the repository, or under a
+// directory whose name does not start with a capital (lib/, t/lib/, x/),
+// so lib/Foo/Bar.pm is Foo::Bar's file, not Bar's.
+function moduleRoot(prefix) {
+    return prefix === '' || (prefix.endsWith('/') && !/^[A-Z]/.test(prefix.slice(0, -1).split('/').at(-1)));
+}
+
 // The file of the review's tree a module's documentation is in, by name
-// (Foo::Bar is Foo/Bar.pm or Foo/Bar.pod at the end of a path): a .pm before
-// a .pod, then a path under lib/, then the shortest. Null when none is.
+// (Foo::Bar is Foo/Bar.pm or Foo/Bar.pod under a root, moduleRoot): a .pm
+// before a .pod, then a path under lib/, then the shortest. Null when none
+// is.
 export function podModulePath(module, paths) {
     if (!module) return null;
     const rel = String(module).split('::').join('/');
     const ends = [rel + '.pm', rel + '.pod'];
-    const fits = (paths ?? []).filter(p => ends.some(e => p === e || p.endsWith('/' + e)));
-    const rank = p => [p.endsWith('.pm') ? 0 : 1, p.startsWith('lib/') || p.includes('/lib/') ? 0 : 1, p.length];
-    fits.sort((a, b) => {
-        const [x, y] = [rank(a), rank(b)];
-        return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || (a < b ? -1 : a > b ? 1 : 0);
-    });
+    const fits = (paths ?? []).filter(p => ends.some(e => p.endsWith(e) && moduleRoot(p.slice(0, p.length - e.length))));
+    fits.sort(byModuleRank);
     return fits[0] ?? null;
+}
+
+function moduleRank(p) {
+    return [p.endsWith('.pm') ? 0 : 1, p.startsWith('lib/') || p.includes('/lib/') ? 0 : 1, p.length];
+}
+
+function byModuleRank(a, b) {
+    const [x, y] = [moduleRank(a), moduleRank(b)];
+    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || (a < b ? -1 : a > b ? 1 : 0);
 }
 
 // The block a link's section names: the one of that name, else the first
@@ -775,4 +790,181 @@ export function dropDocGaps(groups, isBlank) {
         const next = groups[i + 1];
         return !(docish(prev) && docish(next) && (prev || next));
     });
+}
+
+// ---- links ----
+
+// Whether a click on a link is a plain left click, which the page follows in
+// place; any other (middle button, Ctrl, Cmd, Shift or Alt held) is left to
+// the browser, which opens the link in a new tab or window.
+export function plainClick(e) {
+    return (e.button ?? 0) === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
+}
+
+// The module names a review's files hold, each to podModulePath's choice
+// for it, as a Map from name to path, built at once: every name a path's
+// last segments give under a root (lib/Foo/Bar.pm gives Foo::Bar, and
+// lib::Foo::Bar from the top, but not Bar).
+export function moduleIndex(paths) {
+    const index = new Map();
+    for (const p of paths ?? []) {
+        const m = /^(.*)\.(?:pm|pod)$/.exec(p);
+        if (!m) continue;
+        const parts = m[1].split('/');
+        for (let i = parts.length - 1; i >= 0; i--) {
+            if (i > 0 && /^[A-Z]/.test(parts[i - 1])) continue;
+            const name = parts.slice(i).join('::');
+            if (!index.has(name) || byModuleRank(p, index.get(name)) < 0) index.set(name, p);
+        }
+    }
+    return index;
+}
+
+// A quick test a line of highlighted Perl must pass to hold a module name
+// worth linking.
+export const PERL_NAME_HINT = /::|-&gt;|\b(?:use|no|require|extends|with)\b/;
+
+const NAME = '[A-Za-z_]\\w*(?:::\\w+)*';
+// Names in a list after use parent, use base, extends or with: quoted or in
+// qw(), that is in a string; options (-norequire) and the quote operators
+// themselves left out.
+function listNames(text, zones, from, out) {
+    let end = from;
+    while (end < text.length && !(text[end] === ';' && zones[end] === ' ')) end++;
+    const re = new RegExp(`-?${NAME}`, 'g');
+    re.lastIndex = from;
+    let m;
+    while ((m = re.exec(text)) && m.index < end) {
+        if (zones[m.index] !== 's' || m[0].startsWith('-') || /^[a-z]/.test(m[0])) continue;
+        out.push({ start: m.index, end: m.index + m[0].length, name: m[0], kind: 'use' });
+    }
+}
+
+// The module names in a line of Perl, as { start, end, name, kind } in order,
+// without overlaps. text is the line; zones gives, for each of its
+// characters, what the highlighter made it: ' ' code, 'c' a comment, 's' a
+// string, 'o' anything else not to look into (a variable, a number).
+//
+// kind 'use': a name a use, no or require statement loads (not a pragma or
+// a version: nothing starting lowercase), or one listed (quoted or in
+// qw()) after use parent, use base, extends or with. kind 'name': elsewhere
+// in code, a qualified name (Foo::Bar, Foo::Bar->new; Foo::Bar::f( as
+// Foo::Bar), or a class name before -> (Foo->new).
+// Nothing in a comment or a string is a name, but those lists.
+export function perlModuleRefs(text, zones) {
+    const out = [];
+    const code = (a, b) => {
+        for (let i = a; i < b; i++) if (zones[i] !== ' ') return false;
+        return true;
+    };
+    const statementStart = i => /(?:^|[;{}])\s*$/.test(text.slice(0, i));
+    const kw = /\b(use|no|require|extends|with)\b/g;
+    let m;
+    while ((m = kw.exec(text))) {
+        const at = m.index;
+        if (!code(at, at + m[0].length) || /(?:->|[$@%&*:])$/.test(text.slice(0, at))) continue;
+        if (m[1] !== 'require' && !statementStart(at)) continue;
+        if (m[1] === 'extends' || m[1] === 'with') {
+            listNames(text, zones, at + m[0].length, out);
+            continue;
+        }
+        const nm = new RegExp(`\\s+(${NAME})`, 'y');
+        nm.lastIndex = at + m[0].length;
+        const n = nm.exec(text);
+        if (!n) continue;
+        const start = nm.lastIndex - n[1].length;
+        if (!code(start, nm.lastIndex)) continue;
+        if (m[1] === 'use' && (n[1] === 'parent' || n[1] === 'base')) {
+            listNames(text, zones, nm.lastIndex, out);
+            continue;
+        }
+        if (/^[a-z]/.test(n[1])) continue;
+        out.push({ start, end: nm.lastIndex, name: n[1], kind: 'use' });
+    }
+
+    const taken = (a, b) => out.some(r => a < r.end && b > r.start);
+    const named = new RegExp(`[A-Za-z_]\\w*(?:::\\w+)+|[A-Z]\\w*(?=\\s*->)`, 'g');
+    const more = [];
+    while ((m = named.exec(text))) {
+        const start = m.index;
+        const end = start + m[0].length;
+        const before = text.slice(0, start);
+        if (!/^[A-Z]/.test(m[0]) || !code(start, end) || taken(start, end)) continue;
+        if (/(?:->|[$@%&*\w:'])$/.test(before) || /\b(?:package|sub)\s+$/.test(before)) continue;
+        const parts = m[0].split('::');
+        if (parts.length >= 2 && /^[a-z_]/.test(parts.at(-1)) && /^\s*\(/.test(text.slice(end))) {
+            const name = parts.slice(0, -1).join('::');
+            more.push({ start, end: start + name.length, name, kind: 'name' });
+        }
+        else more.push({ start, end, name: m[0], kind: 'name' });
+    }
+    return [...out, ...more].sort((a, b) => a.start - b.start);
+}
+
+const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+function decodeEntity(e) {
+    const m = /^&(?:#x([0-9a-f]+)|#(\d+)|(\w+));$/i.exec(e);
+    if (!m) return e;
+    if (m[1]) return String.fromCodePoint(parseInt(m[1], 16));
+    if (m[2]) return String.fromCodePoint(Number(m[2]));
+    return ENTITY[m[3]] ?? e;
+}
+
+// The zone a highlighter's open spans put a character in (perlModuleRefs).
+function zoneOf(classes) {
+    if (classes.some(c => /\bhljs-(?:comment|doctag|quote)\b/.test(c))) return 'c';
+    if (classes.some(c => /\bhljs-(?:string|regexp|subst)\b/.test(c))) return 's';
+    if (classes.some(c => /\bhljs-(?:variable|number|symbol)\b/.test(c))) return 'o';
+    return ' ';
+}
+
+// A highlighted line of Perl (balanced HTML, as splitHighlighted makes) with
+// its module names as links. resolve(name, kind, ref) gives the link's
+// attributes ({ href, ... }) or null for none; a name is linked only where
+// it lies within one stretch of text between tags. Tags are never looked
+// into.
+export function linkPerlModules(html, resolve) {
+    let text = '';
+    let zones = '';
+    const from = [];
+    const to = [];
+    const seg = [];
+    const open = [];
+    const re = /(<span([^>]*)>)|(<\/span>)|(<[^>]*>)|([^<]+)/g;
+    let m;
+    let n = 0;
+    while ((m = re.exec(html))) {
+        if (m[1]) open.push(m[2]);
+        else if (m[3]) open.pop();
+        else if (m[5]) {
+            const zone = zoneOf(open);
+            const ent = /&[#\w]+;|[^&]|&/gu;
+            let e;
+            while ((e = ent.exec(m[5]))) {
+                const ch = e[0].length > 1 ? decodeEntity(e[0]) : e[0];
+                for (let k = 0; k < ch.length; k++) {
+                    from.push(m.index + e.index);
+                    to.push(m.index + e.index + e[0].length);
+                    seg.push(n);
+                }
+                text += ch;
+                zones += zone.repeat(ch.length);
+            }
+            n++;
+        }
+    }
+    let out = '';
+    let last = 0;
+    for (const r of perlModuleRefs(text, zones)) {
+        if (seg[r.start] !== seg[r.end - 1]) continue;
+        const attrs = resolve(r.name, r.kind, r);
+        if (!attrs?.href) continue;
+        const a = from[r.start];
+        const z = to[r.end - 1];
+        const tag = Object.entries(attrs).filter(([, v]) => v != null).map(([k, v]) => ` ${k}="${escapeHtml(v)}"`).join('');
+        out += html.slice(last, a) + `<a${tag}>` + html.slice(a, z) + '</a>';
+        last = z;
+    }
+    return out + html.slice(last);
 }

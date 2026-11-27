@@ -166,6 +166,7 @@ skills. Every backend needs git and a web browser.
 - `AGENTS.md`: how the project is organized and its rules; `perl/` and
   `ux/` have their own `AGENTS.md` too.
 - `ARCHITECTURE.md`: the design.
+- `LANGUAGES.md`: the features each reviewed language gets, and adding one.
 - `RULINGS.md`: the owner's decisions and why.
 - `PLANNED_TODO.md`: planned work.
 - Tests: `perl/AGENTS.md`, "Testing" (they need git 2.32 or later, node 18

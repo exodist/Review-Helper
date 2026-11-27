@@ -88,14 +88,16 @@ A backend implements `standards/` and ships `ux/`, `skills/` and
 ## Canonical sources of truth
 
 1. **`ARCHITECTURE.md`** — the authoritative design.
-2. **`standards/`** — authoritative for what it specifies; `ARCHITECTURE.md`
+2. **`LANGUAGES.md`** — the design for per-language features and for adding
+   a language; `ARCHITECTURE.md` and `standards/` win where they differ.
+3. **`standards/`** — authoritative for what it specifies; `ARCHITECTURE.md`
    does not repeat it.
-3. **`RULINGS.md`** — owner decisions and their reasons. Read it when a
+4. **`RULINGS.md`** — owner decisions and their reasons. Read it when a
    decision is in front of you. It holds only current rulings: a new ruling
    replaces the one it changes, and an amendment is folded into its ruling;
    git keeps the history.
-4. **`AGENTS_OVERRIDE.md`** — this project's declarations and overrides.
-5. **This file and each part's instructions** — project context and
+5. **`AGENTS_OVERRIDE.md`** — this project's declarations and overrides.
+6. **This file and each part's instructions** — project context and
    conventions.
 
 `PLANNED_TODO.md` lists work the owner wants but has deferred, and when. Add

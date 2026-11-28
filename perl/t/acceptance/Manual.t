@@ -38,11 +38,10 @@ subtest 'sections' => sub {
             'QUICK START',
             'REVIEWING IN THE BROWSER',
             'WORKING WITH AN AGENT',
-            'INTEGRATING WITH A PROJECT',
-            "REVIEWING SOMEONE ELSE'S PULL REQUEST",
+            'WHERE REVIEWS LIVE',
             'REVIEWING A WHOLE PROJECT',
             'COMMANDS',
-            'THE REVIEW FILE FORMAT',
+            'THE REVIEW FORMAT',
             'SOURCE',
             'MAINTAINERS',
             'AUTHORS',
@@ -78,8 +77,8 @@ subtest "every command's options are documented" => sub {
         my @options = map { $_->name } @{$classes{$command}->options->options};
         my @usages  = $section =~ m/^=item (review-helper \Q$command\E\b.*)$/mg;
 
-        # `review-helper FILE` runs serve, so it lists serve's options too.
-        push @usages => ($section =~ m/^=item (review-helper FILE\b.*)$/m)[0] // '' if $command eq 'serve';
+        # `review-helper REVIEW` runs serve, so it lists serve's options too.
+        push @usages => ($section =~ m/^=item (review-helper REVIEW\b.*)$/m)[0] // '' if $command eq 'serve';
 
         for my $usage (@usages) {
             my ($entry) = $usage =~ m/\Areview-helper ([\w-]+(?: [a-z][\w-]*)?)/;

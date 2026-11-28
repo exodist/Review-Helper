@@ -1,9 +1,11 @@
 // Shared helpers for the CLI conformance tests: run the review-helper
 // dispatcher (bin/review-helper, so REVIEW_HELPER_IMPL picks the backend),
-// build scratch git repositories with plain git, fill sheets, and talk to a
-// served review. conformance/README.md, "The CLI checks", says how to run them.
+// build scratch git repositories with plain git, write and read a review's
+// files (standards/FORMAT.md), and talk to a served review.
+// conformance/README.md, "The CLI checks", says how to run them.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +15,9 @@ export const DISPATCHER = path.resolve(here, '../../bin/review-helper');
 
 // The time any one check may take, for node:test's per-test timeout.
 export const TIMEOUT = 120000;
+
+// The reviewer the checks name through the local access layer.
+export const REVIEWER = 'Tess Tester <tess@example.com>';
 
 // Scratch directories and servers still running are cleaned up on exit,
 // and on an interrupt.
@@ -42,9 +47,9 @@ fs.writeFileSync(GIT_CONFIG, [
     '[core]', '\thooksPath = /dev/null', '[init]', '\tdefaultBranch = main', '',
 ].join('\n'));
 
-// The environment every command runs in. Serve settings an implementation
-// reads every time (CLI.md, "Optional options with standard names") are
-// cleared, so the checks set up their own conditions; extra adds to it.
+// The environment every command runs in. Every REVIEW_HELPER_ setting but
+// REVIEW_HELPER_IMPL is cleared, so the checks set up their own conditions;
+// extra adds to it.
 export function env(extra = {}) {
     const e = { ...process.env };
     for (const k of Object.keys(e)) {
@@ -65,12 +70,14 @@ export function git(dir, ...args) {
     return r.stdout.trim();
 }
 
-// A repository with one base commit; returns its directory.
+// A repository with one base commit and reviews/ ignored (FORMAT.md, "Where
+// reviews live"); returns its directory.
 export function makeRepo(files = { 'README': 'Scratch.\n' }) {
     const dir = tempDir();
     git(dir, 'init', '-q', '-b', 'main');
     git(dir, 'config', 'user.name', 'Conformance');
     git(dir, 'config', 'user.email', 'conformance@example.com');
+    fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), '/reviews/\n');
     commit(dir, 'Base', files);
     return dir;
 }
@@ -90,61 +97,76 @@ export function commit(dir, message, files) {
     return git(dir, 'rev-parse', 'HEAD');
 }
 
+// The blob of a file at a revision.
+export const blobAt = (dir, rev, file) => git(dir, 'rev-parse', `${rev}:${file}`);
+
+export function readJson(file) {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
+export function writeJson(file, data) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
+}
+
+// The directory of review NAME in the repository at dir.
+export const reviewDir = (dir, name) => path.join(dir, 'reviews', name);
+
+// Write a review's review.json, as an agent does; returns its directory.
+export function makeReview(dir, name, review) {
+    const rdir = reviewDir(dir, name);
+    writeJson(path.join(rdir, 'review.json'), review);
+    return rdir;
+}
+
+// Write a breakdown for a blob.
+export function writeBreakdown(dir, blob, blocks) {
+    writeJson(path.join(dir, 'reviews', 'breakdowns', `${blob}.json`), blocks);
+}
+
+// Every record of a kind (notes, discussion) in a review directory, by id.
+export function records(rdir, kind) {
+    const d = path.join(rdir, kind);
+    const out = {};
+    if (!fs.existsSync(d)) return out;
+    for (const f of fs.readdirSync(d)) {
+        if (f.endsWith('.json')) out[f.slice(0, -5)] = readJson(path.join(d, f));
+    }
+    return out;
+}
+
+export const ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
 // Run the review-helper command in dir: { status, stdout, stderr }.
-export function rh(dir, args, input) {
-    const r = spawnSync('sh', [DISPATCHER, ...args], { cwd: dir, encoding: 'utf8', input, env: env() });
+export function rh(dir, args, extraEnv = {}) {
+    const r = spawnSync('sh', [DISPATCHER, ...args], { cwd: dir, encoding: 'utf8', env: env(extraEnv) });
     return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 
 // Run it and require success; returns stdout.
-export function rhOk(dir, args, input) {
-    const r = rh(dir, args, input);
+export function rhOk(dir, args, extraEnv = {}) {
+    const r = rh(dir, args, extraEnv);
     if (r.status !== 0) throw new Error(`review-helper ${args.join(' ')} exited ${r.status}: ${r.stderr}`);
     return r.stdout;
 }
 
-export const json = (dir, args) => JSON.parse(rhOk(dir, args));
-
-// The journal file of the worktree at dir.
-export const journalFile = dir => path.resolve(dir, git(dir, 'rev-parse', '--git-path', 'review-helper'), 'journal.jsonl');
-
-export function journal(dir) {
-    const file = journalFile(dir);
-    if (!fs.existsSync(file)) return [];
-    return fs.readFileSync(file, 'utf8').split('\n').filter(l => l.length).map(l => JSON.parse(l));
+// Run a command that prints one id; returns it.
+export function rhId(dir, args, extraEnv = {}) {
+    const out = rhOk(dir, args, extraEnv);
+    if (!/^[^\n]+\n$/.test(out)) throw new Error(`review-helper ${args.join(' ')} printed ${JSON.stringify(out)}, not one line`);
+    const id = out.trim();
+    if (!ID.test(id)) throw new Error(`review-helper ${args.join(' ')} printed ${JSON.stringify(id)}, not an id`);
+    return id;
 }
 
-// Write a sheet to a file and fill it: the command's result.
-export function fill(dir, file, sheet) {
-    const sheetFile = path.join(tempDir(), 'sheet.json');
-    fs.writeFileSync(sheetFile, JSON.stringify(sheet));
-    return rh(dir, ['fill', file, sheetFile]);
-}
-
-// Text for every required field of an item, or null to leave it out.
-export function fillFields(item) {
-    switch (item.type) {
-        case 'summary': return { what: 'What it does.', why: 'Why.', how: 'How.' };
-        case 'commit': return { what: `Commit ${item.about.position}.`, why: 'Why.', how: 'How.' };
-        case 'order': return { paths: item.about.paths };
-        case 'file': return { what: `The file ${item.about.path}.` };
-        case 'section': return { what: 'A section.' };
-        case 'split': return { sections: [] };
-        case 'topics': return { topics: [{ name: 'Everything', paths: item.about.paths }] };
-        case 'guide': return { steps: [{ target: { type: 'summary' }, highlight: [], commentary: 'Start with the summary.' }] };
-        default: return null;
-    }
-}
-
-// The sheet with the fields pick(item) gives each item; an item it gives
-// none is dropped.
-export function filled(sheet, pick = fillFields) {
-    const items = [];
-    for (const item of sheet.items) {
-        const fields = pick(item);
-        if (fields) items.push({ ...item, fields: { ...item.fields, ...fields } });
-    }
-    return { ...sheet, items };
+// Run a command that must fail as CLI.md, "Conventions", says: a non-zero
+// exit, nothing on standard output, and a message on standard error.
+export function rhFails(assert, dir, args, what, extraEnv = {}) {
+    const r = rh(dir, args, extraEnv);
+    assert.notEqual(r.status, 0, `${what}: fails (${args.join(' ')})`);
+    assert.equal(r.stdout, '', `${what}: nothing on standard output`);
+    assert.notEqual(r.stderr.trim(), '', `${what}: says why on standard error`);
+    return r;
 }
 
 // Signal a server and everything it started: it runs in a process group of
@@ -153,8 +175,9 @@ function killGroup(child, signal) {
     try { process.kill(-child.pid, signal) } catch { /* already gone */ }
 }
 
-// Serve a review (args after the dispatcher, as ['serve', FILE] or [FILE]);
-// resolves to { url, stop } once the first line, the URL, is printed.
+// Serve a review (args after the dispatcher, as ['serve', REVIEW] or
+// [REVIEW]); resolves to { url, stop } once the first line, the URL, is
+// printed.
 export function serve(dir, args, extraEnv = {}) {
     return new Promise((resolve, reject) => {
         const child = spawn('sh', [DISPATCHER, ...args], { cwd: dir, env: env(extraEnv), stdio: ['ignore', 'pipe', 'pipe'], detached: true });
@@ -181,9 +204,43 @@ export function serve(dir, args, extraEnv = {}) {
     });
 }
 
-export async function post(url, route, body) {
-    const res = await fetch(new URL(route, url), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const data = await res.json();
-    if (!res.ok) throw new Error(`POST ${route}: ${res.status} ${JSON.stringify(data)}`);
-    return data;
+// An HTTP request to a served review, with node:http so any header (Host,
+// Origin) can be set, and the route is sent as given, dot segments and all
+// (relative to the server's root): { status, headers, body (a Buffer), text,
+// json }.
+export function request(base, route, { method = 'GET', headers = {}, body } = {}) {
+    const url = new URL(base);
+    // A browser sends a body with its length, never chunked.
+    if (body !== undefined) headers = { 'Content-Length': Buffer.byteLength(body), ...headers };
+    const options = {
+        method, headers, hostname: url.hostname.replace(/^\[(.*)\]$/, '$1'), port: url.port,
+        path: url.pathname.replace(/\/?$/, '/') + route.replace(/^\//, ''),
+    };
+    return new Promise((resolve, reject) => {
+        const req = http.request(options, res => {
+            const chunks = [];
+            res.on('data', c => chunks.push(c));
+            res.on('end', () => {
+                const buf = Buffer.concat(chunks);
+                const text = buf.toString('utf8');
+                let data;
+                try { data = JSON.parse(text) } catch { data = undefined }
+                resolve({ status: res.statusCode, headers: res.headers, body: buf, text, json: data });
+            });
+        });
+        req.setTimeout(30000, () => req.destroy(new Error(`${method} ${route} timed out`)));
+        req.on('error', reject);
+        if (body !== undefined) req.write(body);
+        req.end();
+    });
+}
+
+export const get = (base, route) => request(base, route);
+
+// A POST with a JSON body, as the page sends it.
+export function post(base, route, data, headers = {}) {
+    return request(base, route, {
+        method: 'POST', body: JSON.stringify(data),
+        headers: { 'Content-Type': 'application/json', ...headers },
+    });
 }

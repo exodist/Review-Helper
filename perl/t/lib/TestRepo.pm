@@ -2,13 +2,14 @@ package TestRepo;
 use v5.36;
 
 use Exporter 'import';
-our @EXPORT_OK = qw/make_repo run_git write_file commit_file pinned_refs/;
+our @EXPORT_OK = qw/make_repo run_git write_file commit_file make_review/;
 
 use File::Basename qw/dirname/;
 use File::Path qw/make_path/;
 use File::Spec;
 use File::Temp qw/tempdir/;
 use Cwd qw/abs_path/;
+use Cpanel::JSON::XS();
 use Test2::Tools::Basic qw/skip_all/;
 
 skip_all "git is not installed" if system('git --version >' . File::Spec->devnull . ' 2>&1');
@@ -60,9 +61,11 @@ sub commit_file($dir, $message, %files) {
     return $revision;
 }
 
-# Every review-helper pin (git ref) in the repository at $dir.
-sub pinned_refs($dir) {
-    return [split /\n/ => run_git($dir, 'for-each-ref', '--format=%(refname)', 'refs/review-helper/')];
+# A review named $name in the repository at $dir, with these review.json
+# fields; returns its directory.
+sub make_review($dir, $name, %review) {
+    write_file($dir, "reviews/$name/review.json", Cpanel::JSON::XS->new->canonical->encode(\%review));
+    return "$dir/reviews/$name";
 }
 
 1;

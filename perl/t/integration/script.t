@@ -9,12 +9,13 @@ use File::Basename qw/dirname/;
 use File::Spec;
 use File::Temp qw/tempdir/;
 use Review::Helper;
-use TestRepo qw/make_repo/;
+use TestRepo qw/make_repo commit_file make_review/;
 use TestShell qw/posix_sh/;
 
 my $script = File::Spec->rel2abs('scripts/review-helper-perl');
 my $orig   = getcwd();
 my $dir    = make_repo();
+make_review($dir, 'r', head => commit_file($dir, 'Start', 'a.txt' => "a\n"));
 
 local $ENV{PERL5LIB} = join ':' => map { File::Spec->rel2abs($_) } grep { !ref } @INC;
 
@@ -26,17 +27,18 @@ sub run_script(@args) {
     return ($out, $status >> 8, $err);
 }
 
-my ($out, $exit) = run_script(qw/note --flag yellow --kind note --path a.txt --sentence/, 'Worth knowing.');
+my ($out, $exit) = run_script(qw/note r --flag yellow --kind note --path a.txt --sentence/, 'Worth knowing.');
 is($exit, 0, 'note exits 0');
 like($out, qr/^[0-9a-f-]{36}\n\z/, 'note prints its id');
-ok(-s "$dir/.git/review-helper/journal.jsonl", 'journal written in the worktree git directory');
+chomp(my $id = $out);
+ok(-s "$dir/reviews/r/notes/$id.json", 'the note is a file in the review');
 
-($out, $exit) = run_script(qw/list/);
-is([$out, $exit], ['', 0], 'list with no registry');
+($out, $exit) = run_script(qw/check r/);
+is([$out, $exit], ["ok\n1 changed text file contents, 1 of which has no breakdown (not needed, or not written yet)\n", 0], 'check passes');
 
-(undef, $exit, my $err) = run_script(qw/build --base HEAD/);
+(undef, $exit, my $err) = run_script(qw/check nope/);
 is($exit, 1, 'a failing subcommand exits non-zero');
-like($err, qr/^review-helper build: /, 'and says why on standard error');
+like($err, qr/^review-helper check: /, 'and says why on standard error');
 
 subtest 'the dispatcher runs this implementation' => sub {
     my $sh  = posix_sh() or skip_all "no /bin/sh";

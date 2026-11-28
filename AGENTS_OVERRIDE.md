@@ -110,7 +110,7 @@ and skill recipes that only re-taught agents what they already do.
 
 Departs from `~/projects/Agents/DOCUMENTATION.md`, "Commit messages", which
 bars naming any `.md` file. A commit message here may name a file of the
-standard (`standards/FORMAT.md`, `CLI.md`, `API.md`, `review.sql`) and the
+standard (`standards/FORMAT.md`, `CLI.md`, `API.md`) and the
 section it changes or follows; agent documents stay unnamed.
 
 Reason: owner, 2026-11-19. The standards are the project's subject, not

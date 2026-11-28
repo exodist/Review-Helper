@@ -7,8 +7,12 @@ use Review::Helper;
 
 use Getopt::Yath;
 
+my $USAGE = 'review-helper version';
+
+sub usage($class) { $USAGE }
+
 sub run($class, $settings, @args) {
-    die "Usage: review-helper version\n" if @args;
+    die "Usage: $USAGE\n" if @args;
 
     print 'standard ', Review::Helper->STANDARD_VERSION, "\n";
     print "implementation Review-Helper $Review::Helper::VERSION\n";

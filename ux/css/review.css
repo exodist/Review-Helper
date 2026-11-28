@@ -2,58 +2,39 @@
 
 :root {
     --header-h: 48px;
-    /* The fixed height of a stuck card head. */
-    --head-h: 34px;
-    /* The guide bar's height, 0 while it is hidden. */
-    --guide-h: 0px;
-    --bg: white;
-    --tree-w: 280px;
-    /* The tab that opens or closes the tree, beside the main column. */
+    --tree-w: 300px;
     --tab-w: 16px;
+    --bg: white;
     --link: #000080;
     --hover: #D0E0F0;
     --active-bg: #DDEEFF;
     --active-border: #AABBFF;
-    /* The header's controls: one height, one outline. */
     --ctl-h: 28px;
     --ctl-border: #C4CAD4;
     --accent-text: #0A2A80;
+    --unchanged: black;
     --added: #007000;
     --deleted: #D02020;
     --changed: #0060D0;
-    /* The ~changed line counts, apart from the changed file blue. */
-    --n-chg: #902090;
     --add-bg: #E0FFE0;
     --del-bg: #FFE0E0;
+    --chg-bg: #E8F0FF;
+    --alt-bg: #F6F7F9;
+    --add-alt-bg: #D4F7D4;
+    --del-alt-bg: #F9D6D6;
+    --chg-alt-bg: #DFE8FA;
+    --chg-bar: #0060D0;
     --hunk-bg: #F0F0FF;
     --hunk: #006A6A;
     --muted: #707070;
-    --yellow: #C89600;
-    /* Flag colors: a reviewer may object; probably a problem. */
-    --flag-yellow: #E5B000;
-    --flag-red: #C62828;
+    --picked-bg: #FFF4D6;
+    --picked-bar: #C08000;
     --hl-bg: #E4EEFF;
     --hl-bar: #3060D0;
-    /* Guide highlights on code: a warm tint laid over the row's own color, so
-       added and removed lines stay distinct under it. */
     --hl-line-tint: rgba(255, 170, 0, 0.42);
     --hl-line-bar: #C05800;
-    /* Each level of the page has its own hue: a tinted header strip and a
-       guide line of the same hue down the left of what it holds. */
-    --lv-summary-tint: #EEF1F5;
-    --lv-summary-line: #8E99AB;
-    --lv-merge-tint: #F6EEF6;
-    --lv-merge-line: #B48AB4;
-    --lv-commit-tint: #F0F0FF;
-    --lv-commit-line: #9A9ADC;
-    --lv-file-tint: #E8F4F5;
-    --lv-file-line: #74AEB8;
-    --lv-section-tint: #FAF3E4;
-    --lv-section-line: #CDAE72;
-    --lv-note-tint: #F7F7FC;
-    --lv-note-line: #B8B8CC;
-    /* Every level's title, merge to file, rows and heads alike. */
-    --title-size: 1.1em;
+    --flag-yellow: #E5B000;
+    --flag-red: #C62828;
 }
 
 [hidden] {
@@ -67,18 +48,18 @@ body {
     font-family: system-ui, sans-serif;
 }
 
-button {
+button, select {
     font: inherit;
     color: inherit;
 }
 
-code, pre, table.diff, table.code-view {
+code, pre, table.code, table.diff {
     font-family: monospace;
 }
 
-.added,   .link.added   { color: var(--added); }
-.deleted, .link.deleted { color: var(--deleted); }
-.changed, .link.changed { color: var(--changed); }
+.added   { color: var(--added); }
+.deleted { color: var(--deleted); }
+.changed { color: var(--changed); }
 
 /* ---- header ---- */
 
@@ -89,47 +70,22 @@ code, pre, table.diff, table.code-view {
     right: 0;
     z-index: 10;
     box-sizing: border-box;
-    min-height: 48px;
+    min-height: var(--header-h);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 12px;
-    padding: 4px 10px;
+    gap: 6px 16px;
+    padding: 6px 12px;
     background: white;
     border-bottom: 1px solid var(--ctl-border);
-    border-bottom-left-radius: 10px;
-    border-bottom-right-radius: 10px;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
 }
 
-/* Two groups: whose review and its title, then the controls. Each asks
-   for its whole width, so when both do not fit on one line the controls
-   wrap to a second one. The controls fill their line, so Close review sits
-   at its far end. */
-#head_id {
-    flex: 0 1 auto;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 6px 12px;
-}
-
-#head_controls {
-    flex: 1 1 auto;
-    min-width: 0;
+#head_id, #head_controls, .hgroup {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 12px;
-}
-
-/* The controls by purpose: going through the review (guide, walks), then
-   how it shows (iteration, speech, order, diff layout), a line between. */
-.hgroup {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
+    gap: 6px 10px;
 }
 
 .hgroup + .hgroup {
@@ -137,77 +93,22 @@ code, pre, table.diff, table.code-view {
     padding-left: 12px;
 }
 
-/* Alone on its row (syncHeaderHeight), it has no line to draw; with the
-   first group hidden, no indent either. */
-.hgroup + .hgroup.lead {
-    border-left-color: transparent;
+#header h1 {
+    margin: 0;
+    font-size: 1.2em;
 }
 
-.hgroup[hidden] + .hgroup {
-    border-left: none;
-    padding-left: 0;
+#identity {
+    color: var(--muted);
+    font-size: 0.9em;
 }
 
-/* Every header control is one height and outline. */
-#header .play, #header .switch, .head-btn, .head-menu > summary, #iteration {
-    box-sizing: border-box;
+#header select {
     height: var(--ctl-h);
     border: 1px solid var(--ctl-border);
     border-radius: 6px;
-}
-
-.head-btn {
     background: white;
-    color: #303030;
-    padding: 0 10px;
-    font-size: 0.9em;
-    cursor: pointer;
-    white-space: nowrap;
-}
-
-.head-btn:hover {
-    background: var(--hover);
-}
-
-#close_review {
-    margin-left: auto;
-}
-
-#iteration_wrap {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 0.9em;
-}
-
-#iteration {
-    background: white;
-    font: inherit;
-}
-
-/* Alone on a line too narrow for them, the identity and the title are cut
-   short, each keeping some room. */
-#identity {
-    flex: 0 1 auto;
-    min-width: 6em;
-    color: var(--muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-#identity::after {
-    content: " \00b7";
-}
-
-#header h1 {
-    margin: 0;
-    font-size: 1.3em;
-    flex: 0 1 auto;
-    min-width: 4em;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    max-width: 22em;
 }
 
 .switch {
@@ -225,11 +126,6 @@ code, pre, table.diff, table.code-view {
     color: var(--link);
 }
 
-#header .switch button {
-    padding: 0 10px;
-    font-size: 0.9em;
-}
-
 .switch button + button {
     border-left: 1px solid #b0b0b0;
 }
@@ -244,17 +140,6 @@ code, pre, table.diff, table.code-view {
     font-weight: bold;
 }
 
-/* A commit's or file's tabs, sized to its one-line head like its tools. */
-.head .tabs {
-    align-self: center;
-    font-size: 0.85em;
-}
-
-.head .tabs button {
-    padding: 0 6px;
-    font-size: inherit;
-}
-
 /* ---- tree ---- */
 
 #tree {
@@ -265,9 +150,9 @@ code, pre, table.diff, table.code-view {
     width: var(--tree-w);
     box-sizing: border-box;
     overflow: auto;
-    padding: 8px 4px 30px 6px;
-    background: white;
-    z-index: 5;
+    padding: 8px 4px 24px;
+    border-right: 1px solid var(--ctl-border);
+    background: #FAFBFC;
 }
 
 #tree_grip {
@@ -277,7 +162,6 @@ code, pre, table.diff, table.code-view {
     left: var(--tree-w);
     width: 6px;
     cursor: col-resize;
-    border-left: 1px solid #d0d0d0;
     z-index: 6;
     touch-action: none;
 }
@@ -294,11 +178,10 @@ body:not(.tree-hidden) #tree_open {
 }
 
 /* A tall tab on the tree's right edge, or on the page's left edge when the
-   tree is closed, in the gap left of the main column so it covers nothing,
-   centred between the header and the guide bar. */
+   tree is closed, in the gap left of the main column so it covers nothing. */
 .tree-tab {
     position: fixed;
-    top: calc((100vh + var(--header-h) - var(--guide-h)) / 2);
+    top: calc((100vh + var(--header-h)) / 2);
     transform: translateY(-50%);
     left: 0;
     width: var(--tab-w);
@@ -324,773 +207,335 @@ body:not(.tree-hidden) #tree_open {
     left: calc(var(--tree-w) + 1px);
 }
 
-#tree ul {
+.tree-list {
     list-style: none;
     margin: 0;
-    padding: 0;
-    white-space: nowrap;
-}
-
-#tree ul ul {
     padding-left: 14px;
 }
 
-#tree li.commit > ul {
-    display: none;
+#tree > .tree-list {
+    padding-left: 4px;
 }
 
-#tree li.commit.current > ul {
+/* Faint dotted lines join each entry to the directory, or file, holding it:
+   a line down from under the start of the parent's name, and a short one
+   across to each entry; the last entry's line stops at it. A directory's
+   twisty follows its name, so names line up whatever they are. */
+.tree-list .tree-list {
+    margin-left: 8px;
+    padding-left: 10px;
+}
+
+.node.dir .twisty,
+.node.file .twisty {
+    margin-left: 4px;
+}
+
+.tree-list .tree-list > li {
+    position: relative;
+}
+
+.tree-list .tree-list > li::before,
+.tree-list .tree-list > li::after {
+    content: '';
+    position: absolute;
+    left: -10px;
+    border: 0 dotted #A8B0BA;
+    pointer-events: none;
+}
+
+.tree-list .tree-list > li::before {
+    top: 0;
+    bottom: 0;
+    border-left-width: 1px;
+}
+
+.tree-list .tree-list > li:last-child::before {
+    bottom: auto;
+    height: 0.75em;
+}
+
+.tree-list .tree-list > li::after {
+    top: 0.75em;
+    width: 8px;
+    border-top-width: 1px;
+}
+
+.node {
     display: block;
-}
-
-/* Within the current merge, the commits open in its section expand too. */
-#tree li.commit.current li.commit.open > ul {
-    display: block;
-}
-
-#tree .node {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    border-radius: 6px;
-    padding: 1px 2px;
-}
-
-#tree .node:hover {
-    background: var(--hover);
-}
-
-#tree li.current > .node {
-    border: 1px solid var(--active-border);
-    background: var(--active-bg);
-}
-
-/* A merge's and a commit's node carry their level's line, as their cards do. */
-#tree li.commit > .node {
-    border-left: 3px solid var(--lv-commit-line);
-}
-
-#tree li.merge > .node {
-    border-left-color: var(--lv-merge-line);
-}
-
-#tree li.open > .node > .link {
-    font-weight: bold;
-}
-
-#tree li.added   > .node > .link { color: var(--added); }
-#tree li.deleted > .node > .link { color: var(--deleted); }
-#tree li.changed > .node > .link { color: var(--changed); }
-
-#tree .widgets {
-    visibility: hidden;
-}
-
-#tree .node:hover .widgets,
-#tree .node:focus-within .widgets,
-#tree li.open > .node .widgets {
-    visibility: visible;
-}
-
-@media (hover: none) {
-    #tree .widgets {
-        visibility: visible;
-    }
-}
-
-/* ---- buttons that act as links and tools ---- */
-
-.link {
+    box-sizing: border-box;
+    width: 100%;
     border: none;
+    text-decoration: none;
     background: none;
-    padding: 0;
-    cursor: pointer;
-    color: var(--link);
     text-align: left;
-}
-
-.link:hover {
-    text-decoration: underline;
-}
-
-.tool {
-    border: 1px solid transparent;
+    padding: 1px 4px;
     border-radius: 4px;
-    background: none;
-    padding: 0 4px;
-    font-size: 0.85em;
-    cursor: pointer;
-    color: var(--link);
-}
-
-.tool:hover {
-    background: var(--hover);
-}
-
-.tool.active {
-    border-color: var(--active-border);
-    background: var(--active-bg);
-    color: #000060;
-}
-
-.tool.close {
-    color: var(--deleted);
-    font-weight: bold;
-}
-
-/* Entry to the guide and the flag walks: tinted, so they stand out from
-   the tools without shouting. */
-.play {
-    border: 1px solid var(--active-border);
-    border-radius: 6px;
-    background: var(--active-bg);
-    color: var(--accent-text);
-    font-weight: bold;
-    padding: 2px 10px;
     cursor: pointer;
     white-space: nowrap;
+    color: var(--unchanged);
 }
 
-#header .play {
-    padding: 0 10px;
-    font-size: 0.9em;
-}
+.node.added   { color: var(--added); }
+.node.deleted { color: var(--deleted); }
+.node.changed { color: var(--changed); }
 
-.play:hover {
+.node:hover {
     background: var(--hover);
 }
 
-/* ---- main column ---- */
+.node.current {
+    background: var(--active-bg);
+    font-weight: bold;
+}
+
+/* A file whose content shown the reviewer has not viewed, and every
+   directory above one. */
+.node.unviewed {
+    font-weight: bold;
+}
+
+.twisty {
+    display: inline-block;
+    width: 1em;
+    color: var(--muted);
+}
+
+.tree-list.blocks .node {
+    font-family: monospace;
+    font-size: 0.92em;
+}
+
+/* ---- main ---- */
 
 #main {
-    margin-top: calc(var(--header-h) + 10px);
     margin-left: calc(var(--tree-w) + var(--tab-w) + 6px);
-    margin-right: 10px;
-    padding-bottom: 40vh;
+    padding: calc(var(--header-h) + 12px) 16px 40vh 0;
     min-width: 0;
-    /* A long URL or identifier must not widen the page on a phone. */
-    overflow-wrap: break-word;
-    /* Keeps the sticky heads' z-indexes under the fixed bars and tree. */
-    isolation: isolate;
 }
 
 body.tree-hidden #main {
     margin-left: calc(var(--tab-w) + 6px);
 }
 
-/* While the page waits to place itself again, a fill landing above does not
-   move the scroll: the page places itself, and a scroll is the reader's. */
-#main.placing {
-    overflow-anchor: none;
+#error {
+    margin: 8px 0;
+    padding: 8px 12px;
+    border: 1px solid var(--deleted);
+    border-radius: 6px;
+    background: var(--del-bg);
 }
 
-/* This tab showed another review: the port may now be another server's. */
-#stale {
-    border: 2px solid var(--yellow);
-    background: #FFF8E0;
-    border-radius: 10px;
-    padding: 6px;
-    margin-bottom: 10px;
+.missing, .hint {
+    color: var(--muted);
+}
+
+.overview .commits li {
+    margin-bottom: 12px;
+}
+
+.overview .subject {
     font-weight: bold;
 }
 
-#error {
-    border: 1px solid #FF0000;
-    background: #FFF0F0;
-    color: #C00000;
-    border-radius: 10px;
-    padding: 6px;
-    margin-bottom: 10px;
-}
-
-.card {
-    --lv-tint: var(--lv-commit-tint);
-    --lv-line: var(--lv-commit-line);
-    border-left: 3px solid var(--lv-line);
-    border-top-left-radius: 10px;
-    padding: 0 6px 6px 10px;
-    margin-bottom: 10px;
-    min-width: 0;
-}
-
-#summary.card, #journal.card {
-    --lv-tint: var(--lv-summary-tint);
-    --lv-line: var(--lv-summary-line);
-}
-
-/* Each level of the page (levelNode in app.js) takes its kind's color. */
-[data-kind="merge"] {
-    --lv-tint: var(--lv-merge-tint);
-    --lv-line: var(--lv-merge-line);
-}
-
-[data-kind="commit"] {
-    --lv-tint: var(--lv-commit-tint);
-    --lv-line: var(--lv-commit-line);
-}
-
-[data-kind="file"], [data-kind="blob"] {
-    --lv-tint: var(--lv-file-tint);
-    --lv-line: var(--lv-file-line);
-}
-
-/* A section's inline note. */
-.inline-note {
-    --lv-tint: var(--lv-section-tint);
-    --lv-line: var(--lv-section-line);
-}
-
-/* The header strip runs from the guide line to the right edge. */
-.card > .head {
-    margin: 0 -6px 4px -10px;
-    padding: 2px 10px;
-    background: var(--lv-tint);
-    border-top-left-radius: 7px;
-}
-
-#summary h2, #journal h2 {
-    margin: 4px 0;
-    font-size: var(--title-size);
-}
-
-.card h3 {
-    margin: 10px 0 2px;
-    font-size: 1em;
-}
-
-.card .head {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 4px 8px;
-}
-
-#summary .head h2, #journal .head h2 {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
-
-/* ---- stuck headers ---- */
-
-/* Each open level's header sticks under the page header and the levels
-   above it while its level is on screen: merges, the commit, then the
-   file. --cards counts the card heads above; it inherits, so a header's top
-   is the stack over it. Heads are one line of fixed height so the stack is
-   exact. A merge in a merge in a merge, down to a file, is five levels. */
-#commits .card > :not(.head) { --cards: 1; }
-#commits .card .card > :not(.head) { --cards: 2; }
-#commits .card .card .card > :not(.head) { --cards: 3; }
-#commits .card .card .card .card > :not(.head) { --cards: 4; }
-#commits .card .card .card .card .card > :not(.head) { --cards: 5; }
-#commits .card .card .card .card .card .card > :not(.head) { --cards: 6; }
-
-#commits .card > .head {
-    position: sticky;
-    top: calc(var(--header-h) + var(--cards, 0) * var(--head-h));
-    box-sizing: border-box;
-}
-
-/* A header leaving with its level slides under the headers above it. */
-#commits .card > .head { z-index: 8; }
-#commits .card .card > .head { z-index: 7; }
-#commits .card .card .card > .head { z-index: 6; }
-#commits .card .card .card .card > .head { z-index: 5; }
-#commits .card .card .card .card .card > .head { z-index: 4; }
-#commits .card .card .card .card .card .card > .head { z-index: 3; }
-
-/* A target scrolled to lands below the headers stuck over it. */
-#main [id] {
-    scroll-margin-top: calc(var(--header-h) + var(--cards, 0) * var(--head-h) + 10px);
-}
-
-#main section.commit {
-    scroll-margin-top: calc(var(--header-h) + 4px);
-}
-
-#commits .card > .head {
-    flex-wrap: nowrap;
-    overflow: hidden;
-}
-
-#commits .card > .head {
-    height: var(--head-h);
-    align-items: center;
-    padding-top: 0;
-    padding-bottom: 0;
-}
-
-#commits .card > .head > .row {
-    flex: 1 1 0;
-    flex-wrap: nowrap;
-    white-space: nowrap;
-    overflow: hidden;
-}
-
-#commits .card > .head .title,
-#commits .card > .head .title > .toggle {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    overflow-wrap: normal;
-}
-
-/* A long name ends in an ellipsis: the toggle, a box of its own, is cut
-   short too. */
-#commits .card > .head .title > .toggle {
-    max-width: 100%;
-    vertical-align: top;
-}
-
-/* On a narrow screen the name keeps room to be read: the tabs and links
-   give way first, scrolling sideways inside the one-line head. */
-#commits .card > .head > .row {
-    min-width: min(11em, 50%);
-}
-
-#commits .card > .head .title {
-    flex: 0 1 auto;
-    min-width: min(6em, 100%);
-}
-
-#commits .card > .head > .tabs,
-#commits .card > .head > .widgets {
-    flex: 0 1 auto;
-    min-width: 0;
-    white-space: nowrap;
-    overflow-x: auto;
-    scrollbar-width: thin;
-}
-
-/* A focused button's outline stays inside the scrolling box. */
-#commits .card > .head > :is(.tabs, .widgets) :focus-visible {
-    outline-offset: -2px;
-}
-
-/* On touch, a swipe scrolls them; the bar would only take room. */
-@media (hover: none) {
-    #commits .card > .head > .tabs,
-    #commits .card > .head > .widgets {
-        scrollbar-width: none;
-    }
-}
-
-.meta {
+.overview .meta {
     color: var(--muted);
     font-size: 0.9em;
 }
 
-.prose p {
-    margin: 4px 0;
-}
-
-.prose ul {
-    margin: 4px 0;
-    padding-left: 22px;
-}
-
-.missing {
-    color: var(--muted);
-    font-style: italic;
-}
-
-.pending {
-    color: #0000A0;
-    font-size: 0.85em;
-    font-weight: normal;
-    font-style: italic;
-}
-
-pre.message {
+.overview .message {
+    margin: 4px 0 0;
     white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    background: #F8F8F8;
+}
+
+.file-head {
+    position: sticky;
+    top: var(--header-h);
+    z-index: 5;
+    padding: 6px 0;
+    background: white;
+    border-bottom: 1px solid var(--ctl-border);
+}
+
+.file-head .head-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+}
+
+.file-head .head-row + .head-row {
+    margin-top: 6px;
+}
+
+.file-head .head-row:empty {
+    display: none;
+}
+
+/* The first row stays one line: a long path gives way, losing its start
+   (the whole path is its title), so the stepper keeps its place. */
+.file-head .head-file {
+    flex-wrap: nowrap;
+}
+
+.file-head .head-file > * {
+    flex: none;
+}
+
+.file-head .head-file h2 {
+    flex: 0 1 auto;
+    min-width: 3em;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    direction: rtl;
+    text-align: left;
+}
+
+.file-head h2 {
+    margin: 0;
+    font-size: 1.1em;
+    font-family: monospace;
+}
+
+.file-head .what {
+    color: var(--muted);
+}
+
+/* Previous change, which of how many, next: at the head's right end. */
+.change-nav {
+    display: inline-flex;
+    align-items: center;
+    margin-left: auto;
+    border: 1px solid var(--ctl-border);
     border-radius: 6px;
-    padding: 6px;
-    margin: 4px 0;
+    overflow: hidden;
 }
 
-/* A merge's commits and a commit's files: one row each, expanding in place
-   into a card. An expanded item's head, or a collapsed row, toggles on a
-   click anywhere but its widgets. */
-.commit-list, .files {
-    margin: 4px 0;
+.change-nav[hidden] {
+    display: none;
 }
 
-.head.collapsible, .level:not(.card) > .row {
+.change-nav button {
+    border: none;
+    background: white;
+    color: var(--link);
+    padding: 0 7px;
+    font-size: 1.2em;
     cursor: pointer;
 }
 
-.head.collapsible .widgets {
-    cursor: auto;
+.change-nav button:hover {
+    background: var(--hover);
 }
 
-.level .row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 8px;
-    flex: 1 1 auto;
-    min-width: 0;
+.change-nav .count {
+    min-width: 3.2em;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    border-left: 1px solid var(--ctl-border);
+    border-right: 1px solid var(--ctl-border);
+    padding: 0 6px;
 }
 
-.level .title {
-    margin: 0;
-    font-size: var(--title-size);
-    font-weight: bold;
-    overflow-wrap: anywhere;
+.image img {
+    max-width: 100%;
+    border: 1px solid var(--ctl-border);
 }
 
-.level .toggle {
-    font-weight: bold;
-}
+/* ---- code and diffs ---- */
 
-/* A commit row's summary takes the rest of its line, cut short. */
-.level .gist {
-    flex: 1 1 12em;
-    min-width: 0;
-    color: var(--muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-/* A closed level is its strip, one row high, outlined in its line with
-   every corner rounded; open, it is the strip and left line. Its name sits
-   at the same spot either way, so it stays under the pointer. */
-.level:not(.card) {
-    border: 1px solid var(--lv-line);
-    border-left-width: 3px;
-    border-radius: 7px;
-    background: var(--lv-tint);
-    padding: 0 10px;
-    margin: 3px 0;
-}
-
-:is(.commit-list, .files) > .level.card {
-    margin: 3px 0 10px;
-}
-
-
-.counts {
-    font-family: monospace;
-    font-size: 0.9em;
-    white-space: nowrap;
-}
-
-.n-add { color: var(--added); }
-.n-del { color: var(--deleted); }
-.n-chg { color: var(--n-chg); }
-
-dl.facts {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 2px 12px;
-    margin: 6px 0;
-}
-
-dl.facts dt {
-    font-weight: bold;
-}
-
-dl.facts dd {
-    margin: 0;
-    overflow-wrap: anywhere;
-}
-
-/* The review summary, then one commit per page. */
-#summary {
-    break-after: page;
-}
-
-section.commit {
-    break-before: page;
-    margin-top: 24px;
-    padding-top: 14px;
-    border-top: 3px double #b0b0b0;
-}
-
-/* A commit's details or notes tab. */
-.tab-body {
-    margin: 4px 0;
-}
-
-/* ---- diff and source panels ---- */
-
-/* Diffs and sources grow with the page and scroll only sideways, so the
-   wheel always scrolls the page. Only a whole file at a commit that did not
-   change it is a window with its own scroll. */
-.panel {
-    position: relative;
-    margin: 8px 0 4px;
+.scroll {
     overflow-x: auto;
-    /* A note in a wide table fits the panel's width, not the table's. */
-    container-type: inline-size;
-    border: 1px solid #d4d4d4;
-    border-radius: 4px;
+    margin-top: 6px;
 }
 
-.panel.view {
-    max-height: 56vh;
-    overflow: auto;
-}
-
-.pod h1, .pod h2, .pod h3, .pod h4 {
-    font-size: 1em;
-    margin: 0.5em 0 0.25em;
-}
-
-.pod dt {
-    font-family: monospace;
-    font-weight: bold;
-}
-
-.pod pre {
-    background: #F8F8F8;
-    padding: 4px 6px;
-}
-
-.file-diff h4 {
-    margin: 0;
-    padding: 4px 6px;
-    background: #F8F8F8;
-    border-bottom: 1px solid #d0d0d0;
-    position: sticky;
-    left: 0;
-}
-
-table.diff, table.code-view {
+table.code, table.diff {
     border-collapse: collapse;
-    font-size: 0.95em;
-    width: 100%;
+    min-width: 100%;
+    font-size: 0.9em;
 }
 
-table.diff td, table.code-view td {
+table.code td, table.diff td {
     padding: 0 6px;
     vertical-align: top;
 }
 
-td.ln {
-    text-align: right;
-    color: var(--muted);
-    user-select: none;
+td.num {
     width: 1%;
+    color: var(--muted);
+    text-align: right;
+    user-select: none;
     white-space: nowrap;
-    border-right: 1px solid #e0e0e0;
 }
 
-td.code {
+td.mark {
+    width: 1%;
+    padding: 0 2px;
+    white-space: nowrap;
+}
+
+td.src {
     white-space: pre;
 }
 
-table.unified tr.add td, table.split td.add { background: var(--add-bg); }
-table.unified tr.del td, table.split td.del { background: var(--del-bg); }
-table.split td.none { background: #F4F4F4; }
+table.code tr.chg td.src {
+    background: var(--chg-bg);
+}
 
-table.unified tr.add td.code::before { content: '+'; }
-table.unified tr.del td.code::before { content: '-'; }
-table.unified tr.ctx td.code::before { content: ' '; }
+table.code tr.chg td.mark {
+    border-left: 3px solid var(--chg-bar);
+}
 
-table.split td.code {
-    width: 49%;
+tr.add td.src, td.src.add, td.num.add { background: var(--add-bg); }
+tr.del td.src, td.src.del, td.num.del { background: var(--del-bg); }
+
+/* Every other line drawn is a shade darker, to help the eye along a line;
+   added, removed and changed lines get their own darker shade. Colors only,
+   so a picked or highlighted line's tint still shows over them. */
+tr.line.alt > td { background-color: var(--alt-bg); }
+table.code tr.line.chg.alt td.src { background-color: var(--chg-alt-bg); }
+tr.line.add.alt td.src, tr.line.alt td.src.add, tr.line.alt td.num.add { background-color: var(--add-alt-bg); }
+tr.line.del.alt td.src, tr.line.alt td.src.del, tr.line.alt td.num.del { background-color: var(--del-alt-bg); }
+tr.line.alt td.src.empty, tr.line.alt td.num.empty { background-color: var(--alt-bg); }
+tr.line.removed.alt td.src { background-color: var(--del-alt-bg); }
+tr.line.docs-inline.alt:not(.add):not(.del) td.src { background-color: #F7F2E2; }
+
+tbody.run.as-diff tr td.mark {
+    border-left: 3px solid var(--chg-bar);
 }
 
 tr.hunk td {
     background: var(--hunk-bg);
     color: var(--hunk);
-    padding: 2px 6px;
 }
 
-/* A section's first line, put in before its changes (logic.js
-   withDefinitions): context, set apart from the hunk under it. */
-table.diff tr.def td {
-    color: var(--muted);
+td.empty {
+    background: #F6F6F6;
 }
 
-/* ---- inline notes ---- */
-
-/* The mark in a line's gutter that opens the agent's notes on the section
-   starting there, or on the file. */
-.note-mark {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    margin-right: 3px;
-    padding: 0 4px;
-    font: bold 0.75em system-ui, sans-serif;
-    line-height: 1.4;
-    color: var(--lv-section-line);
-    background: var(--lv-section-tint);
-    border: 1px solid var(--lv-section-line);
-    border-radius: 8px;
-    cursor: pointer;
-    vertical-align: middle;
-}
-
-.note-mark > [aria-hidden] {
-    font-style: italic;
-    font-family: Georgia, serif;
-}
-
-.note-mark[aria-expanded="true"] {
-    color: white;
-    background: var(--lv-section-line);
-}
-
-/* A section holding flags: its mark ringed in the worst one's color, and
-   filled with it while its note is open. */
-.note-mark[data-flagged] {
-    border-color: var(--flag);
-    box-shadow: 0 0 0 1px var(--flag);
-}
-
-.note-mark[data-flagged][aria-expanded="true"] {
-    color: var(--flag-text);
-    background: var(--flag);
-}
-
-/* ---- the docs tab ---- */
-
-/* A file's rendered documentation, a block per section: a gutter for its
-   note mark and flags, the documentation beside it; a section the commit
-   touched is tinted as added lines are, a flagged one edged in its color. */
-.docs-view {
-    font-family: system-ui, sans-serif;
-}
-
-.doc-block {
-    display: grid;
-    grid-template-columns: 4.5em minmax(0, 1fr);
-    border-left: 3px solid transparent;
-}
-
-.doc-block.changed {
-    background: var(--add-bg);
-}
-
-.doc-block[data-flagged] {
-    border-left-color: var(--flag);
-}
-
-.doc-gutter {
-    padding: 4px;
-    text-align: right;
-}
-
-/* A docs run's button for feedback on its first line, at the right of its
-   heading or item (in the gutter for the block's start, or for the whole
-   block where the page cannot match its headings), and the feedback given
-   there, at the end of the run. */
-.doc-fb {
-    float: right;
-    margin-left: 6px;
-    padding: 0 4px;
-    font: 0.75rem system-ui, sans-serif;
-    color: var(--link);
-    background: none;
-    border: 1px solid transparent;
+.run-toggle {
+    border: 1px solid var(--chg-bar);
     border-radius: 4px;
+    background: white;
+    color: var(--chg-bar);
+    font-size: 0.8em;
+    padding: 0 4px;
     cursor: pointer;
-    opacity: 0.7;
 }
 
-.doc-gutter > .doc-fb {
-    float: none;
+.run-toggle:hover {
+    background: var(--hover);
 }
 
-.doc-fb > .flag-mark {
-    width: 1em;
-    height: 1em;
-    fill: currentColor;
-    vertical-align: middle;
+tr.picked td.src {
+    box-shadow: inset 3px 0 0 var(--picked-bar);
+    background-image: linear-gradient(var(--picked-bg), var(--picked-bg));
+    background-blend-mode: multiply;
 }
 
-.doc-fb:hover, .doc-fb:focus-visible {
-    opacity: 1;
-    border-color: currentColor;
-}
-
-.docs-view .fb-row, .docs-view .fb-form {
-    margin: 4px 0;
-    font-size: 1rem;
-}
-
-.doc-block > .pod {
-    padding: 0 8px;
-    overflow-x: auto;
-}
-
-.docs-view > .note-row, .docs-view > .flag-row {
-    padding: 4px 6px;
-}
-
-tr.note-row > td {
-    padding: 4px 6px;
-    white-space: normal;
-}
-
-.inline-note {
-    box-sizing: border-box;
-    font-family: system-ui, sans-serif;
-    font-size: 1rem;
-    margin: 2px 0;
-    padding: 2px 10px 6px;
-    border-left: 3px solid var(--lv-line);
-    border-radius: 4px;
-    background: var(--lv-tint);
-    max-width: min(60em, calc(100cqw - 12px));
-    position: sticky;
-    left: 6px;
-}
-
-.inline-note > .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 8px;
-}
-
-.inline-note > .head .row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 8px;
-}
-
-.inline-note .title {
-    font-weight: bold;
-}
-
-.images {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    padding: 6px;
-}
-
-.panel img, .images img {
-    max-width: 100%;
-    height: auto;
-}
-
-/* An SVG's picture above its source on its source tab: kept small. */
-.images.preview img {
-    max-height: 300px;
-}
-
-/* A merge that resolved conflicts; a renamed file. */
-.resolved, .tag {
-    display: inline-block;
-    padding: 0 5px;
-    border: 1px solid var(--hunk);
-    border-radius: 8px;
-    color: var(--hunk);
-    font-size: 0.75em;
-    white-space: nowrap;
-}
-
-figure {
-    margin: 0;
+tr[id] {
+    scroll-margin-top: calc(var(--header-h) + 48px);
 }
 
 /* ---- syntax highlighting ---- */
@@ -1106,485 +551,539 @@ figure {
 .hljs-emphasis { font-style: italic; }
 .hljs-strong { font-weight: bold; }
 
-/* ---- flags ---- */
+/* ---- phone width ---- */
 
-/* --flag is the color of whatever carries a flag color class or a flagged
-   line's data-flagged. */
-.flag-yellow, [data-flagged="flag-yellow"] { --flag: var(--flag-yellow); --flag-text: black; }
-.flag-red, [data-flagged="flag-red"]       { --flag: var(--flag-red); --flag-text: white; }
+@media (max-width: 700px) {
+    #tree {
+        z-index: 8;
+        width: min(85vw, 360px);
+        box-shadow: 4px 0 12px rgba(0, 0, 0, 0.2);
+    }
 
-.flag-slot {
-    display: contents;
+    #tree_grip {
+        display: none;
+    }
+
+    #tree_close {
+        left: min(85vw, 360px);
+        z-index: 9;
+    }
+
+    #main,
+    body.tree-hidden #main {
+        margin-left: calc(var(--tab-w) + 6px);
+        padding-right: 6px;
+    }
 }
 
-.badge {
-    position: relative;
-    display: inline-block;
-    min-width: 1.2em;
-    padding: 0 3px;
-    border-radius: 8px;
-    font-size: 0.75em;
-    font-weight: bold;
-    text-align: center;
-    background: var(--flag);
-    color: var(--flag-text);
+tr.removed td.src {
+    background: var(--del-bg);
 }
 
-/* Some of a badge's flags are unseen by you. */
-.badge .unseen-dot {
-    position: absolute;
-    top: -2px;
-    right: -3px;
-    width: 6px;
-    height: 6px;
-    border: 1px solid white;
-    border-radius: 50%;
-    background: var(--link);
-}
-
-.flag-icon {
-    position: relative;
-    color: var(--flag);
-}
-
-.flag-icon[data-flag] {
-    margin-right: 3px;
-    cursor: pointer;
+.removed-note {
     font-family: system-ui, sans-serif;
+    font-style: italic;
+    color: var(--deleted);
 }
 
-/* An eye on a flag you have seen, a speech mark on one with comments. */
-.flag-icon > .flag-mark {
-    position: absolute;
-    width: 0.62em;
-    height: 0.62em;
-    fill: #303030;
-    stroke: white;
-    stroke-width: 1.2px;
-    paint-order: stroke;
-}
-
-.flag-icon > .flag-mark.eye  { right: -0.35em; bottom: -0.1em; }
-.flag-icon > .flag-mark.talk { right: -0.35em; top: -0.2em; }
-
-td.ln[data-flagged] { box-shadow: inset 3px 0 0 var(--flag); }
-
-/* Comments not shown where the page stops short of them (a closed row, a
-   tab that leaves their line out): a speech mark and their count. */
-.cmt-badge {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    margin-left: 6px;
-    padding: 0 5px;
-    font: bold 0.75em system-ui, sans-serif;
-    line-height: 1.5;
-    color: #0000A0;
-    background: var(--lv-note-tint);
-    border: 1px solid var(--lv-note-line);
-    border-radius: 8px;
-    cursor: pointer;
-    vertical-align: middle;
-}
-
-.cmt-badge:hover {
-    background: var(--hover);
-}
-
-.cmt-badge > .flag-mark {
-    width: 1em;
-    height: 1em;
-    fill: currentColor;
-}
-
-/* A flag opened in place: above its line, as a note opens, or under its
-   line on a card's or the summary's list. Like a note, it keeps to the
-   screen's width in a wide line table, and stays in view as the table
-   scrolls sideways. */
-.flag-panel {
-    overflow-wrap: anywhere;
-    box-sizing: border-box;
-    font-family: system-ui, sans-serif;
-    font-size: 1rem;
-    max-width: min(60em, calc(100cqw - 12px));
-    position: sticky;
-    left: 6px;
-    white-space: normal;
-    background: white;
-    border: 1px solid #d0d0d0;
-    border-left: 6px solid var(--flag);
-    border-radius: 6px;
-    padding: 4px 10px;
-    margin: 4px 0;
-}
-
-tr.flag-row > td {
-    padding: 4px 6px;
-    white-space: normal;
-}
-
-/* The head: the title wraps in the room left by its buttons, which stay on
-   one row at the right. */
-.flag-panel > .fb-head {
-    flex-wrap: nowrap;
-    align-items: flex-start;
-}
-
-.flag-panel .flag-title {
-    flex: 1 1 auto;
-    min-width: 0;
-}
-
-.flag-panel .flag-tools {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    margin-left: auto;
-    white-space: nowrap;
-}
-
-.flag-panel .flag-tools .speak {
-    margin-left: 0;
-}
-
-.flag-panel p {
-    margin: 4px 0;
-}
-
-.flag-panel .flag-sentence {
-    font-weight: bold;
-}
-
-.flag-panel .flag-pending {
-    color: var(--muted);
-}
-
-.flag-panel .flag-state {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    margin: 6px 0;
-}
-
-.flag-panel .flag-comments {
-    border-top: 1px solid #d0d0d0;
-    padding-top: 4px;
-}
-
-.flag-panel .flag-comment textarea {
+table.diff.split {
+    table-layout: fixed;
     width: 100%;
-    box-sizing: border-box;
 }
 
-/* The header's speech settings: a small menu, to keep the header short. */
+table.diff.split td.num {
+    width: 3.5em;
+}
+
+table.diff.split td.src {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.node.root {
+    font-weight: bold;
+    margin-bottom: 4px;
+}
+
+.node .was {
+    color: var(--muted);
+    font-size: 0.85em;
+}
+
+.switch button:disabled {
+    color: var(--muted);
+    cursor: default;
+    background: white;
+    font-weight: normal;
+}
+
+/* ---- documentation beside the code ---- */
+
+.head-menu {
+    position: relative;
+}
+
+.head-menu > summary {
+    list-style: none;
+    cursor: pointer;
+    height: var(--ctl-h);
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    padding: 0 8px;
+    border: 1px solid #b0b0b0;
+    border-radius: 6px;
+    color: var(--link);
+}
+
 .head-menu > summary::-webkit-details-marker {
     display: none;
 }
 
-.head-menu {
-    position: relative;
-    align-self: center;
-    font-size: 0.9em;
-}
-
-.head-menu > summary {
-    display: flex;
-    align-items: center;
-    list-style: none;
-    cursor: pointer;
-    padding: 0 8px;
-    color: #303030;
-}
-
-.head-menu > summary:hover {
-    background: var(--hover);
-}
-
 .head-menu > .menu {
     position: absolute;
+    top: calc(100% + 4px);
     left: 0;
-    max-width: calc(100vw - 20px);
-    box-sizing: border-box;
-    z-index: 11;
+    z-index: 20;
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    margin-top: 4px;
-    padding: 6px 8px;
+    gap: 6px;
+    padding: 8px 10px;
     background: white;
-    border: 1px solid black;
+    border: 1px solid var(--ctl-border);
     border-radius: 6px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-}
-
-.head-menu label {
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
     white-space: nowrap;
 }
 
-ul.flag-list {
-    margin: 4px 0;
-    padding-left: 4px;
-    list-style: none;
+.with-docs {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
 }
 
-ul.flag-list li {
-    margin: 2px 0;
+.with-docs > .scroll {
+    flex: 1 1 50%;
+    min-width: 0;
 }
 
-details.flag-group {
-    margin: 2px 0;
+aside.docs {
+    flex: 0 0 calc(50% - 10px);
+    min-width: 0;
+    position: sticky;
+    top: calc(var(--header-h) + 48px);
+    max-height: calc(100vh - var(--header-h) - 60px);
+    overflow: auto;
+    margin-top: 6px;
+    border: 1px solid #CDAE72;
+    border-radius: 6px;
+    background: #FFFDF6;
+    font-size: 0.92em;
 }
 
-details.flag-group > summary {
-    cursor: pointer;
+.docs-name {
+    font-family: monospace;
     font-weight: bold;
 }
 
-details.flag-group > summary .meta {
-    font-weight: normal;
+.doc-modes button {
+    font-size: 0.85em;
+    padding: 0 5px;
 }
 
-/* A walk's two starts, new and all, side by side. */
-.walk-start {
-    display: inline-flex;
+aside.docs .rendered {
+    padding: 4px 12px;
+}
+
+aside.docs table {
+    border-collapse: collapse;
+    width: 100%;
+    font-family: monospace;
+}
+
+aside.docs td {
+    padding: 0 6px;
+}
+
+aside.docs td.src {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.docs-pointer {
+    display: block;
+    width: fit-content;
+    border: none;
+    text-decoration: none;
+    background: none;
+    padding: 2px 6px;
+    margin: 2px 0;
+    color: var(--muted);
+    font-style: italic;
+    cursor: pointer;
+    text-align: left;
+}
+
+.docs-pointer:hover {
+    background: var(--hover);
+}
+
+.docs-pointer.changed {
+    color: var(--changed);
+}
+
+/* Inside a docs section, the lines pointing to its items' docs sit in the
+   section's box, under its text. */
+.free-docs > .docs-pointer {
+    width: 100%;
+    margin: 0;
+    padding: 2px 12px 2px 4em;
+    background: #FFFDF6;
+    border-left: 3px solid #CDAE72;
+    box-sizing: border-box;
+}
+
+.free-docs > .docs-pointer:hover {
+    background: var(--hover);
+}
+
+.free-docs > .docs-pointer:last-child {
+    padding-bottom: 8px;
+}
+
+table.code td.num, table.diff.unified td.num {
+    min-width: 3em;
+}
+
+/* Beside documentation, code wraps rather than give each block a scrollbar. */
+.with-docs td.src {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* The toggle column has one width, toggle or not, so code lines up. */
+table.code td.mark {
+    width: 3.2em;
+    min-width: 3.2em;
+}
+
+.docs-bar {
+    display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    align-items: center;
+    gap: 4px 8px;
+    margin-top: 6px;
+    padding: 2px 6px;
+    background: #FAF3E4;
+    border: 1px solid #CDAE72;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.9em;
 }
 
-details.flag-group > summary .walk-start {
-    margin-left: 6px;
-    font-weight: normal;
+.docs-bar:hover {
+    background: #F5EAD2;
 }
 
-.play:disabled,
-.tool.walk:disabled {
-    opacity: 0.45;
+.docs-bar .doc-modes {
     cursor: default;
 }
 
-.play:disabled:hover {
-    background: var(--active-bg);
+.docs-dot {
+    display: inline-block;
+    width: 0.7em;
+    height: 0.7em;
+    border-radius: 50%;
+    flex: none;
 }
 
-details.flag-group > ul.flag-list {
-    padding-left: 20px;
-}
+.docs-dot.added   { background: var(--added); }
+.docs-dot.deleted { background: var(--deleted); }
+.docs-dot.changed { background: var(--changed); }
 
-/* The flag a flag link or the walker jumped to: its lines, its line on its
-   card, or its card's head, in its color with a thick bar, clearly stronger
-   than a guide highlight, its panel open. */
-[data-flag-focus="flag-yellow"] { --focus: var(--flag-yellow); }
-[data-flag-focus="flag-red"]    { --focus: var(--flag-red); }
-[data-flag-focus] { --focus-tint: color-mix(in srgb, var(--focus) 30%, transparent); }
-
-/* Its tint and bar on lines are with the guide's below, after them. */
-
-#main .card > .head[data-flag-focus] {
-    background: linear-gradient(var(--focus-tint), var(--focus-tint)), var(--lv-tint);
-    box-shadow: inset 10px 0 0 var(--focus);
-}
-
-/* The flags a commit's or file's card shows itself, a line each. */
-ul.card-flags {
-    margin: 6px 0;
-    padding-left: 4px;
-    list-style: none;
-}
-
-ul.card-flags li {
-    margin: 2px 0;
-    padding: 2px 4px;
-    border-radius: 4px;
-    overflow-wrap: anywhere;
-}
-
-/* The second, empty shadow is the one its arrival pulse grows, so the bar
-   stays while it pulses. */
-ul.card-flags li[data-flag-focus] {
-    padding-left: 14px;
-    background: var(--focus-tint);
-    box-shadow: inset 10px 0 0 var(--focus), 0 0 0 0 var(--focus);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-    .flag-panel.flag-arrive {
-        --focus: var(--flag);
-        animation: flag-arrive 0.5s ease-in-out 4 alternate;
-    }
-
-    ul.card-flags li.flag-arrive, #main .card > .head.flag-arrive {
-        animation: flag-arrive-line 0.5s ease-in-out 4 alternate;
-    }
-}
-
-@keyframes flag-arrive {
-    to { box-shadow: 0 0 0 6px var(--focus); }
-}
-
-@keyframes flag-arrive-line {
-    to { box-shadow: inset 10px 0 0 var(--focus), 0 0 0 6px var(--focus); }
-}
-
-/* ---- feedback and requests ---- */
-
-.notes:empty {
-    display: none;
-}
-
-.notes {
-    margin: 6px 0;
-}
-
-.fb {
-    border-left: 3px solid var(--lv-note-line);
-    padding: 2px 8px;
-    margin: 4px 0;
-    background: var(--lv-note-tint);
-    font-family: system-ui, sans-serif;
-    white-space: normal;
-}
-
-.fb-head {
+.docs-bar .docs-controls {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 8px;
-}
-
-.fb-head .reviewer {
-    font-size: 0.9em;
-    font-weight: bold;
-    overflow-wrap: anywhere;
-}
-
-.fb-head .tool:last-child {
+    align-items: center;
+    gap: 4px 8px;
     margin-left: auto;
 }
 
-.status {
-    font-size: 0.8em;
-    font-weight: bold;
-    border-radius: 6px;
-    padding: 0 5px;
-    border: 1px solid currentColor;
+tr.docs-inline td.src {
+    background: #FFFDF6;
 }
 
-.status.open      { color: #0000A0; }
-.status.addressed,
-.status.done      { color: var(--added); }
-.status.declined  { color: var(--muted); }
+tr.docs-inline.add td.src { background: var(--add-bg); }
+tr.docs-inline.del td.src { background: var(--del-bg); }
 
-.response {
-    border-left: 3px solid #b0b0b0;
-    padding-left: 8px;
-    margin: 4px 0;
+.region {
+    scroll-margin-top: calc(var(--header-h) + 48px);
 }
 
-.response .who {
-    font-weight: bold;
-    font-size: 0.9em;
+.docs-inline.rendered {
+    margin-top: 4px;
+    padding: 2px 12px 2px 4em;
+    background: #FFFDF6;
+    border-left: 3px solid #CDAE72;
 }
 
-.debate {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 10px;
-    margin: 4px 0;
+/* ---- flags and comments ---- */
+
+.flag-red    { --flag: var(--flag-red); }
+.flag-yellow { --flag: var(--flag-yellow); }
+
+.flag-icon {
+    border: none;
+    background: none;
+    padding: 0 3px 0 0;
+    color: var(--flag);
+    font-size: 1.05em;
+    line-height: 1;
+    cursor: pointer;
+    float: left;
 }
 
-.case {
-    border-radius: 6px;
-    padding: 2px 8px;
+.flag-icon:not(.seen) {
+    text-shadow: 0 0 3px var(--flag);
 }
 
-.case h4 {
-    margin: 4px 0;
-}
+tr.flagged-yellow td.num { box-shadow: inset -3px 0 0 var(--flag-yellow); }
+tr.flagged-red    td.num { box-shadow: inset -3px 0 0 var(--flag-red); }
 
-.case.for     { background: var(--add-bg); }
-.case.against { background: var(--del-bg); }
-
-form.form {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    margin: 6px 0;
-    max-width: 50em;
-    font-family: system-ui, sans-serif;
-    white-space: normal;
-}
-
-form.form textarea {
-    font: inherit;
-    box-sizing: border-box;
-    width: 100%;
-}
-
-form.form select {
-    align-self: flex-start;
-}
-
-form.form .buttons {
-    display: flex;
-    gap: 6px;
-}
-
-tr.fb-row > td, tr.fb-form > td {
-    padding: 2px 8px 4px 40px;
-    background: white;
-}
-
-td.ln[data-side] {
+td.num {
     cursor: pointer;
 }
 
-td.ln[data-side]:hover {
+td.num:hover {
     color: var(--link);
     text-decoration: underline;
 }
 
-/* ---- guide ---- */
-
-/* Selectors as specific as the diff's add/del rules, and later, so the tint
-   layers over their color instead of replacing it. */
-table.diff tr.hl > td, table.code-view tr.hl > td, table.split td.hl {
-    background-image: linear-gradient(var(--hl-line-tint), var(--hl-line-tint));
+tr.note-row > td {
+    padding: 4px 6px 4px 4em;
+    font-family: system-ui, sans-serif;
+    white-space: normal;
 }
 
-table tr.hl > td:first-child, table td.ln.hl {
-    box-shadow: inset 6px 0 0 var(--hl-line-bar);
-    color: black;
+.flag-panel {
+    border: 1px solid var(--flag);
+    border-left: 4px solid var(--flag);
+    border-radius: 6px;
+    padding: 4px 10px;
+    margin: 2px 0;
+    background: #FFFDF2;
+}
+
+.flag-panel.flag-red {
+    background: #FFF6F6;
+}
+
+.flag-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+}
+
+.flag-color {
+    color: var(--flag);
     font-weight: bold;
 }
 
-/* A flagged line keeps its flag bar beside the highlight bar. */
-table tr.hl > td.ln[data-flagged],
-table td.ln.hl[data-flagged] {
-    box-shadow: inset 6px 0 0 var(--hl-line-bar), inset 9px 0 0 var(--flag);
+.flag-head .close {
+    margin-left: auto;
 }
 
-/* The flag jumped to (see "The flag a flag link or the walker jumped to"):
-   as specific as the add/del and guide rules above, or more, and later, so
-   its tint layers over the line's add/del color in place of a guide tint,
-   and its bar replaces the guide's bar and a flagged line's. */
-table.diff tr[data-flag-focus] > td, table.code-view tr[data-flag-focus] > td, table.split td[data-flag-focus] {
-    background-image: linear-gradient(var(--focus-tint), var(--focus-tint));
+.kind, .why, .reason, .seen-by, .time, .meta {
+    color: var(--muted);
+    font-size: 0.9em;
 }
 
-table tr[data-flag-focus] > td.ln:first-child, table td.ln[data-flag-focus], table td.ln.hl[data-flag-focus] {
-    box-shadow: inset 10px 0 0 var(--focus);
-    color: black;
+.tool {
+    border: 1px solid var(--ctl-border);
+    border-radius: 4px;
+    background: white;
+    color: var(--link);
+    font-size: 0.85em;
+    padding: 0 6px;
+    cursor: pointer;
+}
+
+.tool:hover {
+    background: var(--hover);
+}
+
+.tool.explain {
+    border-color: #9A9ADC;
+}
+
+.thread {
+    margin: 4px 0;
+}
+
+.comment {
+    border-left: 3px solid #9A9ADC;
+    padding: 2px 8px;
+    margin: 4px 0;
+    background: #F7F7FC;
+    border-radius: 0 6px 6px 0;
+}
+
+.comment.resolved {
+    opacity: 0.7;
+}
+
+.comment-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    align-items: baseline;
+}
+
+.comment .author {
     font-weight: bold;
 }
+
+.tag {
+    font-size: 0.8em;
+    padding: 0 5px;
+    border-radius: 8px;
+    background: #E8E8F4;
+}
+
+.tag.explain {
+    background: #E4E4FF;
+}
+
+.replies {
+    margin-left: 14px;
+}
+
+.prose p {
+    margin: 4px 0;
+}
+
+.write-box {
+    margin: 4px 0;
+    max-width: 60em;
+}
+
+.write-box textarea {
+    width: 100%;
+    box-sizing: border-box;
+    font: inherit;
+}
+
+.write-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+}
+
+.badge {
+    margin-left: 6px;
+    padding: 0 4px;
+    border-radius: 6px;
+    font-size: 0.8em;
+    color: white;
+    background: var(--flag);
+}
+
+.unseen-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-left: 3px;
+    border-radius: 50%;
+    background: white;
+}
+
+.file-flags {
+    margin: 6px 0;
+}
+
+.file-flag .flag-icon {
+    float: none;
+}
+
+.link {
+    border: none;
+    background: none;
+    padding: 0;
+    color: var(--link);
+    cursor: pointer;
+    text-decoration: underline;
+    font: inherit;
+}
+
+.link.where {
+    font-family: monospace;
+    font-size: 0.9em;
+}
+
+.overview section {
+    margin-top: 16px;
+}
+
+.overview .flags li.unseen {
+    font-weight: bold;
+}
+
+.journal details {
+    margin: 4px 0;
+}
+
+.block-comments:empty {
+    display: none;
+}
+
+.block-comments {
+    padding-left: 4em;
+}
+
+.thread-bar {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: baseline;
+    gap: 8px;
+    padding: 1px 6px;
+    border: 1px solid #B8B8CC;
+    border-radius: 4px;
+    background: #F0F0F8;
+    cursor: pointer;
+    font-size: 0.9em;
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+.thread-bar:hover {
+    background: #E6E6F2;
+}
+
+.thread-bar .first-line {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #333;
+}
+
+.thread-bar .count {
+    color: var(--muted);
+}
+
+.thread-one + .thread-one {
+    margin-top: 4px;
+}
+
+/* ---- the guide and the flag walk ---- */
 
 /* Large and accented, so it is not missed. */
 #guide_bar {
     position: fixed;
     bottom: 0;
-    left: calc(var(--tree-w) + 10px);
+    left: calc(var(--tree-w) + var(--tab-w) + 10px);
     right: 10px;
     z-index: 8;
     display: flex;
@@ -1603,7 +1102,7 @@ table tr[data-flag-focus] > td.ln:first-child, table td.ln[data-flag-focus], tab
 }
 
 body.tree-hidden #guide_bar {
-    left: 10px;
+    left: calc(var(--tab-w) + 10px);
 }
 
 #guide_text {
@@ -1615,7 +1114,7 @@ body.tree-hidden #guide_bar {
 }
 
 /* The controls stack in a compact block at the right, a row each: reading
-   and the count, the topic jumps (or the walk's seen mark), back and next,
+   and the count, the walk's options and seen mark, back and next,
    then replay, speech and exit. The text takes the rest of the width. */
 #guide_bar {
     container-type: inline-size;
@@ -1641,14 +1140,6 @@ body.tree-hidden #guide_bar {
     align-items: center;
     gap: 8px;
 }
-
-/* Each jump keeps its side when the other has nowhere to go. */
-#guide_topics {
-    grid-template-columns: 1fr 1fr;
-}
-
-#guide_prev_topic { grid-column: 1; }
-#guide_next_topic { grid-column: 2; }
 
 #guide_bar .crow > .tool {
     padding: 2px 10px;
@@ -1710,25 +1201,6 @@ body.tree-hidden #guide_bar {
 #walk_opts label {
     font-size: 0.8em;
     white-space: nowrap;
-}
-
-#walk_marks, .flag-marks {
-    color: var(--muted);
-    font-size: 0.75em;
-}
-
-/* Who else has seen the flag takes a line of its own, as wide as the
-   buttons and no wider, wrapping there: names never widen the controls'
-   block. */
-#guide_bar #walk_marks {
-    flex: 1 1 100%;
-    contain: inline-size;
-    text-align: center;
-    overflow-wrap: anywhere;
-}
-
-#guide_bar #walk_marks:empty {
-    display: none;
 }
 
 #speech_hint {
@@ -1799,139 +1271,103 @@ body.tree-hidden #guide_bar {
     cursor: default;
 }
 
-.speak-row {
-    margin-top: 6px;
-}
 
-.prose-head {
-    display: flex;
-    align-items: baseline;
-}
-
-#speech_rate {
-    width: 6em;
-    vertical-align: middle;
-}
-
-#source {
-    text-decoration: none;
-}
-
-/* ---- the journal ---- */
-
-/* Each entry's disclosure arrow marks it; a list bullet beside it would
-   only repeat that. */
-ul.journal-list {
-    margin: 6px 0;
-    padding-left: 0;
-    list-style: none;
-}
-
-ul.journal-list li {
-    margin: 4px 0;
-    overflow-wrap: anywhere;
-}
-
-ul.journal-list summary {
+#header .play {
+    height: var(--ctl-h);
+    border: 1px solid var(--active-border);
+    border-radius: 6px;
+    background: var(--active-bg);
+    color: var(--accent-text);
     cursor: pointer;
 }
 
-/* ---- small screens ---- */
-
-@media (max-width: 700px) {
-    /* The header's menus span the screen under the header, wherever the
-       wrapped header put their buttons. */
-    .head-menu > .menu,
-    #speech_menu > .menu {
-        position: fixed;
-        top: var(--header-h);
-        left: 10px;
-        right: 10px;
-        max-width: none;
-    }
-
-    #tree {
-        width: min(85vw, 360px);
-        border-right: 1px solid black;
-        box-shadow: 4px 0 12px rgba(0, 0, 0, 0.2);
-    }
-
-    #tree_grip {
-        display: none;
-    }
-
-    #tree_close {
-        left: min(85vw, 360px);
-    }
-
-    /* Room for the tab whether the tree overlay is open or not, so opening
-       it does not shift the page. */
-    #main,
-    body.tree-hidden #main {
-        margin-left: calc(var(--tab-w) + 6px);
-        margin-right: 6px;
-    }
-
-    .card {
-        padding-left: 6px;
-    }
-
-    .card > .head {
-        margin-left: -6px;
-        padding-left: 6px;
-    }
-
-    .switch button,
-    #header .switch button,
-    #header .play,
-    .head-btn {
-        padding: 0 6px;
-    }
-
-    /* Wrapped onto several rows, the groups need no line between them. */
-    .hgroup + .hgroup {
-        border-left: none;
-        padding-left: 0;
-    }
-
-    /* The walk pair compact, so it shares a row with another control. */
-    #walk_start {
-        gap: 3px;
-    }
-
-    #walk_start .play {
-        font-size: 0.85em;
-    }
-
-    #guide_bar {
-        left: 0;
-        right: 0;
-    }
-
-    /* The topic buttons show only their arrows, so the bar stays short. */
-    #guide_bar .wide {
-        display: none;
-    }
-
-    .debate {
-        grid-template-columns: minmax(0, 1fr);
-    }
+#header .play:disabled {
+    color: var(--muted);
+    cursor: default;
 }
 
-@media print {
-    #header, #tree, #tree_grip, .tree-tab, #guide_bar {
-        display: none;
-    }
+/* The lines a guide step talks about. */
+tr.guide-hl td.src {
+    background-image: linear-gradient(var(--hl-line-tint), var(--hl-line-tint));
+}
 
-    #main {
-        margin: 0;
-    }
+tr.guide-hl td.num {
+    box-shadow: inset -5px 0 0 var(--hl-line-bar);
+}
 
-    .panel.view {
-        max-height: none;
-    }
+body.guiding #main {
+    padding-bottom: 60vh;
+}
 
-    #commits .card > .head {
-        position: static;
-    }
+.rendered h1 { font-size: 1.3em; }
+.rendered h2 { font-size: 1.15em; }
+.rendered h3, .rendered h4 { font-size: 1em; }
+
+/* Rendered documentation wraps to the width it is given, code examples
+   included, so a long line never widens the page. */
+.rendered {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.rendered pre {
+    white-space: pre-wrap;
+    /* A code example stands out from the cream of the documentation. */
+    background: #FFFFFF;
+    border: 1px solid #E6DCC4;
+    border-radius: 4px;
+    padding: 6px 10px;
+}
+
+.rendered pre code {
+    background: none;
+}
+
+.rendered table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+/* Links in rendered documentation: to the web (href), or to a module or a
+   section the view follows (doc-link). A link that goes nowhere is text. */
+.rendered a[href],
+.rendered a.doc-link {
+    color: var(--link);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+/* Module names in code: links in the code's own colors, underlined only
+   under the pointer. */
+a.code-link {
+    color: inherit;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+a.code-link:hover {
+    text-decoration: underline;
+}
+
+/* A flag panel, comment box or open thread in the code covers the docs
+   beside it, so it has the whole width. */
+.with-docs.docs-covered > aside.docs {
+    display: none;
+}
+
+.with-docs.docs-covered > .scroll {
+    flex-basis: 100%;
+}
+
+.thread-one.archived {
+    opacity: 0.6;
+}
+
+.thread-bar .tool {
+    flex: none;
+}
+
+p.resolved {
+    color: var(--added);
 }

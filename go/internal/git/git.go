@@ -1,7 +1,8 @@
-// Package git reads a review's repository: every git command, ref name and
-// option the backend uses is here. Runs isolate git from the user's and the
-// system's configuration (except User) and from pathspec-mode variables, and
-// diffs follow the format's diff convention (standards/FORMAT.md).
+// Package git reads and writes a review's repository: every git command and
+// option the backend uses is here, and nothing else runs git. Runs isolate
+// git from the user's and the system's configuration (except User) and from
+// the pathspec-mode variables, and diffs follow the format's diff
+// convention (standards/FORMAT.md, "Diff convention").
 package git
 
 import (
@@ -17,14 +18,26 @@ import (
 	"sync"
 )
 
-// DiffOptions are the options of every diff anchors count from.
-var DiffOptions = []string{
+// diffOptions are the options of every diff that line anchors count from.
+var diffOptions = []string{
 	"--no-ext-diff", "--no-color", "--no-textconv", "--indent-heuristic",
 	"--diff-algorithm=histogram", "--find-renames", "-U3",
 	"--src-prefix=a/", "--dst-prefix=b/",
 }
 
-var statusMap = map[byte]string{'A': "A", 'D': "D", 'M': "M", 'R': "R", 'T': "M"}
+// Status is what a change did to a file.
+type Status string
+
+// The statuses a change can have. A type change counts as a modification
+// and a copy as an addition.
+const (
+	Added    Status = "A"
+	Deleted  Status = "D"
+	Modified Status = "M"
+	Renamed  Status = "R"
+)
+
+var statuses = map[byte]Status{'A': Added, 'D': Deleted, 'M': Modified, 'R': Renamed, 'T': Modified, 'C': Added}
 
 // Repo is a worktree of a git repository.
 type Repo struct {
@@ -32,56 +45,59 @@ type Repo struct {
 	GitDir    string
 	CommonDir string
 
-	// What git is asked once per repository, safe to share between
-	// goroutines.
-	emptyTree   func() (string, error)
-	remergeDiff func() (bool, error)
+	emptyTree func() (string, error)
 }
 
 // Change is one file that differs between two revisions.
 type Change struct {
-	Path      string
-	OldPath   string // renames only
-	Status    string // A, D, M or R
-	Binary    bool
-	Submodule bool // either side is another repository's entry
+	Path    string
+	OldPath string // a rename's old path, else ""
+	Status  Status
+	// OldID and NewID are the object ids on each side, "" where the file
+	// is absent: a blob, or a commit for a submodule.
+	OldID, NewID string
 }
 
-// RevisionInfo describes a commit.
-type RevisionInfo struct {
-	Revision string
-	Parent   string // first parent; "" for a root commit
-	Subject  string
-	Message  string
-	Author   string
-	Authored int64
-}
-
-// Rev is a revision with its parents.
-type Rev struct {
+// Commit is a commit with its parents, first parent first.
+type Commit struct {
 	Revision string
 	Parents  []string
 }
 
-// Find returns the repository holding path, a file (which need not exist) or
-// a directory.
-func Find(path string) (*Repo, error) {
-	if path == "" {
-		return nil, errors.New("no path given")
-	}
-	dir := path
-	if st, err := os.Stat(path); err != nil || !st.IsDir() {
-		dir = filepath.Dir(path)
-	}
-	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+// Info describes a commit.
+type Info struct {
+	Revision string
+	Parent   string // the first parent, "" for a root commit
+	Subject  string
+	Message  string
+	Author   string // "Name <email>"
+	Authored int64
+}
+
+// Entry is one file in a revision's tree.
+type Entry struct {
+	Path string
+	ID   string // its blob's id
+}
+
+// UnknownRevisionError is returned for a name that names no commit.
+type UnknownRevisionError struct{ Name string }
+
+func (e *UnknownRevisionError) Error() string { return fmt.Sprintf("unknown revision '%s'", e.Name) }
+
+var blobID = regexp.MustCompile(`^[0-9a-f]{4,64}$`)
+
+// Find returns the repository holding dir.
+func Find(dir string) (*Repo, error) {
+	st, err := os.Stat(dir)
+	if err != nil || !st.IsDir() {
 		return nil, fmt.Errorf("no such directory: %s", dir)
 	}
-	dir, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return nil, err
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		return nil, fmt.Errorf("find repository: %w", err)
 	}
 	if dir, err = filepath.Abs(dir); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("find repository: %w", err)
 	}
 	out, err := gitIn(dir, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--is-inside-git-dir")
 	if err != nil {
@@ -102,125 +118,81 @@ func Find(path string) (*Repo, error) {
 		if err != nil {
 			return nil, err
 		}
-		root = strings.SplitN(top, "\n", 2)[0]
+		root, _, _ = strings.Cut(top, "\n")
 	}
-	return newRepo(root, gitDir, commonDir), nil
+	r := &Repo{Root: root, GitDir: gitDir, CommonDir: commonDir}
+	r.emptyTree = sync.OnceValues(func() (string, error) {
+		out, err := r.git("hash-object", "-t", "tree", os.DevNull)
+		return strings.TrimRight(out, "\n"), err
+	})
+	return r, nil
 }
 
-// StateDir is the backend's directory for this worktree.
-func (r *Repo) StateDir() (string, error) { return r.gitPath("review-helper") }
-
-// SharedStateDir is the backend's directory shared by every worktree.
-func (r *Repo) SharedStateDir() string { return filepath.Join(r.CommonDir, "review-helper") }
-
-// IsInternalPath reports whether the absolute path is inside git's own
-// directories, strictly.
-func (r *Repo) IsInternalPath(path string) bool {
-	for _, dir := range []string{r.GitDir, r.CommonDir} {
-		if Within(dir, path) {
-			return true
-		}
+// MainRoot is the top directory of the repository's main worktree: the
+// first one git lists.
+func (r *Repo) MainRoot() (string, error) {
+	out, err := r.git("worktree", "list", "--porcelain")
+	if err != nil {
+		return "", err
 	}
-	return false
-}
-
-// Within reports whether path is strictly inside dir.
-func Within(dir, path string) bool {
-	rel, err := filepath.Rel(filepath.Clean(dir), filepath.Clean(path))
-	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	first, _, _ := strings.Cut(out, "\n")
+	root, ok := strings.CutPrefix(first, "worktree ")
+	if !ok {
+		return "", errors.New("a bare repository has no main worktree")
+	}
+	return root, nil
 }
 
 // Resolve returns the full id of the commit name names.
 func (r *Repo) Resolve(name string) (string, error) {
-	out, code, errText, err := r.run(nil, "rev-parse", "--verify", "--quiet", "--end-of-options", name+"^{commit}")
-	if err != nil {
+	out, code, errText, err := r.run("rev-parse", "--verify", "--quiet", "--end-of-options", name+"^{commit}")
+	switch {
+	case err != nil:
 		return "", err
-	}
-	if code == 1 {
-		return "", fmt.Errorf("unknown revision '%s'", name)
-	}
-	if code != 0 {
+	case code == 1:
+		return "", &UnknownRevisionError{Name: name}
+	case code != 0:
 		return "", fmt.Errorf("git rev-parse failed: %s", errText)
 	}
 	return strings.TrimRight(string(out), "\n"), nil
 }
 
-// EmptyRevision is the empty tree's id.
+// EmptyRevision is the id of the empty tree, the revision before any.
 func (r *Repo) EmptyRevision() (string, error) { return r.emptyTree() }
 
-// newRepo makes a Repo, its once-asked answers ready.
-func newRepo(root, gitDir, commonDir string) *Repo {
-	r := &Repo{Root: root, GitDir: gitDir, CommonDir: commonDir}
-	r.emptyTree = sync.OnceValues(func() (string, error) {
-		out, err := r.git("hash-object", "-t", "tree", "/dev/null")
-		return strings.TrimRight(out, "\n"), err
-	})
-	r.remergeDiff = sync.OnceValues(r.probeRemergeDiff)
-	return r
+// MergeBase is where one and two meet, "" when they share no history.
+func (r *Repo) MergeBase(one, two string) (string, error) {
+	out, code, errText, err := r.run("merge-base", "--end-of-options", one, two)
+	switch {
+	case err != nil:
+		return "", err
+	case code == 1:
+		return "", nil
+	case code != 0:
+		return "", fmt.Errorf("git merge-base failed: %s", errText)
+	}
+	return strings.TrimRight(string(out), "\n"), nil
 }
 
-// HasRevision reports whether the commit is in the repository.
-func (r *Repo) HasRevision(sha string) (bool, error) {
-	return r.predicate("rev-parse", "--verify", "--quiet", "--end-of-options", sha+"^{commit}")
-}
-
-// Revisions lists the commits in head but not base, oldest first, each after
+// Commits lists the commits in head but not base, oldest first, each after
 // its parents.
-func (r *Repo) Revisions(base, head string) ([]Rev, error) {
+func (r *Repo) Commits(base, head string) ([]Commit, error) {
 	out, err := r.git("rev-list", "--reverse", "--topo-order", "--parents", "--end-of-options", base+".."+head)
 	if err != nil {
 		return nil, err
 	}
-	var revs []Rev
-	for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
-		if line == "" {
+	var commits []Commit
+	for line := range strings.Lines(out) {
+		f := strings.Fields(line)
+		if len(f) == 0 {
 			continue
 		}
-		f := strings.Split(line, " ")
-		revs = append(revs, Rev{Revision: f[0], Parents: f[1:]})
+		commits = append(commits, Commit{Revision: f[0], Parents: f[1:]})
 	}
-	return revs, nil
+	return commits, nil
 }
 
-// RevisionName is the branch or tag name rev stands for, or "".
-func (r *Repo) RevisionName(rev string) (string, error) {
-	if strings.HasPrefix(rev, "-") {
-		return "", nil
-	}
-	out, err := r.git("rev-parse", "--abbrev-ref", rev)
-	if err != nil {
-		return "", err
-	}
-	name := strings.SplitN(out, "\n", 2)[0]
-	if name == "HEAD" {
-		return "", nil
-	}
-	return name, nil
-}
-
-// Info describes a commit.
-func (r *Repo) Info(sha string) (*RevisionInfo, error) {
-	out, err := r.git("log", "-1", "--no-show-signature", "--format=%H%x00%P%x00%an%x20<%ae>%x00%at%x00%s%x00%B", "--end-of-options", sha)
-	if err != nil {
-		return nil, err
-	}
-	f := strings.SplitN(out, "\x00", 6)
-	if len(f) < 6 {
-		return nil, fmt.Errorf("unexpected git log output for %s", sha)
-	}
-	authored, _ := strconv.ParseInt(f[3], 10, 64)
-	msg := strings.TrimRight(f[5], "\n") + "\n"
-	return &RevisionInfo{
-		Revision: f[0],
-		Parent:   strings.SplitN(f[1], " ", 2)[0],
-		Author:   f[2],
-		Authored: authored,
-		Subject:  f[4],
-		Message:  msg,
-	}, nil
-}
-
-// Parents lists the commit's parents, first parent first.
+// Parents lists a commit's parents, first parent first.
 func (r *Repo) Parents(sha string) ([]string, error) {
 	out, err := r.git("rev-list", "--parents", "-n", "1", "--end-of-options", sha)
 	if err != nil {
@@ -228,113 +200,164 @@ func (r *Repo) Parents(sha string) ([]string, error) {
 	}
 	f := strings.Fields(out)
 	if len(f) == 0 {
-		return nil, nil
+		return []string{}, nil
 	}
 	return f[1:], nil
 }
 
-// ParentOrEmpty is the revision to diff a commit against: its parent, or
-// the empty tree for a root commit (parent "").
-func (r *Repo) ParentOrEmpty(parent string) (string, error) {
-	if parent != "" {
-		return parent, nil
+// Info describes a commit.
+func (r *Repo) Info(sha string) (Info, error) {
+	out, err := r.git("log", "-1", "--no-show-signature", "--format=%H%x00%P%x00%an%x20<%ae>%x00%at%x00%s%x00%B", "--end-of-options", sha)
+	if err != nil {
+		return Info{}, err
 	}
-	return r.EmptyRevision()
+	f := strings.SplitN(out, "\x00", 6)
+	if len(f) < 6 {
+		return Info{}, fmt.Errorf("unexpected git log output for %s", sha)
+	}
+	authored, err := strconv.ParseInt(f[3], 10, 64)
+	if err != nil {
+		return Info{}, fmt.Errorf("commit %s: author time: %w", sha, err)
+	}
+	parent, _, _ := strings.Cut(f[1], " ")
+	return Info{
+		Revision: f[0],
+		Parent:   parent,
+		Author:   f[2],
+		Authored: authored,
+		Subject:  f[4],
+		Message:  strings.TrimRight(f[5], "\n") + "\n",
+	}, nil
 }
 
-// ChangeID is a stable id of the commit's change, "" when it changes nothing.
-func (r *Repo) ChangeID(sha string) (string, error) {
-	parents, err := r.Parents(sha)
-	if err != nil {
-		return "", err
-	}
-	first := ""
-	if len(parents) > 0 {
-		first = parents[0]
-	}
-	parent, err := r.ParentOrEmpty(first)
-	if err != nil {
-		return "", err
-	}
-	diff, err := r.gitBytes(append(append([]string{"diff"}, DiffOptions...), parent, sha)...)
-	if err != nil {
-		return "", err
-	}
-	if len(diff) == 0 {
-		return "", nil
-	}
-	out, code, errText, err := r.run(diff, "patch-id", "--stable")
-	if err != nil {
-		return "", err
-	}
-	if code != 0 {
-		return "", fmt.Errorf("git patch-id failed: %s", errText)
-	}
-	return strings.SplitN(string(out), " ", 2)[0], nil
-}
-
-// RangeChanges lists the files that differ between from and to, limited to
-// the path specs.
-func (r *Repo) RangeChanges(from, to string, paths []string) ([]*Change, error) {
-	rng := append([]string{from, to, "--"}, paths...)
-	raw, err := r.gitBytes(append([]string{"diff-tree", "-r", "-z", "-M", "--raw"}, rng...)...)
-	if err != nil {
-		return nil, err
-	}
-	changes, err := parseRaw(raw)
-	if err != nil {
-		return nil, err
-	}
-	numstat, err := r.gitBytes(append([]string{"diff-tree", "-r", "-z", "-M", "--numstat"}, rng...)...)
-	if err != nil {
-		return nil, err
-	}
-	binary := parseNumstat(numstat)
-	for _, c := range changes {
-		b, ok := binary[c.Path]
-		if !ok {
-			return nil, fmt.Errorf("no line counts for '%s'", c.Path)
-		}
-		c.Binary = b
-	}
-	return changes, nil
-}
-
-// RangeDiff is one file's diff between two revisions, its path literal.
-func (r *Repo) RangeDiff(from, to, path, oldPath string) ([]byte, error) {
-	args := append(append([]string{"diff"}, DiffOptions...), from, to, "--")
-	return r.gitBytes(append(args, filePathspecs(path, oldPath)...)...)
-}
-
-// ResolutionChanges lists a merge's own changes (its conflict resolutions),
-// empty for a clean merge, a non-merge, or a git without --remerge-diff.
-func (r *Repo) ResolutionChanges(sha string, paths []string) ([]*Change, error) {
-	ok, err := r.remergeDiff()
-	if err != nil || !ok {
-		return nil, err
-	}
-	parents, err := r.Parents(sha)
-	if err != nil || len(parents) < 2 {
-		return nil, err
-	}
-	args := append([]string{"show", "--no-show-signature", "--no-abbrev", "--format=", "--remerge-diff", "-r", "-z", "-M", "--raw", "--end-of-options", sha, "--"}, paths...)
-	raw, err := r.gitBytes(args...)
+// Changes lists the files that differ between two revisions, renames
+// found.
+func (r *Repo) Changes(from, to string) ([]Change, error) {
+	raw, err := r.gitBytes("diff-tree", "-r", "-z", "-M", "--raw", from, to, "--")
 	if err != nil {
 		return nil, err
 	}
 	return parseRaw(raw)
 }
 
-// ResolutionDiff is one file's diff of a merge's own changes.
-func (r *Repo) ResolutionDiff(sha, path, oldPath string) ([]byte, error) {
-	args := append([]string{"show", "--no-show-signature", "--format=", "--remerge-diff", "-r", "-p"}, DiffOptions...)
-	args = append(append(args, "--end-of-options", sha, "--"), filePathspecs(path, oldPath)...)
-	return r.gitBytes(args...)
+// Diff is one file's diff between two revisions, by the format's diff
+// convention; oldPath, when given, is its path at from.
+func (r *Repo) Diff(from, to, path, oldPath string) ([]byte, error) {
+	args := append([]string{"diff"}, diffOptions...)
+	args = append(args, from, to, "--")
+	if oldPath != "" {
+		args = append(args, ":(literal)"+oldPath)
+	}
+	return r.gitBytes(append(args, ":(literal)"+path)...)
 }
 
-// File is the file's content at sha, or nil when no file is there.
-func (r *Repo) File(sha, path string) ([]byte, error) {
-	out, code, errText, err := r.run(nil, "cat-file", "blob", sha+":"+path)
+// Files lists the files at a revision, in git's order: blobs only, so a
+// submodule's entry is left out and a symbolic link is a file.
+func (r *Repo) Files(rev string) ([]Entry, error) {
+	entries, err := r.lsTree(rev)
+	if err != nil {
+		return nil, err
+	}
+	var files []Entry
+	for _, e := range entries {
+		if e.blob {
+			files = append(files, e.Entry)
+		}
+	}
+	return files, nil
+}
+
+// IDs maps every path at a revision to what is there, as FileID gives it
+// for a path that is not a directory.
+func (r *Repo) IDs(rev string) (map[string]string, error) {
+	entries, err := r.lsTree(rev)
+	if err != nil {
+		return nil, err
+	}
+	ids := make(map[string]string, len(entries))
+	for _, e := range entries {
+		ids[e.Path] = e.ID
+	}
+	return ids, nil
+}
+
+type treeEntry struct {
+	Entry
+	blob bool // a file, not a submodule's commit
+}
+
+func (r *Repo) lsTree(rev string) ([]treeEntry, error) {
+	out, err := r.gitBytes("ls-tree", "-r", "-z", "--full-tree", "--end-of-options", rev)
+	if err != nil {
+		return nil, err
+	}
+	var entries []treeEntry
+	for entry := range strings.SplitSeq(string(out), "\x00") {
+		info, path, ok := strings.Cut(entry, "\t")
+		if f := strings.Fields(info); ok && len(f) == 3 {
+			entries = append(entries, treeEntry{Entry{Path: path, ID: f[2]}, f[1] == "blob"})
+		}
+	}
+	return entries, nil
+}
+
+// FileID is the id of what is at path in a revision, "" when nothing is: a
+// blob, or a tree or a submodule's commit.
+func (r *Repo) FileID(rev, path string) (string, error) {
+	out, code, errText, err := r.run("rev-parse", "--verify", "--quiet", "--end-of-options", rev+":"+path)
+	switch {
+	case err != nil:
+		return "", err
+	case code == 1:
+		return "", nil
+	case code != 0:
+		return "", fmt.Errorf("git rev-parse failed: %s", errText)
+	}
+	return strings.TrimRight(string(out), "\n"), nil
+}
+
+// BlobID is the id of the file at path in a revision, "" when no file is
+// there (nothing, a directory, or a submodule).
+func (r *Repo) BlobID(rev, path string) (string, error) {
+	id, err := r.FileID(rev, path)
+	if err != nil || id == "" {
+		return "", err
+	}
+	ok, err := r.HasBlob(id)
+	if err != nil || !ok {
+		return "", err
+	}
+	return id, nil
+}
+
+// HasBlob reports whether id names a file content in the repository.
+func (r *Repo) HasBlob(id string) (bool, error) {
+	if !blobID.MatchString(id) {
+		return false, nil
+	}
+	out, code, _, err := r.run("cat-file", "-t", id)
+	if err != nil {
+		return false, err
+	}
+	return code == 0 && string(out) == "blob\n", nil
+}
+
+// Blob is a file content by its id.
+func (r *Repo) Blob(id string) ([]byte, error) {
+	ok, err := r.HasBlob(id)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("no content with id '%s'", id)
+	}
+	return r.gitBytes("cat-file", "blob", id)
+}
+
+// File is the content of the file at path in a revision, nil when no file
+// is there.
+func (r *Repo) File(rev, path string) ([]byte, error) {
+	out, code, errText, err := r.run("cat-file", "blob", rev+":"+path)
 	if err != nil {
 		return nil, err
 	}
@@ -344,62 +367,22 @@ func (r *Repo) File(sha, path string) ([]byte, error) {
 		}
 		return out, nil
 	}
-	blob, err := r.blob(sha, path)
-	if err != nil {
+	id, err := r.BlobID(rev, path)
+	if err != nil || id == "" {
 		return nil, err
-	}
-	if blob == "" {
-		return nil, nil
 	}
 	return nil, fmt.Errorf("git cat-file failed: %s", errText)
 }
 
-// FileID is an id of the content at path in sha, "" when nothing is there.
-func (r *Repo) FileID(sha, path string) (string, error) {
-	out, code, errText, err := r.run(nil, "rev-parse", "--verify", "--quiet", "--end-of-options", sha+":"+path)
-	if err != nil {
-		return "", err
+// HashFile stores the working tree's file at path, relative to the
+// worktree's top, in the repository and returns its blob id.
+func (r *Repo) HashFile(path string) (string, error) {
+	file := filepath.Join(r.Root, filepath.FromSlash(path))
+	if st, err := os.Stat(file); err != nil || !st.Mode().IsRegular() {
+		return "", fmt.Errorf("no such file: %s", path)
 	}
-	if code == 1 {
-		return "", nil
-	}
-	if code != 0 {
-		return "", fmt.Errorf("git rev-parse failed: %s", errText)
-	}
-	return strings.TrimRight(string(out), "\n"), nil
-}
-
-// PinName is the ref keeping iteration number of a review.
-func PinName(reviewID string, number int) string {
-	return fmt.Sprintf("refs/review-helper/%s/%d", reviewID, number)
-}
-
-// Pin creates or moves the ref.
-func (r *Repo) Pin(ref, sha string) error {
-	_, err := r.git("update-ref", ref, sha)
-	return err
-}
-
-// Unpin deletes the ref.
-func (r *Repo) Unpin(ref string) error {
-	_, err := r.git("update-ref", "-d", ref)
-	return err
-}
-
-// Pins lists every ref of a review.
-func (r *Repo) Pins(reviewID string) ([]string, error) {
-	prefix := "refs/review-helper/" + reviewID + "/"
-	out, err := r.git("for-each-ref", "--format=%(refname)", prefix)
-	if err != nil {
-		return nil, err
-	}
-	var refs []string
-	for _, l := range strings.Split(out, "\n") {
-		if strings.HasPrefix(l, prefix) {
-			refs = append(refs, l)
-		}
-	}
-	return refs, nil
+	out, err := r.git("hash-object", "-w", "--", file)
+	return strings.TrimRight(out, "\n"), err
 }
 
 // User is the user's identity in this repository, "Name <email>", either
@@ -408,8 +391,7 @@ func (r *Repo) Pins(reviewID string) ([]string, error) {
 func (r *Repo) User() string {
 	var parts []string
 	for _, key := range []string{"name", "email"} {
-		cmd := exec.Command("git", "-C", r.Root, "config", "--get", "user."+key)
-		out, err := cmd.Output()
+		out, err := exec.Command("git", "-C", r.Root, "config", "--get", "user."+key).Output()
 		if err != nil {
 			continue
 		}
@@ -431,79 +413,38 @@ func (r *Repo) git(args ...string) (string, error) {
 }
 
 func (r *Repo) gitBytes(args ...string) ([]byte, error) {
-	out, code, errText, err := r.run(nil, args...)
+	out, code, errText, err := r.run(args...)
 	if err != nil {
 		return nil, err
 	}
 	if code != 0 {
-		return nil, fmt.Errorf("git %s failed: %s", strings.Join(args, " "), errText)
+		return nil, fmt.Errorf("git %s failed: %s", strings.Join(args, " "), strings.TrimSpace(errText))
 	}
 	return out, nil
 }
 
-func (r *Repo) gitPath(name string) (string, error) {
-	out, err := r.git("rev-parse", "--path-format=absolute", "--git-path", name)
-	return strings.TrimRight(out, "\n"), err
-}
-
-func filePathspecs(path, oldPath string) []string {
-	if oldPath != "" {
-		return []string{":(literal)" + oldPath, ":(literal)" + path}
-	}
-	return []string{":(literal)" + path}
-}
-
-var versionRE = regexp.MustCompile(`(\d+)\.(\d+)`)
-
-// git 2.36 added --remerge-diff; show, not diff-tree, which dies with a BUG
-// on it before 2.47.
-func (r *Repo) probeRemergeDiff() (bool, error) {
-	out, err := r.git("version")
-	if err != nil {
-		return false, err
-	}
-	ok := false
-	if m := versionRE.FindStringSubmatch(out); m != nil {
-		major, _ := strconv.Atoi(m[1])
-		minor, _ := strconv.Atoi(m[2])
-		ok = major > 2 || (major == 2 && minor >= 36)
-	}
-	return ok, nil
-}
-
-// blob is the blob id at path in sha, "" when absent or not a file (a
-// directory, or a submodule's commit).
-func (r *Repo) blob(sha, path string) (string, error) {
-	id, err := r.FileID(sha, path)
-	if err != nil || id == "" {
-		return "", err
-	}
-	out, code, _, err := r.run(nil, "cat-file", "-t", id)
-	if err != nil {
-		return "", err
-	}
-	if code != 0 || string(out) != "blob\n" {
-		return "", nil
-	}
-	return id, nil
+func (r *Repo) run(args ...string) ([]byte, int, string, error) {
+	return run(r.Root, args...)
 }
 
 func gitIn(dir string, args ...string) (string, error) {
-	out, code, errText, err := run(dir, nil, args...)
+	out, code, errText, err := run(dir, args...)
 	if err != nil {
 		return "", err
 	}
 	if code != 0 {
-		return "", fmt.Errorf("not inside a git worktree: %s\n%s", dir, errText)
+		return "", fmt.Errorf("not inside a git worktree: %s\n%s", dir, strings.TrimSpace(errText))
 	}
 	return string(out), nil
 }
 
+// rootFromGitDir is the worktree of a git directory, for a command run
+// inside one.
 func rootFromGitDir(gitDir, commonDir string) (string, error) {
 	// A git directory that names its worktree (core.worktree, as a
 	// submodule's does) answers this; a repository's own .git and a linked
 	// worktree's git directory do not.
-	out, code, _, err := run(gitDir, nil, "rev-parse", "--show-toplevel")
+	out, code, _, err := run(gitDir, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", err
 	}
@@ -516,22 +457,20 @@ func rootFromGitDir(gitDir, commonDir string) (string, error) {
 			if err != nil {
 				return "", fmt.Errorf("cannot find the worktree of %s: %w", gitDir, err)
 			}
-			dotGit := strings.SplitN(string(data), "\n", 2)[0]
+			dotGit, _, _ := strings.Cut(string(data), "\n")
 			// Relative when the worktree was added with --relative-paths.
 			if !filepath.IsAbs(dotGit) {
 				dotGit = filepath.Join(gitDir, dotGit)
 			}
 			root = filepath.Dir(filepath.Clean(dotGit))
-			if st, err := os.Stat(root); err == nil && st.IsDir() {
-				if real, err := filepath.EvalSymlinks(root); err == nil {
-					root = real
-				}
+			if real, err := filepath.EvalSymlinks(root); err == nil {
+				root = real
 			}
 		}
 	}
 	check, code := "", 1
 	if st, err := os.Stat(root); err == nil && st.IsDir() {
-		out, c, _, err := run(root, nil, "rev-parse", "--path-format=absolute", "--git-dir")
+		out, c, _, err := run(root, "rev-parse", "--path-format=absolute", "--git-dir")
 		if err != nil {
 			return "", err
 		}
@@ -543,34 +482,37 @@ func rootFromGitDir(gitDir, commonDir string) (string, error) {
 	return root, nil
 }
 
-func parseRaw(raw []byte) ([]*Change, error) {
+// parseRaw reads diff-tree --raw -z output.
+func parseRaw(raw []byte) ([]Change, error) {
 	tokens := strings.Split(string(raw), "\x00")
-	if len(tokens) > 0 && tokens[len(tokens)-1] == "" {
-		tokens = tokens[:len(tokens)-1]
+	if n := len(tokens); n > 0 && tokens[n-1] == "" {
+		tokens = tokens[:n-1]
 	}
-	var changes []*Change
+	var changes []Change
 	for i := 0; i < len(tokens); {
 		head := tokens[i]
 		i++
-		if !strings.HasPrefix(head, ":") {
-			return nil, fmt.Errorf("unexpected diff line '%s'", head)
-		}
-		f := strings.Split(head[1:], " ")
-		if len(f) < 5 || f[4] == "" {
+		f := strings.Fields(strings.TrimPrefix(head, ":"))
+		if !strings.HasPrefix(head, ":") || len(f) < 5 || f[4] == "" {
 			return nil, fmt.Errorf("unexpected diff line '%s'", head)
 		}
 		code := f[4][0]
-		status, ok := statusMap[code]
+		status, ok := statuses[code]
 		if !ok {
 			return nil, fmt.Errorf("unexpected diff status '%c'", code)
 		}
-		c := &Change{Status: status, Submodule: f[0] == "160000" || f[1] == "160000"}
-		if code == 'R' {
-			c.OldPath = tokens[i]
+		c := Change{Status: status, OldID: objectID(f[2]), NewID: objectID(f[3])}
+		if code == 'R' || code == 'C' {
+			if i >= len(tokens) {
+				return nil, errors.New("truncated diff output")
+			}
+			if code == 'R' {
+				c.OldPath = tokens[i]
+			}
 			i++
 		}
 		if i >= len(tokens) {
-			return nil, fmt.Errorf("truncated diff output")
+			return nil, errors.New("truncated diff output")
 		}
 		c.Path = tokens[i]
 		i++
@@ -579,82 +521,44 @@ func parseRaw(raw []byte) ([]*Change, error) {
 	return changes, nil
 }
 
-// parseNumstat reads --numstat -z output: whether each path is binary
-// (counted "-").
-func parseNumstat(numstat []byte) map[string]bool {
-	binary := map[string]bool{}
-	tokens := strings.Split(string(numstat), "\x00")
-	for i := 0; i < len(tokens); {
-		t := tokens[i]
-		i++
-		if t == "" {
-			continue
-		}
-		f := strings.SplitN(t, "\t", 3)
-		if len(f) < 3 {
-			continue
-		}
-		path := f[2]
-		if path == "" {
-			i++ // old path of a rename
-			if i < len(tokens) {
-				path = tokens[i]
-			}
-			i++
-		}
-		binary[path] = f[0] == "-"
+// objectID is a raw diff's object id, "" for the all-zero id of a side
+// that has no file.
+func objectID(id string) string {
+	if strings.Trim(id, "0") == "" {
+		return ""
 	}
-	return binary
+	return id
 }
 
-func (r *Repo) predicate(args ...string) (bool, error) {
-	_, code, errText, err := r.run(nil, args...)
-	if err != nil {
-		return false, err
-	}
-	switch code {
-	case 0:
-		return true, nil
-	case 1:
-		return false, nil
-	}
-	return false, fmt.Errorf("git %s failed: %s", strings.Join(args, " "), errText)
-}
-
-func (r *Repo) run(input []byte, args ...string) ([]byte, int, string, error) {
-	return run(r.Root, input, args...)
-}
-
-// run runs git in dir, isolated from the user's and system's configuration,
-// and returns its output, exit status and error output.
-func run(dir string, input []byte, args ...string) ([]byte, int, string, error) {
+// run runs git in dir, isolated from the user's and the system's
+// configuration, and returns its output, exit status and error output.
+func run(dir string, args ...string) ([]byte, int, string, error) {
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	env := []string{}
+	env := make([]string, 0, len(os.Environ())+2)
 	for _, e := range os.Environ() {
-		k := strings.SplitN(e, "=", 2)[0]
-		switch k {
-		case "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS":
+		switch k, _, _ := strings.Cut(e, "="); k {
+		case "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL",
+			// Pathspec modes would change what :(literal) means.
+			"GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS":
 			continue
 		}
 		env = append(env, e)
 	}
-	cmd.Env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
-	if input != nil {
-		cmd.Stdin = bytes.NewReader(input)
-	}
+	cmd.Env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
 	var out, errBuf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errBuf
 	err := cmd.Run()
-	code := 0
-	if err != nil {
-		var ee *exec.ExitError
-		if !errors.As(err, &ee) {
-			return nil, 0, "", fmt.Errorf("exec git failed: %w", err)
-		}
-		code = ee.ExitCode()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return out.Bytes(), 0, errBuf.String(), nil
+	case errors.As(err, &exit):
+		code := exit.ExitCode()
 		if code < 0 {
 			code = 255
 		}
+		return out.Bytes(), code, errBuf.String(), nil
+	default:
+		return nil, 0, "", fmt.Errorf("exec git: %w", err)
 	}
-	return out.Bytes(), code, errBuf.String(), nil
 }

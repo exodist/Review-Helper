@@ -9,18 +9,58 @@ first. Run every command below from `go/` unless it says otherwise.
 
 ## Layout
 
-- `cmd/review-helper-go/`: the command; it only calls `review.Run`.
-- `internal/git/`: every git command, ref name and git path the backend
-  uses, as concrete functions on a `Repo`. Nothing else runs git.
-- `internal/review/`: everything else, one file per area: `db.go` and
-  `models.go` (the review file), `journal.go`, `registry.go`, `diff.go` and
-  `split.go`, the builder, the fill sheet, feedback and exports, the HTTP
-  server, and `cli.go` (the command line).
-- `internal/share/`: the embedded shared files. `go generate ./...` runs
-  `gen`, which copies `ux/html`, `ux/css`, `ux/js`, `skills/` and
-  `standards/` into `internal/share/files/` (gitignored): `go:embed` reads
-  neither symlinks nor files outside the module (`RULINGS.md`, 2026-11-11
-  layout ruling). Run it before building, after any change to those files.
+One package per real boundary, under `internal/`:
+
+- `cmd/review-helper-go/`: the command; it only calls `cli.Run`.
+- `internal/cli/`: the command line. `cli.go` dispatches (`help`,
+  `COMMAND --help`, a first argument that is no command means `serve`) and
+  holds back a command's output until it succeeds; `options.go` reads
+  options into typed fields (`flag.Value`s); `commands.go` has `note`,
+  `comment`, `unflag`, `check`, `skills` and `version`, one struct per
+  command implementing the `command` interface; `serve.go` picks the port,
+  listens, prints the URLs and serves until interrupted, shutting down
+  through a context. It looks for the POD renderer once, at start, and
+  gives the store and the server its log (standard error).
+- `internal/store/`: a review's directory (`standards/FORMAT.md`).
+  `format.go` has the typed shapes of every file, `store.go` finding a
+  review, reading records and writing files (pretty-printed, sorted keys,
+  renamed into place), `target.go` resolving `base` and `head`, `edit.go`
+  anchors (lines past a file's end refused), line lists, comment edits,
+  archiving, `unflag`, seen marks and viewed files. `Store.Log`, when set,
+  gets each file (or guide step) left out because it does not parse.
+- `internal/check/`: `review-helper check`, the problems Perl's
+  `Review::Helper::Check` reports, with its messages.
+- `internal/server/`: the HTTP API (`standards/API.md`) on a
+  `net/http.ServeMux` with method and path patterns: `access.go` the local
+  access layer, `read.go` the read routes, `write.go` the POST routes;
+  `docs` rendered through `podhtml` when `Config.POD` is set.
+- `internal/diff/`: unified diff text to the hunks `GET /api/file` sends.
+- `internal/kind/`: a file content's kind and whether it is binary, as
+  `GET /api/file` sends them; `check` counts only the contents that are
+  text by the same rules.
+- `internal/podhtml/`: POD to the HTML `GET /api/file` sends as `docs`,
+  rendered by the system `perl` with Pod::Simple::XHTML, configured as
+  the Perl backend configures it (an embedded Perl script passed with
+  `-e`): no raw HTML targets, no ids, links as `standards/API.md` allows
+  in `docs` (`data-pod` and `data-section`, an `http` or `https` `href`,
+  else bare), through the same link hooks as Perl's. No
+  POD renderer is written in Go (owner, 2026-11-26: rendered docs are
+  optional and may depend on the right tools being installed). `Find`
+  checks once that perl loads the module; `Render` renders all of a
+  file's blocks, both sides, in one run, the POD on standard input, no
+  shell, bounded by a context.
+- `internal/git/`: every git command and option the backend uses, as
+  methods on a `Repo`. Nothing else runs git.
+- `internal/version/`: the implementation's name and version, and the
+  standard's.
+- `internal/share/`: the embedded shared files, and `SkillsDir`, which
+  writes the skills out for `skills path`. `go generate ./...` runs `gen`,
+  which copies `ux/html`, `ux/css`, `ux/js` (with the vendored highlight.js
+  and marked), `skills/` and `standards/` into `internal/share/files/`
+  (gitignored): `go:embed` reads neither symlinks nor files outside the
+  module (`RULINGS.md`, 2026-11-11 layout ruling). Run it before building,
+  after any change to those files.
+- `internal/testrepo/`: scratch git repositories and reviews for tests.
 
 Add a package only where a real boundary shows up, and an interface only
 when a second implementation exists.
@@ -30,24 +70,43 @@ when a second implementation exists.
 ## Conventions
 
 - **Go, not Perl in Go.** The standards are the contract; the Perl backend
-  (`perl/lib/`) shows behavior where they are silent. Write native Go:
-  typed structs for rows and JSON (a nullable column is a pointer), errors
-  returned and wrapped with `%w` in lowercase, small functions, the
-  standard library where it has the tool. Owner, 2026-11-18: "If the
-  results is basically forcing a perl shape into a go source then we are
-  doing it wrong."
-- Dependencies: the standard library and `modernc.org/sqlite` (SQLite in
-  pure Go, so no C compiler and easy cross-builds). Nothing else without
-  the owner.
+  (`perl/lib/`) shows behavior where they are silent. Write native Go.
+  Owner, 2026-11-18: "If the results is basically forcing a perl shape
+  into a go source then we are doing it wrong." In practice:
+    - Typed structs with JSON tags for every JSON shape, optional fields
+      as pointers or `omitempty`. The exceptions are deliberate: `check`
+      reads fields as `json.RawMessage`, since its job is saying what in a
+      file does not fit, and `store` rewrites a record through a map of
+      `json.RawMessage` (`patch`) so an edit keeps fields other tools
+      wrote.
+    - Errors returned, wrapped with `%w`, in lower case; sentinel or typed
+      errors where a caller branches on them (`store.ErrNotFound`,
+      `store.ErrReply`, `git.UnknownRevisionError`). No panics for
+      control flow.
+    - Methods on types and interfaces rather than tables of closures;
+      no option bags keyed by strings.
+    - Table-driven tests.
+- Dependencies: the standard library only. Nothing else without the owner.
 - No commands, options, routes or fields beyond the standard; an extension
   would be named `x-go-...` (`standards/CLI.md`, "Extensions").
-- Windows is supported only through WSL: the binary does not build for
-  Windows (file locking uses `flock`), and the `review-helper` command is a
+- Error messages keep Perl's text where the standard or Perl fixes it, in
+  Go's lower case for the command line (`review-helper check: no review
+  'x': ...`); the API's `{"error": ...}` messages are Perl's exactly.
+- Records that do not parse into their types are left out of what the
+  server sends, as are guide steps and breakdowns that do not (a guide
+  that does not parse is no guide); the server's log names each, and
+  `check` reports them.
+- Rewriting a file (`unflag`, comment edits, archive and restore, seen
+  marks) keeps every field this backend does not know.
+- `docs` (`standards/API.md`, `GET /api/file`) is sent as Perl sends it:
+  for a Perl file with a breakdown, each block whose documentation is POD
+  (its first line a command), `=cut` lines left out, rendered by
+  `internal/podhtml`. Without perl and Pod::Simple::XHTML no `docs` is
+  sent, and `serve` says so on standard error; a render that fails is
+  logged and sends none. The page renders Markdown and JSDoc itself.
+- Windows is supported only through WSL: the `review-helper` command is a
   POSIX `sh` script that would not run a `.exe` (`PLANNED_TODO.md`, "More
   backends").
-- `docs` (rendered documentation, `standards/API.md`, `GET /api/file/ID`)
-  is not implemented; it is optional, and the page then offers no
-  documentation view.
 
 ---
 
@@ -60,23 +119,44 @@ then, from the repository root, the conformance checks against that binary:
 
     PATH="$PWD/go/bin:$PATH" REVIEW_HELPER_IMPL=go node --test conformance/cli/
 
-and the page drive over both fixtures (`conformance/README.md`,
-"Fixtures"), built and served by this backend. `make go-test` runs all but
-the page drive.
+and the page drive (`conformance/README.md`), served by this backend.
+`make go-test` runs all but the page drive.
 
 The conformance checks are the behavioral contract. Unit tests cover what
-they cannot reach or pin precisely: diff parsing and attribution
-(`diff_test.go`), file kinds and a split's layout (`split_test.go`),
-the `rev` hash (`sheet_test.go`) and line ranges (`sheet_json_test.go`), a
-split's refusals (`fill_split_test.go`), topics and guide checks
-(`fill_topics_test.go`, `fill_guide_test.go`), merge nesting
-(`builder_test.go`), flag line moves and commit pairing
-(`carryforward_test.go`), the publish prefixes and line fit
-(`publish_test.go`), the export layout (`export_test.go`), import names
-(`import_test.go`), and the access layer's host check, token and static
-paths (`server_test.go`). A test lives in the `_test.go` file of the code
-it tests. A behavior every backend must have, that conformance misses, is
-added to `conformance/`.
+they cannot reach or pin precisely, each in the `_test.go` file of the code
+it tests:
+
+- `cli/cli_test.go`: option reading (anywhere, `--`, a lone `-`, values
+  starting with `-`, repeatable and value-less options, UTF-8), help and
+  usage, error messages and exit codes, the commands end to end, `--lines`
+  past a file's end writing nothing, `check`'s count line, the port
+  command, and the URLs `serve` prints.
+- `store/store_test.go`: finding a review (by name, by directory, from a
+  linked worktree), the target, record order and what is left out,
+  written files' layout, every rewrite keeping unknown fields, `unflag`
+  leaving archived threads as they are, comment edits, seen marks and
+  viewed files, breakdowns, files left out and logged, anchors and lines
+  past a file's end, line lists, reviewer file names, and the `Range` and
+  `Time` types.
+- `check/check_test.go`: every problem `check` reports, with its message,
+  line ranges, a comment's block when its breakdown does not parse, and
+  counting only text contents.
+- `server/server_test.go`: the access layer's Host check, token, cookie
+  and POST checks, marking a file content viewed, paths and static files,
+  internal errors' details, decoding text that is not UTF-8, and `docs`
+  for Perl files only, on both sides, and none without a renderer.
+- `kind/kind_test.go`: kinds by extension, name and `#!` line, and what
+  is text.
+- `podhtml/podhtml_test.go`: rendering through perl (skipped without perl
+  and Pod::Simple::XHTML): headings, formatting codes, an item's list,
+  links to modules, sections and the web, other links bare, a section's
+  text escaped, no ids, no raw HTML; the framing it reads back.
+- `diff/diff_test.go`: hunks, counts left out, "No newline" markers,
+  stripped blank context lines, malformed diffs.
+- `git/git_test.go`: reading `diff-tree --raw -z` output.
+
+A behavior every backend must have, that conformance misses, is added to
+`conformance/`.
 
 Gates for every change: `gofmt -l .` prints nothing, `go vet ./...` is
 clean, and the tests above pass.

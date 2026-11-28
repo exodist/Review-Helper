@@ -8,8 +8,12 @@ use Review::Helper::Util qw/share_dir/;
 
 use Getopt::Yath;
 
+my $USAGE = 'review-helper skills path';
+
+sub usage($class) { $USAGE }
+
 sub run($class, $settings, @args) {
-    die "Usage: review-helper skills path\n" unless @args == 1 && $args[0] eq 'path';
+    die "Usage: $USAGE\n" unless @args == 1 && $args[0] eq 'path';
 
     print File::Spec->catdir(share_dir(), 'skills'), "\n";
 

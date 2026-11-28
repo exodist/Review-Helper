@@ -12,7 +12,11 @@ use POSIX();
 use Socket();
 use Sys::Hostname();
 
+use Cwd qw/getcwd/;
+
 use Review::Helper::Server;
+use Review::Helper::Store;
+use Review::Helper::VCS;
 
 use Getopt::Yath;
 
@@ -22,14 +26,16 @@ option_group {group => 'serve', category => 'Serve Options'} => sub {
     option open         => (type => 'Bool',   description   => 'Open the page in a browser (Linux and macOS).');
     option listen       => (type => 'Scalar', from_env_vars => ['REVIEW_HELPER_LISTEN'],      description => "The address to listen on: an IPv4 or IPv6 address or a host name; 0.0.0.0 or :: listens on every interface. Default: \$REVIEW_HELPER_LISTEN, else 127.0.0.1.");
     option allow_host   => (type => 'List',   from_env_vars => ['REVIEW_HELPER_ALLOW_HOSTS'], description => "Also accept requests addressed to this host name, such as a DNS alias. Repeatable; \$REVIEW_HELPER_ALLOW_HOSTS adds a comma-separated list.");
-    option reviewer     => (type => 'Scalar', description   => "Who is reviewing, as recorded on feedback, requests and seen marks. Default: \$REVIEW_HELPER_REVIEWER, else git's user.name and user.email, else the login name, else 'unknown'.");
+    option reviewer     => (type => 'Scalar', description   => "Who is reviewing, as recorded on comments and seen marks. Default: \$REVIEW_HELPER_REVIEWER, else git's user.name and user.email, else the login name, else 'unknown'.");
 };
 
-my $USAGE = "review-helper serve FILE [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]";
+my $USAGE = "review-helper serve REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]";
+
+sub usage($class) { $USAGE }
 
 sub run($class, $settings, @args) {
     die "Usage: $USAGE\n" unless @args == 1;
-    my ($file) = @args;
+    my ($which) = @args;
     my $serve = $settings->serve;
 
     my $port = $class->pick_port($serve->port, $serve->port_command);
@@ -45,13 +51,14 @@ sub run($class, $settings, @args) {
     my @hosts = grep { m/\S/ } map { split m/\s*,\s*/ } @{$serve->allow_host // []};
     push @hosts => $class->network_names($listen, $bound) unless $local;
 
-    my $app  = Review::Helper::Server->new(db_path => $file, reviewer => $serve->reviewer, allow_hosts => \@hosts, token => $token)->to_app;
-    my @urls = $class->urls($listen, $bound, $socket->sockport);
+    my $store = Review::Helper::Store->find(Review::Helper::VCS->detect(getcwd()), $which);
+    my $app   = Review::Helper::Server->new(store => $store, reviewer => $serve->reviewer, allow_hosts => \@hosts, token => $token)->to_app;
+    my @urls  = $class->urls($listen, $bound, $socket->sockport);
     $urls[0] .= "?token=$token" if $token;    # beyond loopback, the first URL is for other machines
 
     STDOUT->autoflush(1);
     print "$_\n" for @urls;
-    print STDERR "review-helper: listening on $listen, beyond this machine: anyone with the token URL above can read this review and post feedback, and anyone on this machine can without it; keep the URL private.\n"
+    print STDERR "review-helper: listening on $listen, beyond this machine: anyone with the token URL above can read this review and post comments, and anyone on this machine can without it; keep the URL private.\n"
         unless $local;
     $class->open_browser($urls[-1]) if $serve->open;
 
@@ -212,10 +219,10 @@ Review::Helper::CLI::Serve - The review-helper serve subcommand.
 
 =head1 DESCRIPTION
 
-    review-helper serve FILE [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]
-    review-helper FILE [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]
+    review-helper serve REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]
+    review-helper REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]
 
-Serves the review in C<FILE> as a web app (L<Review::Helper::Server>) until
+Serves C<REVIEW> (a review name, or the directory of one) as a web app (L<Review::Helper::Server>) until
 interrupted, and prints the URL to open. By default it listens on
 C<127.0.0.1> only.
 
@@ -234,7 +241,7 @@ other machines first, with the token: the FQDN for a wildcard, else C<ADDR>
 as given. When the socket also answers on loopback (a wildcard), the
 loopback URL, without a token, follows. It warns on standard error that
 anyone with the token URL, and anyone on this machine, can read the review
-and post feedback.
+and post comments.
 
 C<--allow-host NAME> (repeatable), plus the comma-separated names in the
 C<REVIEW_HELPER_ALLOW_HOSTS> environment variable, are further host names to
@@ -253,8 +260,8 @@ With C<--open>, also opens the URL with C<xdg-open> on Linux or C<open> on
 macOS: the loopback URL when there is one, else the only URL printed.
 Elsewhere the URL is only printed.
 
-C<--reviewer> names who is reviewing; the page records it on the feedback,
-requests and seen marks it writes. It defaults to the
+C<--reviewer> names who is reviewing; the page records it on the comments
+and seen marks it writes. It defaults to the
 C<REVIEW_HELPER_REVIEWER> environment variable, else C<< Name <email> >> from
 git's C<user.name> and C<user.email> for the repository, else the login name,
 else C<unknown>.

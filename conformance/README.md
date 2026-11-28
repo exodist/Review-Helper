@@ -6,12 +6,48 @@ language it is written in: the CLI checks and the page drive.
 ## The CLI checks
 
 `cli/` checks the command line the skills rely on
-([CLI.md](../standards/CLI.md)) and the documents it reads and writes
-([FORMAT.md](../standards/FORMAT.md)): every required command, its output,
-exit status and errors, the fill sheet, feedback and the publish list, and
-export and import. Each test builds scratch git repositories with plain `git`,
-and runs only `bin/review-helper`, so the dispatcher picks the implementation;
-feedback is written through the HTTP API, as the page writes it.
+([CLI.md](../standards/CLI.md)), the review files it reads and writes
+([FORMAT.md](../standards/FORMAT.md)), and the HTTP API a served review
+answers ([API.md](../standards/API.md)):
+
+- `basics`: `version`, `--which`, `help`, `help COMMAND` and
+  `COMMAND --help`, `skills path`, a review named by its name (from a
+  subdirectory or a linked worktree) or by the path of its directory, and
+  the errors for a review that does not exist or a directory outside any
+  repository.
+- `note`: journal entries and flags, each kind, the id printed and the file
+  named by it, anchors at a revision or in the working tree (the blob stored),
+  line lists, and the options the standard does not allow (lines past the
+  end of the file among them).
+- `comment`: comments on the review, on a note and on a file (lines, a
+  block), replies, `explain`, the author from `--author` or the reviewer, and
+  errors (an unknown `--parent` or `--note`, lines past the end of the
+  file).
+- `unflag`: a flag becomes a journal entry with `resolved`, the threads on
+  it are archived by the reviewer or `--author` and counted in its exact
+  output line, a thread already archived is left as it was and not counted,
+  fields it does not know are kept, the files written are readable by all,
+  and a journal entry, an unknown note or a missing reason is refused.
+- `check`: a review using every shape of the format passes with `ok`; the
+  exact line counting changed text file contents and those without a
+  breakdown (binary files and images not counted); and one review per
+  problem the format names (in `review.json`, notes, the discussion,
+  `guide.json`, a reviewer's viewed files and breakdowns) fails, with the problems on standard error.
+- `serve`: the URL it prints; `GET /api/review`, `/api/tree`, `/api/file`
+  and `/api/content` (a directory is 404, an unsafe `old_path` 400); a
+  broken review still loading (a `guide.json` or breakdown that does not
+  parse served as none); links in a Perl file's `docs`, when the server
+  sends them, only as the standard allows; the page and its assets; the
+  local access layer's
+  host check, JSON-only and same-origin POSTs; and `POST /api/comment`,
+  `/api/comment/ID`, `/api/archive` and `/api/seen` (a note seen, a file
+  content viewed by its blob), written as the page writes them, keeping
+  fields the server does not know.
+
+Each test builds scratch git repositories with plain `git`, writes the
+review files an agent writes itself (`review.json`, breakdowns, and for
+`check` every record), and runs only `bin/review-helper`, so the dispatcher
+picks the implementation.
 
 Put the implementation on `PATH` as `review-helper-<impl>`, then:
 
@@ -21,67 +57,109 @@ Needs node 18 or later and git 2.32 or later. `REVIEW_HELPER_IMPL` may be left
 out when the implementation is the first the dispatcher finds. The checks run
 git with a configuration of their own, in scratch directories outside any
 repository, and clear the `REVIEW_HELPER_*` settings but `REVIEW_HELPER_IMPL`,
-so the caller's setup does not leak in. The feedback checks serve a review on
+so the caller's setup does not leak in. The `serve` checks serve a review on
 loopback with `REVIEW_HELPER_REVIEWER` set, as the local access layer allows
 ([API.md](../standards/API.md), "The local access layer"); each server runs in
 a process group of its own and is stopped with it. Each check has a time
 limit. The checks test only what the standard states: when it leaves open
 something a check needs, the standard is made precise, not the check fitted to
-one backend.
+one backend. Where the standard lets backends differ (an error message's
+wording, whitespace in the JSON written, how a value of the wrong JSON type
+is read), the checks test neither way.
 
 ## The page drive
 
 `page-drive.mjs` opens the page (`ux/`) in headless Chrome against a running
-server of the HTTP API ([API.md](../standards/API.md)) and checks its
-interactions. It knows nothing about the backend: it takes the URL the server
-printed.
+server of the HTTP API ([API.md](../standards/API.md)) serving the fixture
+review, and checks its interactions. It knows nothing about the backend: it
+takes the URL the server printed.
 
-    node conformance/page-drive.mjs [--topics] URL [screenshot-dir]
+    node conformance/page-drive.mjs URL [screenshot-dir]
 
-It prints TAP and exits non-zero when a check fails. Needs `node` and Chrome
-or Chromium.
+It prints TAP and exits non-zero when a check fails. Needs node 22 or later
+(for its built-in `WebSocket`) and Chrome or Chromium.
 
 - `CHROME` names the browser binary (default `google-chrome-stable`).
 - `REVIEW_HELPER_E2E_TIMEOUT` is the seconds the whole run may take before it
   fails itself (default 180).
-- `AUTHOR_TESTING` set and not `0` adds a slow whole-page wheel-scroll check.
 - `screenshot-dir`, when given, receives screenshots of the main states.
 
-The drive writes to the review (it adds feedback and requests, marks flags
-seen, and closes the review), so give it a fresh fixture each run.
+What it checks:
+
+- the header: title, whose review, Play guide, Walk new and Walk all with
+  their counts, the commits picker, the mode, order and layout switches;
+- the summary: the commits, flags red then yellow, the discussion with
+  replies, Archived (N) showing and hiding archived threads, the journal with
+  an unflagged flag and its reason, and the comments on code;
+- the tree: directories and files A–Z (a file above the directory of its
+  name), changed first, colors for added, deleted, changed and renamed files,
+  directories open when they hold a change and by hand, flag badges, and the
+  shown file's blocks with their colors and badges;
+- a file: File | Diff, each change's toggle, unified and side by side diffs,
+  the change stepper's count and wrapping, and added, deleted, renamed (a
+  renamed block too), image and binary files;
+- documentation: docs bars, beside or inlined, rendered, source or diff,
+  closing a bar, Expand docs and Collapse docs, Docs first, second and in
+  place, the dot for a change, shared documentation, free-standing sections,
+  the lines pointing to a block's docs, POD rendered by the server and JSDoc
+  by the page, and links in rendered POD: to a module in the review (at a
+  section's block too, by click or Enter), to one that is not (metacpan, in
+  a new tab), to a section of the same file, to the web (a new tab, no
+  opener), and to anything else (only text), each with the href of the
+  view it opens (rendered docs are optional:
+  when the server sends no `docs` for the fixture's Perl module, the checks
+  of rendered POD are skipped, `# SKIP` in the TAP);
+- flags: their color on lines, the icon, the panel and its Mark seen and
+  Mark unseen, docs stepping aside, a comment on a flag;
+- comments: a line number's box and its choice of line, change or block,
+  Ask for an explanation, a comment on documentation and on the review,
+  replies, resolve and reopen, closing a thread to its bar, archive and
+  restore with Archived (N), and typed text kept;
+- the guide (play, next, back, replay, speech toggle, exit, reload) and the
+  flag walk (red first, seen marks on leaving, Mark seen by hand, Escape);
+- links to views: the tree's files, blocks and Summary, docs pointers and
+  the summary's places are links whose href loads their view (keeping the
+  commits and mode), directories stay buttons, a plain click or Enter is
+  followed in place with no new tab (the file shown still folds), and a
+  middle, Ctrl, Cmd or Shift click is left to the browser;
+- module names in Perl code: a module in the review a `use` names links to
+  its file, one not in it to metacpan in a new tab, a class name in code to
+  its file; pragmas, versions, comments and strings are not linked; the
+  links keep the code's color, a plain click opens the file with no comment
+  box, the line number still opens one, and JavaScript has none;
+- one commit, a range and As is; the state in the URL fragment restored on
+  load, back and forward;
+- no runtime errors, no failed writes, no stray `null` or `undefined`.
+
+The drive writes to the review (comments, replies, archive marks, seen
+marks), so give it a fresh fixture each run.
 
 ## Fixtures
 
-The drive expects one of two fixture reviews, each over its own throwaway
-git repository:
-
-- the history review (no option): two iterations over several commits, with
-  sections, flags of both colors, journal entries, a guide, feedback from
-  two reviewers, an image, a binary file and merges;
-- the topics review (`--topics`): a squashed review of a small codebase split
-  into the topics "Perl backend" and "Frontend".
-
-The server must name its reviewer `Tess Tester <tess@example.com>`.
-
-`fixtures.mjs` builds either one, and is the authoritative description of
-their content:
-
-    node conformance/fixtures.mjs [--topics] DIR
-
-It makes a git repository in `DIR` (new or empty), builds and fills the
-review with `bin/review-helper` (so `REVIEW_HELPER_IMPL` picks the backend,
-as for the CLI checks), adds feedback through the HTTP API from short-lived
-servers, then edits the review file with `node:sqlite`: a few rows the
-format allows but no command or route writes, and adjustments to some the
-API wrote (reviewer-less feedback, a seen mark). It prints the review file's
-path. It does not serve the review: serve it with any backend, then drive
-the page.
+`fixtures.mjs` builds the fixture review the drive expects, and is the
+authoritative description of its content. It makes a git repository in `DIR`
+(new or empty) with plain `git`, then writes the review `fixture` as an agent
+would, file by file ([FORMAT.md](../standards/FORMAT.md)), and prints its
+directory. No backend is involved, so one fixture serves for any backend.
 
     node conformance/fixtures.mjs DIR
-    review-helper serve FILE --reviewer 'Tess Tester <tess@example.com>'
+
+The review covers two commits on a branch: a Perl module gaining a sub
+(loading a module in the review, one not in it and a pragma, and naming a
+module in a comment, a string and code), with
+POD after `__END__` (documentation two subs share, and free-standing
+sections, one with links of every kind), a Markdown file gaining a section, added, deleted and renamed
+files (a renamed sub too), an image and a binary file. Its notes are flags of
+both colors (one already seen by the reviewer), a resolved flag and journal
+entries; its discussion has replies and archived threads; it has a guide and
+breakdowns for every content the drive opens.
+
+Serve it with the reviewer named `Tess Tester <tess@example.com>`, then drive
+the page with the URL the server prints:
+
+    node conformance/fixtures.mjs DIR
+    cd DIR && REVIEW_HELPER_REVIEWER='Tess Tester <tess@example.com>' review-helper serve fixture
     node conformance/page-drive.mjs URL
 
-The builder needs node 22.13 or later, for `node:sqlite`. A fixture built
-by one backend can be served by another, which checks that review files are
-interchangeable. The page shows the repository's path in its header, so
-build in a short directory, as a temporary one is, for the layout checks.
+The page shows the repository's path in its header, so build in a short
+directory, as a temporary one is.

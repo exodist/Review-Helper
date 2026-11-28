@@ -1,12 +1,24 @@
 {{$NEXT}}
 
-    - The docs tab takes and shows feedback on the documentation, by heading or list item.
-    - The page drops the section list: commits have details and notes tabs, files diff, source and docs tabs, and the agent's notes and flags open inline above the lines they explain.
-    - Standard version 2: /api/file gives a file's whole rendered POD as docs, and /api/diff no longer takes ?section.
-    - A flag kept on a file outside the change stays settled when the branch is rebased.
-    - A rewritten commit's flags follow their file when it is renamed.
-    - A guide diff step naming a section but no path is rejected.
+    - Code examples in rendered documentation are highlighted, in the language POD's "=for highlighter language=X" or a Markdown fence names, else in the file's own.
+    - A review is now a directory of JSON files under reviews/, and the note, comment and check commands replace build, iterate, sheet, fill and the rest.
+    - The page is a browser of the review's commits: a tree of files and their blocks, and each file as it is with its changes tinted, each able to show its diff in place, or as its diff.
+    - A block's documentation opens and closes under a bar over the block, beside it or inlined above it, as its source, its diff or rendered, each block on its own; a renamed block may name its old name.
+    - Flags show beside their lines with a panel each, comments go on lines, changes, blocks, documentation, flags or the review, and any change can ask the agent for an explanation.
+    - The guide and the flag walk step through the review in a bar at the bottom of the page, read aloud if asked.
+    - Documentation that belongs to no sub is a section of its own, and a file's documentation can go before its code, after it, or stay in place.
+    - review-helper unflag turns a resolved flag into a journal entry and archives its threads; any thread can be archived and restored from the page.
+    - review-helper help, help COMMAND and COMMAND --help print usage; check says how many changed text file contents (binary files and images aside) have no breakdown; blocks may share documentation.
+    - The page steps through a file's changes, marks documentation the change touched, and mixes directories and files A-Z in the tree.
+    - Four skills remain, rewritten for reviews as files: review-notes, review-build, review-project and review-feedback; review-requests, review-pr, review-publish, review-add-notes and review-cleanup are gone.
+    - Standard version 2: the review's files, the commands and the HTTP API are those of reviews as files; /api/file gives a Perl file's rendered POD as docs.
     - A diff no longer drops a blank last context line when the repository sets diff.suppressBlankEmpty.
+    - Command errors no longer end with the file and line of code that raised them.
+    - The tree shows files you have not viewed in bold, and every directory holding one; opening a file marks its content viewed, kept per reviewer in seen/<reviewer>.json (files, by blob) and set through POST /api/seen.
+    - Links in rendered documentation work: a link to a module opens its file in the review, at the named section's block, or else its page on metacpan; a section link goes to its block; http and https links open in a new tab; any other link is only its text.
+    - The page's links to its own views are real links: files, subs and the Summary in the tree, the lines pointing to documentation, links in documentation and the summary's places open in a new tab on a middle click or Ctrl/Cmd click, while a plain click works as before.
+    - Module names in Perl code are links: one in the review opens its file; one a use, no, require, use parent, use base, extends or with names that is not in the review opens on metacpan in a new tab.
+    - A link to a module by a bare name no longer opens a module whose name merely ends in it: lib/Foo/Bar.pm is Foo::Bar, not Bar.
 
 0.002     2026-11-18 14:03:19-08:00 America/Los_Angeles
 

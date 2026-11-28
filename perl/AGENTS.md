@@ -39,19 +39,14 @@ configuration with `GIT_CONFIG_GLOBAL` and create repositories with
 
 - `t/integration/js-logic.t` runs the page's unit tests (`share/ux/t/`)
   with `node --test`; it skips without `node`.
-- `t/integration/page-e2e.t` drives the page in headless Chrome against a
-  real server over a generated review, with `conformance/page-drive.mjs`; it
-  skips without `node` 22.13 or later and `google-chrome-stable` or
-  `chromium`, and outside a checkout. It builds each conformance fixture
-  with this backend (`conformance/README.md`, "Fixtures") and serves it with
-  `scripts/review-helper-perl serve`; see that section to run the drive by
-  hand (the checks add feedback and close the review). The drive fails
-  itself after `REVIEW_HELPER_E2E_TIMEOUT` seconds (default 180); the test
-  notes how long it took. Its whole-page wheel check runs only when
-  `AUTHOR_TESTING` is set and not 0 (`agent-test-lock` sets it).
 - `t/integration/cli-conformance.t` runs the CLI conformance checks
   (`conformance/cli/`) against this checkout's `review-helper-perl`, through
   the dispatcher; it skips without `node`, and outside a checkout.
+- `t/integration/page-drive.t` builds the page drive's fixture
+  (`conformance/fixtures.mjs`), serves it with this checkout's
+  `review-helper-perl` and runs `conformance/page-drive.mjs` against it; it
+  skips without node 22 or later, without Chrome or Chromium, and outside a
+  checkout. `REVIEW_HELPER_E2E_TIMEOUT` sets its time limit.
 - `t/integration/dispatcher.t` tests `scripts/review-helper` with fake
   implementations on `PATH`.
 
@@ -70,10 +65,10 @@ perl agent_scripts/audit-test-layout --mode strict --namespace Review::Helper \
 
 ## Changes
 
-`Changes` holds a single "Initial release" entry until the first release.
-Add entries only after it: `Changes` tells people upgrading between
-releases what changed, and nothing before the first release is meaningful
-to them.
+`Changes` tells people upgrading between releases what changed. Each entry
+under `{{$NEXT}}` says what differs from the last release: something added
+and removed again before the next release gets no entry, and an entry is
+rewritten when later work changes what it describes.
 
 ---
 

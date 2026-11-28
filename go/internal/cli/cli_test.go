@@ -1,0 +1,291 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"net"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/exodist/Review-Helper/go/internal/testrepo"
+)
+
+func run(t *testing.T, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	code = Run(context.Background(), args, &out, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+func TestParseOptions(t *testing.T) {
+	type bound struct {
+		body, rev text
+		hosts     texts
+		open      toggle
+		cmd       text
+	}
+	tests := []struct {
+		name     string
+		args     []string
+		wantRest []string
+		want     bound
+		wantErr  string
+	}{
+		{name: "options anywhere", args: []string{"r", "--body", "x", "y", "--rev=HEAD"},
+			wantRest: []string{"r", "y"}, want: bound{body: text{"x", true}, rev: text{"HEAD", true}}},
+		{name: "-- ends them", args: []string{"a", "--", "--b"}, wantRest: []string{"a", "--b"}},
+		{name: "a lone - is an argument that ends them", args: []string{"a", "-", "--body", "x"},
+			wantRest: []string{"a", "-", "--body", "x"}},
+		{name: "a value may start with -", args: []string{"--body", "-x"}, want: bound{body: text{"-x", true}}},
+		{name: "an empty value is given", args: []string{"--body="}, want: bound{body: text{"", true}}},
+		{name: "repeatable", args: []string{"--allow-host", "a", "--allow-host=b"}, want: bound{hosts: texts{"a", "b"}}},
+		{name: "a toggle", args: []string{"--open"}, want: bound{open: true}},
+		{name: "a toggle takes no value", args: []string{"--open=yes"}, wantErr: "'--open' takes no value"},
+		{name: "unknown", args: []string{"--bogus"}, wantErr: "'--bogus' is not a valid option"},
+		{name: "one dash", args: []string{"-body", "x"}, wantErr: "'-body' is not a valid option"},
+		{name: "a value is needed", args: []string{"--body"}, wantErr: "'--body' needs a value"},
+		{name: "text is UTF-8", args: []string{"--body", "caf\xe9"}, wantErr: "the value of --body is not valid UTF-8"},
+		{name: "a command is taken as given", args: []string{"--cmd", "caf\xe9"}, want: bound{cmd: text{"caf\xe9", true}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got bound
+			opts := []option{
+				{name: "body", value: &got.body},
+				{name: "rev", value: &got.rev},
+				{name: "allow-host", value: &got.hosts},
+				{name: "open", value: &got.open},
+				{name: "cmd", value: &got.cmd, asGiven: true},
+			}
+			rest, err := parseOptions(opts, tt.args)
+			if tt.wantErr != "" {
+				if err == nil || err.Error() != tt.wantErr {
+					t.Fatalf("error %v, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(rest, tt.wantRest) {
+				t.Errorf("rest %q, want %q", rest, tt.wantRest)
+			}
+			if got.body != tt.want.body || got.rev != tt.want.rev || got.open != tt.want.open || got.cmd != tt.want.cmd || !slices.Equal(got.hosts, tt.want.hosts) {
+				t.Errorf("bound %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestHelp(t *testing.T) {
+	code, _, stderr := run(t)
+	if code != 1 || !strings.HasPrefix(stderr, "Usage: review-helper <command>") ||
+		!strings.Contains(stderr, "Commands: check, comment, note, serve, skills, unflag, version\n") {
+		t.Errorf("no arguments: %d %q", code, stderr)
+	}
+	for _, args := range [][]string{{"help"}, {"--help"}, {"help", "nope"}} {
+		if code, stdout, _ := run(t, args...); code != 0 || !strings.Contains(stdout, "Commands: check,") {
+			t.Errorf("%q: %d %q", args, code, stdout)
+		}
+	}
+	for _, args := range [][]string{{"help", "note"}, {"note", "--help"}, {"note", "r", "-h"}} {
+		code, stdout, _ := run(t, args...)
+		if code != 0 || !strings.HasPrefix(stdout, "Usage: review-helper note REVIEW") ||
+			!regexp.MustCompile(`(?m)^  --sentence +One sentence`).MatchString(stdout) {
+			t.Errorf("%q: %d %q", args, code, stdout)
+		}
+	}
+	if _, stdout, _ := run(t, "--bogus", "--help"); !strings.HasPrefix(stdout, "Usage: review-helper serve") {
+		t.Errorf("a first argument that is no command means serve: %q", stdout)
+	}
+}
+
+func TestErrors(t *testing.T) {
+	dir := testrepo.New(t)
+	testrepo.Commit(t, dir, "Start", map[string]*string{"a.txt": testrepo.Text("one\n")})
+	testrepo.Review(t, dir, "r", `{"head":"main"}`)
+	t.Chdir(dir)
+
+	tests := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"check", "--bogus"}, "review-helper check: '--bogus' is not a valid option\n"},
+		{[]string{"check", "a", "b"}, "review-helper check: usage: review-helper check REVIEW\n"},
+		{[]string{"note", "r", "--sentence", "caf\xe9"}, "review-helper note: the value of --sentence is not valid UTF-8\n"},
+		{[]string{"nope"}, "review-helper serve: no review 'nope': " + filepath.Join(dir, "reviews", "nope") + " has no review.json\n"},
+		{[]string{"serve", "r", "--port", "x"}, "review-helper serve: invalid port 'x'\n"},
+		{[]string{"serve", "r", "--port", "1", "--port-command", "echo 2"}, "review-helper serve: give --port or --port-command, not both\n"},
+		{[]string{"serve", "r", "--port-command", "false"}, "review-helper serve: port command 'false' failed with exit code 1\n"},
+	}
+	for _, tt := range tests {
+		code, stdout, stderr := run(t, tt.args...)
+		if code != 1 || stdout != "" || stderr != tt.want {
+			t.Errorf("%q: %d %q %q, want 1 and %q", tt.args, code, stdout, stderr, tt.want)
+		}
+	}
+}
+
+func TestCommands(t *testing.T) {
+	dir := testrepo.New(t)
+	testrepo.Commit(t, dir, "Start", map[string]*string{"a.txt": testrepo.Text("one\ntwo\n")})
+	testrepo.Review(t, dir, "r", `{"head":"main"}`)
+	t.Chdir(dir)
+	t.Setenv("REVIEW_HELPER_REVIEWER", "")
+
+	id := regexp.MustCompile(`^[0-9a-f-]{36}\n$`)
+	code, flag, stderr := run(t, "note", "r", "--flag", "red", "--path", "a.txt", "--rev", "HEAD", "--lines", "1-2", "--sentence", "Hmm.")
+	if code != 0 || !id.MatchString(flag) {
+		t.Fatalf("note: %d %q %q", code, flag, stderr)
+	}
+	flag = strings.TrimSpace(flag)
+	code, out, stderr := run(t, "comment", "r", "--note", flag, "--body", "Why?")
+	if code != 0 || !id.MatchString(out) {
+		t.Fatalf("comment: %d %q %q", code, out, stderr)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "reviews", "r", "discussion", strings.TrimSpace(out)+".json"))
+	if err != nil || !strings.Contains(string(data), `"author": "Tester <tester@example.com>"`) {
+		t.Errorf("by the repository user: %s %v", data, err)
+	}
+	if code, out, _ := run(t, "unflag", "r", flag, "--reason", "Fixed."); code != 0 || out != "unflagged, 1 thread(s) archived\n" {
+		t.Errorf("unflag: %d %q", code, out)
+	}
+	if code, out, _ := run(t, "check", "r"); code != 0 || out != "ok\n1 changed text file contents, 1 of which has no breakdown (not needed, or not written yet)\n" {
+		t.Errorf("check: %d %q", code, out)
+	}
+	testrepo.Write(t, dir, "reviews/r/notes/n1.json", `{"sentence":""}`)
+	testrepo.Write(t, dir, "reviews/r/notes/n2.json", `{`)
+	code, out, stderr = run(t, "check", "r")
+	want := "review-helper check: notes/n1.json: 'sentence' must be a non-empty string\nnotes/n2.json: is not valid JSON\n2 problem(s) in " + filepath.Join(dir, "reviews", "r") + "\n"
+	if code != 1 || out != "" || stderr != want {
+		t.Errorf("check with problems: %d %q %q\nwant %q", code, out, stderr, want)
+	}
+	if code, out, _ := run(t, "version"); code != 0 || !regexp.MustCompile(`^standard 2\nimplementation Review-Helper-Go \S+\n$`).MatchString(out) {
+		t.Errorf("version: %d %q", code, out)
+	}
+}
+
+func TestLinesPastTheEnd(t *testing.T) {
+	dir := testrepo.New(t)
+	testrepo.Commit(t, dir, "Start", map[string]*string{"a.txt": testrepo.Text("one\ntwo\n")})
+	testrepo.Review(t, dir, "r", `{"head":"main"}`)
+	testrepo.Write(t, dir, "wip.txt", "one\ntwo\nthree\n")
+	t.Chdir(dir)
+	t.Setenv("REVIEW_HELPER_REVIEWER", "Tess")
+
+	tests := []struct {
+		name    string
+		args    []string
+		wantErr string // "" when it is written
+	}{
+		{"a note's last line", []string{"note", "r", "--path", "a.txt", "--rev", "HEAD", "--lines", "2", "--sentence", "S."}, ""},
+		{"a note past the end", []string{"note", "r", "--path", "a.txt", "--rev", "HEAD", "--lines", "1,3", "--sentence", "S."}, "line 3 is past the end of 'a.txt' at 'HEAD', which has 2 line(s)"},
+		{"a note past the working tree's end", []string{"note", "r", "--path", "wip.txt", "--lines", "2-4", "--sentence", "S."}, "line 4 is past the end of 'wip.txt', which has 3 line(s)"},
+		{"a comment on the working tree", []string{"comment", "r", "--path", "wip.txt", "--lines", "3", "--body", "B."}, ""},
+		{"a comment past the end", []string{"comment", "r", "--path", "a.txt", "--rev", "HEAD", "--lines", "5", "--body", "B."}, "line 5 is past the end of 'a.txt'"},
+		{"a comment past the working tree's end", []string{"comment", "r", "--path", "wip.txt", "--lines", "4", "--body", "B."}, "line 4 is past the end of 'wip.txt'"},
+		{"a reply to no comment", []string{"comment", "r", "--parent", "nope", "--body", "B."}, "no comment 'nope' to reply to"},
+		{"a comment on no note", []string{"comment", "r", "--note", "nope", "--body", "B."}, "no note 'nope'"},
+	}
+	count := func() int {
+		n := 0
+		for _, sub := range []string{"notes", "discussion"} {
+			entries, _ := os.ReadDir(filepath.Join(dir, "reviews", "r", sub))
+			n += len(entries)
+		}
+		return n
+	}
+	for _, tt := range tests {
+		before := count()
+		code, out, stderr := run(t, tt.args...)
+		if tt.wantErr == "" {
+			if code != 0 || count() != before+1 {
+				t.Errorf("%s: %d %q %q; want one record written", tt.name, code, out, stderr)
+			}
+			continue
+		}
+		if code == 0 || out != "" || !strings.Contains(stderr, tt.wantErr) || count() != before {
+			t.Errorf("%s: %d %q %q; want %q, and nothing written", tt.name, code, out, stderr, tt.wantErr)
+		}
+	}
+}
+
+func TestUnbrokenLine(t *testing.T) {
+	tests := []struct {
+		contents, unbroken int
+		want               string
+	}{
+		{1, 1, "1 changed text file contents, 1 of which has no breakdown (not needed, or not written yet)"},
+		{3, 2, "3 changed text file contents, 2 of which have no breakdown (not needed, or not written yet)"},
+		{5, 0, "5 changed text file contents, 0 of which have no breakdown (not needed, or not written yet)"},
+	}
+	for _, tt := range tests {
+		if got := unbrokenLine(tt.contents, tt.unbroken); got != tt.want {
+			t.Errorf("unbrokenLine(%d, %d) = %q, want %q", tt.contents, tt.unbroken, got, tt.want)
+		}
+	}
+}
+
+func TestPortCommand(t *testing.T) {
+	tests := []struct {
+		command string
+		want    int
+		wantErr string
+	}{
+		{command: "echo 8124", want: 8124},
+		{command: "  echo   8125  ", want: 8125},
+		{command: "echo eighty", wantErr: "port command 'echo eighty' printed 'eighty', not a port number"},
+		{command: "echo 70000", wantErr: "printed '70000', not a port number"},
+		{command: "echo ${IFS}8123", wantErr: "printed '${IFS}8123', not a port number"},
+		{command: "false", wantErr: "failed with exit code 1"},
+		{command: "/no/such/command", wantErr: "cannot run port command '/no/such/command': "},
+	}
+	for _, tt := range tests {
+		got, err := runPortCommand(tt.command, &bytes.Buffer{})
+		if tt.wantErr != "" {
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("%q: %v, want %q", tt.command, err, tt.wantErr)
+			}
+		} else if err != nil || got != tt.want {
+			t.Errorf("%q = %d, %v; want %d", tt.command, got, err, tt.want)
+		}
+	}
+
+	t.Setenv("REVIEW_HELPER_PORT_COMMAND", "echo 8126")
+	for _, tt := range []struct {
+		c    serveCmd
+		want int
+	}{
+		{serveCmd{}, 8126},
+		{serveCmd{port: text{"8123", true}}, 8123},
+		{serveCmd{portCommand: text{"echo 8127", true}}, 8127},
+	} {
+		if got, err := tt.c.pickPort(&bytes.Buffer{}); err != nil || got != tt.want {
+			t.Errorf("pickPort = %d, %v; want %d", got, err, tt.want)
+		}
+	}
+}
+
+func TestServeURLs(t *testing.T) {
+	addr := func(ip string) *net.TCPAddr { return &net.TCPAddr{IP: net.ParseIP(ip), Port: 80} }
+	tests := []struct {
+		listen, bound string
+		want          []string
+	}{
+		{"localhost", "127.0.0.1", []string{"http://127.0.0.1:80/"}},
+		{"::1", "::1", []string{"http://[::1]:80/"}},
+		{"dev1", "10.0.0.1", []string{"http://dev1:80/"}},
+		{"fe80::1", "fe80::1", []string{"http://[fe80::1]:80/"}},
+		{"0.0.0.0", "0.0.0.0", []string{"http://host.example.com:80/", "http://127.0.0.1:80/"}},
+		{"::", "::", []string{"http://host.example.com:80/", "http://[::1]:80/"}},
+	}
+	for _, tt := range tests {
+		if got := serveURLs(tt.listen, addr(tt.bound), "host.example.com"); !slices.Equal(got, tt.want) {
+			t.Errorf("serveURLs(%s, %s) = %q, want %q", tt.listen, tt.bound, got, tt.want)
+		}
+	}
+}

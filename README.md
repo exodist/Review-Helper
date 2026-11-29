@@ -110,7 +110,7 @@ replaced or added to on its own.
 |---|---|---|
 | **The review page** (`ux/`) | The web app you review in. One page for everyone: it talks only to the HTTP API and knows nothing about the server behind it. | One, plain JavaScript, CSS and HTML |
 | **Backends** (`perl/`, `go/`) | Each is a pair: the web server that hosts the page and its HTTP API, and the `review-helper` command line the agents use. `bin/review-helper` runs whichever backend is installed (`REVIEW_HELPER_IMPL` picks one; `review-helper --which` lists them). | Perl, the reference implementation (a Plack app, the CPAN distribution `Review-Helper`); Go, a single binary |
-| **Language plugins** | What one language needs: which files are in it, how they are highlighted, how their documentation renders and links, and how an agent breaks a file into subs and their docs. | Specified and approved, not yet built (`standards/PLUGINS.md`); for now Perl, JavaScript and Markdown are built in, as `LANGUAGES.md` describes |
+| **Language plugins** | What one language needs: which files are in it, how they are highlighted, how their documentation renders and links, and how an agent breaks a file into subs and their docs. | Specified and approved (`standards/PLUGINS.md`), being built: every language Review Helper knows is a plugin in `languages/`, and both backends take file kinds from the plugins, yours (`~/.config/review-helper/languages`) included; rendering and links for Perl, JavaScript and Markdown are still built in, as `LANGUAGES.md` describes |
 | **Agent skills** (`skills/`) | Teach an agent to keep a review while it works, bring it up to date, review a whole project, and answer your comments, using the command line. | Four: `review-notes`, `review-build`, `review-project`, `review-feedback`, for Claude Code and Codex |
 | **The standard** (`standards/`) | The contract between them: a review's files (`FORMAT.md`), the command line (`CLI.md`), the HTTP API (`API.md`). | Version 2 |
 | **Conformance** (`conformance/`) | Checks any backend runs to show it meets the standard: the command line and API, and the page driven in a real browser. | Both backends pass them |
@@ -125,8 +125,9 @@ are never used by the standard, so extensions there cannot collide with it.
   Review Helper a language it does not know yet, or more of one it half
   knows. A plugin is files and small programs in any language, not backend
   code, so it works with every backend. `LANGUAGES.md` lists the features a
-  language can have; `standards/PLUGINS.md` is the plugin format, still a
-  draft.
+  language can have; `standards/PLUGINS.md` is the plugin format, approved
+  and partly built (its status table says which parts);
+  `review-helper languages` lists the plugins loaded.
 - **A backend** in your own language, if neither Perl nor Go suits you:
   implement `standards/`, serve `ux/` and ship `skills/`, and check it with
   `conformance/`. Name its command `review-helper-<impl>` and
@@ -147,6 +148,7 @@ skills. Every backend needs git and a web browser.
 | `standards/` | The open standards: the review format, the HTTP API between page and server, and the command-line interface |
 | `ux/` | The review page (JavaScript, CSS, HTML), usable with any backend |
 | `skills/` | Agent skills: keep a review while working, bring it up to date, act on comments, review a whole project |
+| `languages/` | The language plugins every backend ships, one directory per language |
 | `perl/` | The Perl backend, the reference implementation |
 | `go/` | The Go backend, a single binary |
 | `conformance/` | Tests any backend can run to check it meets the standards |

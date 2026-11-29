@@ -413,10 +413,8 @@ sub _check_first_line($self, $at, $block, $lines) {
 sub _is_text($self, $blob, $path) {
     my $vcs = $self->{+STORE}->vcs;
     return 0 unless $vcs->has_blob($blob);
-    my $bytes   = $vcs->blob($blob);
-    my ($first) = split /\n/, $bytes, 2;
-    return 0 if Review::Helper::Kind->kind_for($path, $first) eq 'image';
-    return index(substr($bytes, 0, 8000), "\0") < 0 ? 1 : 0;
+    return 0 if Review::Helper::Kind->is_image($path);
+    return Review::Helper::Kind->is_binary($vcs->blob($blob)) ? 0 : 1;
 }
 
 sub _blob_lines($self, $blob) {

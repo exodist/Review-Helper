@@ -1,5 +1,5 @@
-// Command gen copies the repository's shared files (the page, the skills and
-// the standards) into files/ beside this package, so share.go can embed them:
+// Command gen copies the repository's shared files (the page, the skills, the
+// standards and the shipped language plugins) into files/ beside this package, so share.go can embed them:
 // go:embed reads no symlinks and nothing outside the module. The copies are
 // gitignored and remade on every run (go generate, or make go).
 package main
@@ -12,7 +12,7 @@ import (
 )
 
 // What the binary serves or ships, relative to the repository root.
-var shared = []string{"ux/html", "ux/css", "ux/js", "skills", "standards"}
+var shared = []string{"ux/html", "ux/css", "ux/js", "skills", "standards", "languages"}
 
 func main() {
 	// It removes ./files, so it runs only beside share.go, as go generate

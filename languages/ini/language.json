@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "name": "ini",
+  "title": "INI",
+  "highlighter": {
+    "hljs": "ini"
+  }
+}

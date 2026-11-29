@@ -112,26 +112,26 @@ test('records that do not parse are left out; the guide and seen marks are given
     });
 });
 
-test('GET /api/tree lists every file, and with a base what changed', { timeout: TIMEOUT }, async () => {
+test('GET /api/tree lists every file with its kind, and with a base what changed', { timeout: TIMEOUT }, async () => {
     const s = setUp();
     const blob = p => blobAt(s.dir, s.head, p);
     await withServer(s.dir, ['serve', 'r'], async url => {
         const changed = ok(await get(url, `api/tree?rev=${s.head}&base=${s.start}`), 'tree with a base');
         assert.deepEqual([changed.rev, changed.base], [s.head, s.start]);
         assert.deepEqual(changed.files, [
-            { path: 'README', blob: blob('README') },
-            { path: 'bin.dat', blob: blob('bin.dat'), status: 'A' },
+            { path: 'README', blob: blob('README'), kind: 'text' },
+            { path: 'bin.dat', blob: blob('bin.dat'), kind: 'text', status: 'A' },
             { path: 'gone.txt', status: 'D' },
-            { path: 'img.png', blob: blob('img.png'), status: 'A' },
-            { path: 'lib/a.txt', blob: blob('lib/a.txt'), status: 'M' },
-            { path: 'lib/new.txt', blob: blob('lib/new.txt'), status: 'R', old_path: 'lib/old.txt' },
-            { path: 'page.html', blob: blob('page.html'), status: 'A' },
+            { path: 'img.png', blob: blob('img.png'), kind: 'image', status: 'A' },
+            { path: 'lib/a.txt', blob: blob('lib/a.txt'), kind: 'text', status: 'M' },
+            { path: 'lib/new.txt', blob: blob('lib/new.txt'), kind: 'text', status: 'R', old_path: 'lib/old.txt' },
+            { path: 'page.html', blob: blob('page.html'), kind: 'html', status: 'A' },
         ]);
 
         const named = ok(await get(url, 'api/tree?rev=topic'), 'tree by a branch name, without a base');
         assert.deepEqual([named.rev, named.base], [s.head, null], 'revisions are given by their full ids');
-        assert.deepEqual(named.files.map(f => [f.path, f.blob, f.status]),
-            changed.files.filter(f => f.status !== 'D').map(f => [f.path, f.blob, undefined]));
+        assert.deepEqual(named.files.map(f => [f.path, f.blob, f.kind, f.status]),
+            changed.files.filter(f => f.status !== 'D').map(f => [f.path, f.blob, f.kind, undefined]));
 
         errorOf(await get(url, 'api/tree'), 400, 'no rev');
         errorOf(await get(url, 'api/tree?rev=no-such-revision'), 404, 'an unknown revision');

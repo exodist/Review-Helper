@@ -57,11 +57,12 @@ ok(-f "$review/review.json", 'the fixture has its review');
 
 # Serve it with this checkout's backend, from inside the repository.
 {
-    # A developer's own settings must not pick this server's port, address or
-    # reviewer.
+    # A developer's own settings must not pick this server's port, address,
+    # reviewer or language plugins.
     delete local $ENV{REVIEW_HELPER_PORT_COMMAND};
     delete local $ENV{REVIEW_HELPER_LISTEN};
     local $ENV{REVIEW_HELPER_REVIEWER} = $reviewer;
+    local $ENV{XDG_CONFIG_HOME}        = tempdir(CLEANUP => 1);
     my $back = getcwd();
     chdir($repo) or die "Cannot enter $repo: $!";
     $pid = open($server, '-|', $^X, (map { "-I$_" } @inc), $command, 'serve', 'fixture') // die "Cannot run the server: $!";

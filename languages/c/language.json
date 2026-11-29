@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "name": "c",
+  "title": "C",
+  "highlighter": {
+    "hljs": "c"
+  }
+}

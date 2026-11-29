@@ -235,6 +235,10 @@ subtest file => sub {
     is($repo->blob($blob), "one\ntwo\nthree\n", 'the content of a blob');
     like(dies { $repo->blob('0' x 40) }, qr/No content with id/, 'no such blob');
 
+    my $bin = $repo->file_id($root, 'img.bin');
+    is($repo->blob_heads([$blob, $bin, '0' x 40, 'nope'], 5), {$blob => "one\nt", $bin => "\0\1\2"}, 'the start of each content, read in one run; unknown ids left out');
+    is($repo->blob_heads([],                              5), {},                                    'none asked, none read');
+
     TestRepo::write_file($dir, 'wip.txt', "work in progress\n");
     my $wip = $repo->hash_file('wip.txt');
     ok($repo->has_blob($wip), 'an uncommitted file is stored');

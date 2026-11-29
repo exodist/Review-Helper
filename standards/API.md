@@ -135,12 +135,12 @@ The review: what it covers, and every record in it.
 Every file at revision `R`; with `B`, what changed between `B` and `R`:
 
     { "rev": "<REV>", "base": "<REV or null>",
-      "files": [ { "path": "lib/Foo.pm", "blob": "<blob>", "status": "M" },
-                 { "path": "lib/New.pm", "blob": "<blob>", "status": "R", "old_path": "lib/Old.pm" },
+      "files": [ { "path": "lib/Foo.pm", "blob": "<blob>", "kind": "perl", "status": "M" },
+                 { "path": "lib/New.pm", "blob": "<blob>", "kind": "perl", "status": "R", "old_path": "lib/Old.pm" },
                  { "path": "lib/Gone.pm", "status": "D" },
-                 { "path": "README", "blob": "<blob>" } ] }
+                 { "path": "README", "blob": "<blob>", "kind": "text" } ] }
 
-Files sorted by path. `blob` is the content's id at `R` (a deleted file has none). With `base`, a changed file has `status` `A`, `M`, `R`
+Files sorted by path. `blob` is the content's id at `R` (a deleted file has none), and `kind` its kind, as in `GET /api/file` ("File kinds"). With `base`, a changed file has `status` `A`, `M`, `R`
 (with `old_path`) or `D` (a file deleted since `base`, listed too); an
 unchanged one has none. `R` and `B` may be any revision names; 400 without
 `rev`, 404 for an unknown revision.
@@ -159,8 +159,8 @@ diff between them:
 
 - `blob` is null when the file is not at `R` (deleted); `old` is there only
   with `base`, its `blob` null when the file was not at `B` (added).
-- `kind` is the file's kind (by extension, name, or `#!` line); `binary` true
-  when a NUL byte is in its first 8000 bytes. A binary file or an image has
+- `kind` is the file's kind ("File kinds", below); `binary` true when a NUL
+  byte is in its first 8000 bytes. A binary file or an image has
   no `content`, `breakdown` or `docs`; fetch it from `/api/content`.
 - `content` is the text, decoded as UTF-8 with replacements.
 - `breakdown` is the blob's breakdown ([FORMAT.md](FORMAT.md)), or null,
@@ -207,6 +207,31 @@ diff between them:
 `B`) names no file at either revision, a directory or a submodule included;
 500 when the VCS fails otherwise.
 
+### File kinds
+
+A file's **kind** names its language: the name of the language plugin
+([PLUGINS.md](PLUGINS.md)) whose claims it matches, or one of the core
+kinds `image` and `text`. A backend picks it from the plugins it loaded:
+
+1. `image` when the file's extension (after its last `.`, in any case) is
+   `png`, `jpg`, `jpeg`, `gif`, `webp`, `bmp` or `ico`;
+2. else the plugin claiming the file's name (its path's last segment,
+   compared without regard to ASCII case);
+3. else the plugin claiming an extension the name ends with, the longest
+   when several do, compared without regard to ASCII case;
+4. else, for a file that is not binary, the plugin claiming the program its
+   first line runs when it starts with `#!` (through `env`, the first word
+   after it not starting with `-` and holding no `=`; a trailing run of
+   digits and `.` left out, so `perl5.36` is `perl`);
+5. else `text`.
+
+[PLUGINS.md](PLUGINS.md) sections 4 and 7 say what each plugin claims and
+how plugins of different sets combine. The page and the reviews written so
+far depend on the kinds of the shipped plugins keeping their names: `perl`,
+`javascript`, `typescript`, `markdown`, `css`, `html`, `xml`, `shell`,
+`sql`, `json`, `yaml`, `ini`, `toml`, `python`, `ruby`, `go`, `rust`, `c`,
+`cpp`, `java`, `makefile`, `dockerfile` and `diff`.
+
 ### `GET /api/content/REV/PATH`
 
 A file's raw bytes at a revision: an image content type by extension
@@ -215,6 +240,41 @@ A file's raw bytes at a revision: an image content type by extension
 is in its first 8000 bytes. 404 for an unsafe path (as for `/static`) or a
 file not at that revision. Content fetches name a revision and a path, never
 a location on disk, so a backend without a checkout can serve them.
+
+### `GET /api/languages`
+
+The language plugins the server loaded ([PLUGINS.md](PLUGINS.md)), for the
+page:
+
+    { "format": 1,
+      "languages": [
+        { "name": "perl", "set": "shipped",
+          "files": { "extensions": [".pm", ".pl", ".t", ".psgi", ".pod"], "interpreters": ["perl"] },
+          "manifest": { "format": 1, "name": "perl", "title": "Perl", "highlighter": { "hljs": "perl" }, ... },
+          "render": null, "data_only": false } ],
+      "problems": [ "shell-extra (user): claims .sh, which shell claims too" ] }
+
+- `format` is the plugin format version ([PLUGINS.md](PLUGINS.md), section
+  8).
+- `languages` holds each loaded plugin, sorted by name: `name`; `set`, where
+  it came from (`user` or `shipped`; no path on disk is sent); `files`, the
+  claims it keeps once the sets are combined, in the shape of its
+  `files.json`, with only the fields it has claims in; `manifest`, its
+  `language.json` as written; `render`, `available` or `unavailable` when
+  the manifest has a render command (whether it can run where the server
+  runs, [PLUGINS.md](PLUGINS.md) section 6.3), else null; `data_only`,
+  `false`.
+- `problems` are the load errors, claim conflicts, unknown highlighter
+  names and render commands that cannot run, for people; their wording may
+  differ between backends.
+
+### `GET /languages/NAME/FILE`
+
+A file of the loaded plugin `NAME`: its manifest's `page` module, or its
+`highlighter.grammar` file, `FILE` being the path the manifest names. Sent
+as `text/javascript; charset=utf-8`, a grammar ending `.json` as
+`application/json; charset=utf-8`. Any other file, a plugin not loaded, and
+a path as `/static` refuses, are 404.
 
 ### `POST /api/comment`
 

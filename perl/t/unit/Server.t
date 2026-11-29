@@ -3,16 +3,21 @@ use v5.36;
 use Test2::V0;
 use lib 't/lib';
 
+use File::Temp qw/tempdir/;
 use HTTP::Request::Common qw/GET POST/;
 use Plack::Test;
 
 use TestRepo qw/make_repo commit_file make_review write_file/;
+use Review::Helper::Languages;
 use Review::Helper::Server;
 use Review::Helper::Store;
 use Review::Helper::VCS;
 use Review::Helper::Util qw/json_encode json_decode/;
 
 my $HOST = 'http://127.0.0.1:5000';
+
+# The user's own language plugins stay out.
+$ENV{XDG_CONFIG_HOME} = tempdir(CLEANUP => 1);
 
 my $FOO_V1 = join '' => map { "$_\n" } 'package Foo;', 'use v5.36;', '', 'sub new ($class) {', '    return bless {}, $class;', '}', '', q{sub name ($self) { 'foo' }}, '', '1;';
 my $FOO_V2 = join '' => map { "$_\n" } 'package Foo;', 'use v5.36;', '', 'sub new ($class) {', '    return bless {}, $class;', '}', '', q{sub name ($self) { 'bar' }}, '',
@@ -249,18 +254,19 @@ subtest review => sub {
 };
 
 subtest tree => sub {
-    is(get_json("/api/tree?rev=$c2")->{files}, [map { +{path => $_, blob => $vcs->file_id($c2, $_)} } qw{README data.bin lib/Foo.pm notes.txt share/logo.png}], 'as it is: every file with its content id, no status');
+    my %kinds = (README => 'text', 'data.bin' => 'text', 'lib/Foo.pm' => 'perl', 'notes.txt' => 'text', 'share/logo.png' => 'image');
+    is(get_json("/api/tree?rev=$c2")->{files}, [map { +{path => $_, blob => $vcs->file_id($c2, $_), kind => $kinds{$_}} } sort keys %kinds], 'as it is: every file with its content id and kind, no status');
 
     my $delta = get_json("/api/tree?rev=$c2&base=$c0");
     is(
         $delta->{files},
         [
-            {path => 'README',         blob   => D()},
-            {path => 'data.bin',       blob   => D()},
+            {path => 'README',         blob   => D(), kind => 'text'},
+            {path => 'data.bin',       blob   => D(), kind => 'text'},
             {path => 'gone.txt',       status => 'D'},
-            {path => 'lib/Foo.pm',     blob   => D(), status => 'A'},
-            {path => 'notes.txt',      blob   => D(), status => 'A'},
-            {path => 'share/logo.png', blob   => D(), status => 'A'},
+            {path => 'lib/Foo.pm',     blob   => D(), kind => 'perl',  status => 'A'},
+            {path => 'notes.txt',      blob   => D(), kind => 'text',  status => 'A'},
+            {path => 'share/logo.png', blob   => D(), kind => 'image', status => 'A'},
         ],
         'the delta: what changed since the base, deleted files too',
     );
@@ -270,6 +276,60 @@ subtest tree => sub {
     is(request(GET "$HOST/api/tree")->code,           400, 'needs a revision');
     is(request(GET "$HOST/api/tree?rev=nope")->code,  404, 'an unknown revision');
     is(request(GET "$HOST/api/tree?rev=--all")->code, 400, 'not an option');
+};
+
+subtest languages => sub {
+    my $user = tempdir(CLEANUP => 1);
+    write_file($user, 'tool/files.json',    json_encode({names  => ['Toolfile'], interpreters => ['tool']}));
+    write_file($user, 'tool/language.json', json_encode({format => 1, name => 'tool', title => 'Tool', page => 'page.js', highlighter => {grammar => 'g.json'}}));
+    write_file($user, 'tool/page.js',       "export const pageApi = 1;\n");
+    write_file($user, 'tool/g.json',        "{}\n");
+    write_file($user, 'tool/notes.txt',     "not served\n");
+    my $languages = Review::Helper::Languages->new(user_dirs => [$user]);
+
+    my $repo = make_repo();
+    commit_file(
+        $repo, 'Scripts',
+        'bin/run'   => "#!/usr/bin/env perl\nprint 1;\n",
+        'bin/same'  => "#!/usr/bin/env perl\nprint 1;\n",
+        'bin/build' => "#!/usr/bin/tool\n",
+        'bin/blob'  => "#!/bin/sh\n\0",
+        'Toolfile'  => "x\n",
+        'lib/A.pm'  => "package A;\n",
+        'logo.png'  => 'png',
+    );
+    make_review($repo, 'r', head => 'main');
+    my $server = Plack::Test->create(Review::Helper::Server->new(store => Review::Helper::Store->find(Review::Helper::VCS->detect($repo), 'r'), languages => $languages)->to_app);
+    my $get    = sub ($path) { $server->request(GET "$HOST$path") };
+
+    my %kinds = map { ($_->{path} => $_->{kind}) } @{json_decode($get->('/api/tree?rev=HEAD')->content)->{files}};
+    is(
+        \%kinds,
+        {'bin/run' => 'perl', 'bin/same' => 'perl', 'bin/build' => 'tool', 'bin/blob' => 'text', Toolfile => 'tool', 'lib/A.pm' => 'perl', 'logo.png' => 'image'},
+        'each file\'s kind: by name, extension, #! line (not in binary content), else text',
+    );
+
+    my $list = json_decode($get->('/api/languages')->content);
+    my %sets = map { ($_->{name} => $_->{set}) } @{$list->{languages}};
+    is([$list->{format}, $sets{tool}, $sets{perl}, $list->{problems}], [1, 'user', 'shipped', []], 'GET /api/languages: the plugins loaded, and no problems');
+    my ($tool) = grep { $_->{name} eq 'tool' } @{$list->{languages}};
+    is($tool, {name => 'tool', set => 'user', files => {names => ['Toolfile'], interpreters => ['tool']}, manifest => D(), render => undef, data_only => F()}, 'a plugin as the page gets it');
+
+    my %paths = (
+        '/languages/tool/page.js'             => [200, 'text/javascript; charset=utf-8'],
+        '/languages/tool/g.json'              => [200, 'application/json; charset=utf-8'],
+        '/languages/tool/notes.txt'           => [404],
+        '/languages/tool/language.json'       => [404],
+        '/languages/tool/../tool/page.js'     => [404],
+        '/languages/tool/%2e%2e/tool/page.js' => [404],
+        '/languages/tool/'                    => [404],
+        '/languages/nope/page.js'             => [404],
+        '/languages/perl/language.json'       => [404],
+    );
+    for my $path (sort keys %paths) {
+        my $res = $get->($path);
+        is([$res->code, ($res->code == 200 ? $res->content_type . '; charset=utf-8' : ())], $paths{$path}, "GET $path");
+    }
 };
 
 subtest file => sub {

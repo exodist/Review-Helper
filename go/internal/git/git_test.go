@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/exodist/Review-Helper/go/internal/testrepo"
 )
 
 func TestParseRaw(t *testing.T) {
@@ -38,5 +40,29 @@ func TestParseRaw(t *testing.T) {
 		if _, err := parseRaw([]byte(bad)); err == nil {
 			t.Errorf("parseRaw(%q) should fail", bad)
 		}
+	}
+}
+
+func TestBlobHeads(t *testing.T) {
+	dir := testrepo.New(t)
+	testrepo.Commit(t, dir, "Start", map[string]*string{"a.txt": testrepo.Text("one\ntwo\n"), "b.bin": testrepo.Text("\x00\x01"), "empty": testrepo.Text("")})
+	r, err := Find(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := r.IDs("HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	heads, err := r.BlobHeads([]string{ids["a.txt"], ids["b.bin"], ids["empty"], strings.Repeat("0", 40), "nope"}, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]byte{ids["a.txt"]: []byte("one\nt"), ids["b.bin"]: []byte("\x00\x01"), ids["empty"]: {}}
+	if !reflect.DeepEqual(heads, want) {
+		t.Errorf("BlobHeads = %q, want %q", heads, want)
+	}
+	if heads, err := r.BlobHeads(nil, 5); err != nil || len(heads) != 0 {
+		t.Errorf("none asked: %q %v", heads, err)
 	}
 }

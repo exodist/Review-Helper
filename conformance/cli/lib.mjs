@@ -47,6 +47,11 @@ fs.writeFileSync(GIT_CONFIG, [
     '[core]', '\thooksPath = /dev/null', '[init]', '\tdefaultBranch = main', '',
 ].join('\n'));
 
+// The user's own configuration (their language plugins) stays out:
+// XDG_CONFIG_HOME names an empty directory unless a check sets it.
+export const NO_CONFIG = path.join(ROOT, 'config');
+fs.mkdirSync(NO_CONFIG);
+
 // The environment every command runs in. Every REVIEW_HELPER_ setting but
 // REVIEW_HELPER_IMPL is cleared, so the checks set up their own conditions;
 // extra adds to it.
@@ -60,6 +65,7 @@ export function env(extra = {}) {
         GIT_CONFIG_GLOBAL: GIT_CONFIG, GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: ROOT,
         GIT_AUTHOR_NAME: 'Conformance', GIT_AUTHOR_EMAIL: 'conformance@example.com',
         GIT_COMMITTER_NAME: 'Conformance', GIT_COMMITTER_EMAIL: 'conformance@example.com',
+        XDG_CONFIG_HOME: NO_CONFIG,
         ...extra,
     };
 }
@@ -176,8 +182,8 @@ function killGroup(child, signal) {
 }
 
 // Serve a review (args after the dispatcher, as ['serve', REVIEW] or
-// [REVIEW]); resolves to { url, stop } once the first line, the URL, is
-// printed.
+// [REVIEW]); resolves to { url, stop, stderr } once the first line, the
+// URL, is printed. stderr() is what it has printed on standard error so far.
 export function serve(dir, args, extraEnv = {}) {
     return new Promise((resolve, reject) => {
         const child = spawn('sh', [DISPATCHER, ...args], { cwd: dir, env: env(extraEnv), stdio: ['ignore', 'pipe', 'pipe'], detached: true });
@@ -198,7 +204,7 @@ export function serve(dir, args, extraEnv = {}) {
             const nl = out.indexOf('\n');
             if (nl < 0) return;
             clearTimeout(timer);
-            resolve({ url: out.slice(0, nl), stop });
+            resolve({ url: out.slice(0, nl), stop, stderr: () => err });
         });
         gone.then(() => { clearTimeout(timer); reject(new Error(`serve exited before printing a URL: ${err}`)) });
     });

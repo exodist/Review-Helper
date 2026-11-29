@@ -14,6 +14,7 @@ use Sys::Hostname();
 
 use Cwd qw/getcwd/;
 
+use Review::Helper::Languages;
 use Review::Helper::Server;
 use Review::Helper::Store;
 use Review::Helper::VCS;
@@ -51,15 +52,17 @@ sub run($class, $settings, @args) {
     my @hosts = grep { m/\S/ } map { split m/\s*,\s*/ } @{$serve->allow_host // []};
     push @hosts => $class->network_names($listen, $bound) unless $local;
 
-    my $store = Review::Helper::Store->find(Review::Helper::VCS->detect(getcwd()), $which);
-    my $app   = Review::Helper::Server->new(store => $store, reviewer => $serve->reviewer, allow_hosts => \@hosts, token => $token)->to_app;
-    my @urls  = $class->urls($listen, $bound, $socket->sockport);
+    my $store     = Review::Helper::Store->find(Review::Helper::VCS->detect(getcwd()), $which);
+    my $languages = Review::Helper::Languages->new;
+    my $app       = Review::Helper::Server->new(store => $store, languages => $languages, reviewer => $serve->reviewer, allow_hosts => \@hosts, token => $token)->to_app;
+    my @urls      = $class->urls($listen, $bound, $socket->sockport);
     $urls[0] .= "?token=$token" if $token;    # beyond loopback, the first URL is for other machines
 
     STDOUT->autoflush(1);
     print "$_\n" for @urls;
     print STDERR "review-helper: listening on $listen, beyond this machine: anyone with the token URL above can read this review and post comments, and anyone on this machine can without it; keep the URL private.\n"
         unless $local;
+    print STDERR "review-helper serve: $_\n" for @{$languages->problems};
     $class->open_browser($urls[-1]) if $serve->open;
 
     HTTP::Server::PSGI->new(listen_sock => $socket)->run($app);
@@ -242,6 +245,10 @@ as given. When the socket also answers on loopback (a wildcard), the
 loopback URL, without a token, follows. It warns on standard error that
 anyone with the token URL, and anyone on this machine, can read the review
 and post comments.
+
+It loads the language plugins once, at start (L<Review::Helper::Languages>),
+and when it starts serving prints on standard error each load error and
+conflict they have.
 
 C<--allow-host NAME> (repeatable), plus the comma-separated names in the
 C<REVIEW_HELPER_ALLOW_HOSTS> environment variable, are further host names to

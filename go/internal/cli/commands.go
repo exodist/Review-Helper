@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/exodist/Review-Helper/go/internal/check"
+	"github.com/exodist/Review-Helper/go/internal/languages"
 	"github.com/exodist/Review-Helper/go/internal/share"
 	"github.com/exodist/Review-Helper/go/internal/store"
 	"github.com/exodist/Review-Helper/go/internal/version"
@@ -260,6 +261,36 @@ func (c *skillsCmd) run(_ context.Context, out output, args []string) error {
 		return &usageError{c.usage()}
 	}
 	dir, err := share.SkillsDir()
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(out.stdout, dir)
+	return err
+}
+
+// languagesCmd lists the language plugins found, or prints where a loaded
+// one is. The repository set, and the options that read it, are not built
+// yet.
+type languagesCmd struct{}
+
+func (c *languagesCmd) usage() string {
+	return "review-helper languages | review-helper languages path NAME"
+}
+func (c *languagesCmd) options() []option { return nil }
+
+func (c *languagesCmd) run(_ context.Context, out output, args []string) error {
+	switch {
+	case len(args) == 0:
+		_, err := fmt.Fprint(out.stdout, languages.LoadInstalled().Listing())
+		return err
+	case len(args) != 2 || args[0] != "path":
+		return &usageError{c.usage()}
+	}
+	p := languages.LoadInstalled().Lookup(args[1])
+	if p == nil {
+		return fmt.Errorf("no language plugin '%s' is loaded", args[1])
+	}
+	dir, err := p.DiskDir()
 	if err != nil {
 		return err
 	}

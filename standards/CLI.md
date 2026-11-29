@@ -128,7 +128,9 @@ Every implementation provides these, with these options and this output.
 - `serve REVIEW`, and `REVIEW` alone (any first argument that is not a command)
 
     Does: Serve the review page and the HTTP API ([API.md](API.md)) for
-    `REVIEW` until stopped.
+    `REVIEW` until stopped. It loads the language plugins once, when it
+    starts, and prints on standard error each load error and claim
+    conflict they have when it starts serving.
 
     Prints: The page's URL, as its first line.
 
@@ -138,6 +140,43 @@ Every implementation provides these, with these options and this output.
     per skill.
 
     Prints: Their directory.
+
+- `languages`
+
+    Does: List every language plugin found ([PLUGINS.md](PLUGINS.md)),
+    loaded or not: the shipped set and the user set
+    (`$XDG_CONFIG_HOME/review-helper/languages/`, or
+    `~/.config/review-helper/languages/` when `XDG_CONFIG_HOME` is unset or
+    not an absolute path). Runs anywhere, in a repository or not.
+
+    Prints: For each plugin, sorted by name and then the user set before
+    the shipped one, a line `<name> <set> <title>` (`<name> <set>` when its
+    `language.json` gives no title), then lines starting with two spaces:
+
+    - `claims: <claim> ...`, the claims it keeps once the sets are
+      combined, its extensions, then its names, then its interpreters, each
+      as `files.json` lists them, an interpreter written `#!<name>`; no
+      line when it keeps none;
+    - `replaces: <name> <set>` when it replaces a plugin whole (a user
+      plugin replacing the shipped one of its name);
+    - `conflict: <claim> also claimed by <name>`, for each claim it shares
+      with another plugin of its set, which both lose;
+    - `conflict: also in <directory>`, for a name found twice in the user
+      set, neither loaded;
+    - `problem: <message>`, for each load error (the plugin is not loaded),
+      a render command that cannot run (with why), a render `timeout` above
+      60, or a highlighter name the page does not ship.
+
+    The repository set, the `REVIEW` argument and the options that read it
+    ([PLUGINS.md](PLUGINS.md), section 9.2) are not part of the standard
+    yet.
+
+- `languages path NAME`
+
+    Does: Find the directory on disk of the loaded plugin `NAME`. A name no
+    loaded plugin has is an error (exit 1).
+
+    Prints: The directory.
 
 - `version`
 

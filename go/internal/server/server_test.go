@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/exodist/Review-Helper/go/internal/git"
+	"github.com/exodist/Review-Helper/go/internal/languages"
 	"github.com/exodist/Review-Helper/go/internal/podhtml"
 	"github.com/exodist/Review-Helper/go/internal/store"
 	"github.com/exodist/Review-Helper/go/internal/testrepo"
@@ -344,5 +345,78 @@ func TestFileDocs(t *testing.T) {
 				t.Errorf("no docs for a file that is not Perl: %s", b)
 			}
 		})
+	}
+}
+
+func TestLanguages(t *testing.T) {
+	user := t.TempDir()
+	testrepo.Write(t, user, "tool/files.json", `{"names":["Toolfile"],"interpreters":["tool"]}`)
+	testrepo.Write(t, user, "tool/language.json", `{"format":1,"name":"tool","title":"Tool","page":"page.js","highlighter":{"grammar":"g.json"}}`)
+	testrepo.Write(t, user, "tool/page.js", "export const pageApi = 1;\n")
+	testrepo.Write(t, user, "tool/g.json", "{}\n")
+	testrepo.Write(t, user, "tool/notes.txt", "not served\n")
+	langs := languages.Load([]languages.Source{languages.ShippedSource(), languages.DirSource(languages.User, user)}, languages.ShippedHljs())
+	s, dir := newServer(t, Config{Languages: langs})
+	testrepo.Commit(t, dir, "More", map[string]*string{
+		"bin/run":   testrepo.Text("#!/usr/bin/env perl\nprint 1;\n"),
+		"bin/build": testrepo.Text("#!/usr/bin/tool\n"),
+		"bin/same":  testrepo.Text("#!/usr/bin/env perl\nprint 1;\n"),
+		"bin/blob":  testrepo.Text("#!/bin/sh\n\x00"),
+		"Toolfile":  testrepo.Text("x\n"),
+		"lib/A.pm":  testrepo.Text("package A;\n"),
+		"logo.png":  testrepo.Text("png"),
+	})
+
+	res := s.do(request{url: "/api/tree?rev=HEAD"})
+	var tree struct {
+		Files []struct{ Path, Kind string }
+	}
+	if err := json.NewDecoder(res.Body).Decode(&tree); err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[string]string{}
+	for _, f := range tree.Files {
+		kinds[f.Path] = f.Kind
+	}
+	want := map[string]string{
+		"a.txt": "text", "bin/run": "perl", "bin/same": "perl", "bin/build": "tool", "bin/blob": "text",
+		"Toolfile": "tool", "lib/A.pm": "perl", "logo.png": "image",
+	}
+	if !maps.Equal(kinds, want) {
+		t.Errorf("tree kinds %v, want %v", kinds, want)
+	}
+
+	res = s.do(request{url: "/api/languages"})
+	var list languages.Response
+	if err := json.NewDecoder(res.Body).Decode(&list); err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]languages.Set{}
+	for _, l := range list.Languages {
+		names[l.Name] = l.Set
+	}
+	if list.Format != 1 || names["tool"] != languages.User || names["perl"] != languages.Shipped || len(list.Problems) != 0 {
+		t.Errorf("GET /api/languages: %+v", list)
+	}
+
+	tests := []struct {
+		url, contentType string
+		want             int
+	}{
+		{"/languages/tool/page.js", "text/javascript; charset=utf-8", 200},
+		{"/languages/tool/g.json", "application/json; charset=utf-8", 200},
+		{"/languages/tool/notes.txt", "", 404},
+		{"/languages/tool/language.json", "", 404},
+		{"/languages/tool/../tool/page.js", "", 404},
+		{"/languages/tool/%2e%2e/tool/page.js", "", 404},
+		{"/languages/tool/", "", 404},
+		{"/languages/nope/page.js", "", 404},
+		{"/languages/perl/language.json", "", 404},
+	}
+	for _, tt := range tests {
+		res := s.do(request{url: tt.url})
+		if res.StatusCode != tt.want || (tt.contentType != "" && res.Header.Get("Content-Type") != tt.contentType) {
+			t.Errorf("%s: %d %q, want %d %q", tt.url, res.StatusCode, res.Header.Get("Content-Type"), tt.want, tt.contentType)
+		}
 	}
 }

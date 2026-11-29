@@ -169,6 +169,33 @@ sub blob($self, $id) {
     return $self->_git(qw/cat-file blob/, $id);
 }
 
+# The start of each content, read in one run: git cat-file --batch takes
+# the ids on its input and sends each whole, of which the first $length
+# bytes are kept.
+sub blob_heads($self, $ids, $length) {
+    my @ids = grep { m/\A[0-9a-f]{4,64}\z/ } @$ids;
+    return {} unless @ids;
+
+    my $in = File::Temp->new;
+    print $in map { "$_\n" } @ids;
+    close($in);
+    my ($out, $exit, $err) = $self->_run_input($self->{+ROOT}, $in->filename, qw/cat-file --batch/);
+    die "git cat-file --batch failed: $err" if $exit;
+
+    my %heads;
+    my $at = 0;
+    for my $id (@ids) {
+        my $nl = index($out, "\n", $at);
+        die "git cat-file --batch ended early" if $nl < 0;
+        my ($got, $type, $size) = split / / => substr($out, $at, $nl - $at);
+        $at = $nl + 1;
+        next unless defined($size) && $type eq 'blob';
+        $heads{$id} = substr($out, $at, $size < $length ? $size : $length);
+        $at += $size + 1;
+    }
+    return \%heads;
+}
+
 sub hash_file($self, $path) {
     my $file = path($self->{+ROOT})->child($path);
     croak "No such file: $path" unless -f $file;
@@ -293,9 +320,12 @@ sub _predicate($self, @args) {
     die "git @args failed: $err";
 }
 
+sub _run($class, $dir, @args) { $class->_run_input($dir, File::Spec->devnull, @args) }
+
 # Fork and exec by hand, not Capture::Tiny: git needs its input and error
-# file on descriptors 0 and 2 and its output as bytes (RULINGS.md).
-sub _run($class, $dir, @args) {
+# file on descriptors 0 and 2 and its output as bytes (RULINGS.md). Its
+# input is the file $input.
+sub _run_input($class, $dir, $input, @args) {
     my @argv = ('git', '-C', $dir, @args);
     # Character strings become UTF-8; byte strings (paths from the file system) pass as they are.
     utf8::is_utf8($_) && utf8::encode($_) for @argv;
@@ -312,7 +342,7 @@ sub _run($class, $dir, @args) {
         # file goes to 2 first, since it is on 0 when the parent has 0 closed.
         my ($msg, $stdin);
         if    (!defined POSIX::dup2(fileno($err), 2))   { $msg = "cannot set up git's error output: $!" }
-        elsif (!open($stdin, '<', File::Spec->devnull)) { $msg = "cannot open git's input: $!" }
+        elsif (!open($stdin, '<', $input))              { $msg = "cannot open git's input: $!" }
         elsif (!defined POSIX::dup2(fileno($stdin), 0)) { $msg = "cannot set up git's input: $!" }
         else {
             no warnings 'exec';    # reported below

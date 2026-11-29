@@ -9,9 +9,12 @@ Where this file and either disagree, they win: flag it. Owner decisions are
 in `RULINGS.md`. What is not decided is listed under "Open questions", not
 decided here.
 
-`standards/PLUGINS.md` (approved by the owner on 2026-11-27, not yet
-implemented) specifies how each language becomes a self-contained plugin
-providing these features. This file describes what is built today.
+`standards/PLUGINS.md` (approved by the owner on 2026-11-27, being
+implemented; its status table says what is built) specifies how each
+language becomes a self-contained plugin providing these features. Every
+kind below is a plugin in `languages/`, and both backends take file kinds
+from the plugins; the rest of what each language has is still built into
+the page and the backends. This file describes what is built today.
 
 ---
 
@@ -40,7 +43,8 @@ says "not yet".
 | Provider | Does | Language knowledge it holds |
 |---|---|---|
 | The agent | Writes breakdowns, by hand or with the project's drafter; writes documentation the page renders well | Units, names, where documentation sits |
-| The backend | Picks each file's kind; renders documentation when an installed tool can (`RULINGS.md`, "Rendered docs are optional") | Kind detection; the renderer's configuration |
+| The language plugins (`languages/`) | Say which files are the language's; describe it (`language.json`) | Extensions, names and `#!` interpreters; highlighter, units, name to file, registry, documentation formats |
+| The backend | Picks each file's kind from the plugins; renders documentation when an installed tool can (`RULINGS.md`, "Rendered docs are optional") | The renderer's configuration |
 | The page | Highlights; renders the documentation formats it carries a library for; follows links; finds code links | Kind to highlighter; page-side renderers; name to file; registry URLs |
 
 The tool has no parser of reviewed code (`RULINGS.md`, "Breakdowns: one flat
@@ -59,12 +63,17 @@ on, and the concept names to use for every language.
 
 - **Reader sees:** the file highlighted as its language; an image as a
   picture.
-- **Provided by:** the backend, by extension, then file name, then `#!`
-  line. Both backends hold the same table (Perl `Kind.pm`, Go
-  `go/internal/kind`).
-- **Contract:** `standards/API.md`, `GET /api/file`, `kind`. The standard
-  says how a kind is picked, not the list of kinds; the page depends on the
-  names (section 6).
+- **Provided by:** the language's plugin, `languages/<kind>/files.json`
+  (`standards/PLUGINS.md` section 4): its extensions, file names and `#!`
+  interpreters. Both backends load the same plugins and pick the kind from
+  them: an image first (core), then a claimed file name, then the longest
+  claimed extension, then the `#!` line, else `text`. A reviewer may add or
+  replace plugins in their user set
+  (`$XDG_CONFIG_HOME/review-helper/languages`); `review-helper languages`
+  lists what is loaded.
+- **Contract:** `standards/API.md`, "File kinds", `kind` in `GET /api/file`
+  and `GET /api/tree`. The standard says how a kind is picked, not the list
+  of kinds; the page depends on the names (section 6).
 - **Concept:** a file's **kind**, one lowercase word per language
   (`perl`, `javascript`, `markdown`). Everything below keys on it.
 
@@ -329,12 +338,15 @@ section 1) with highlighting alone.
 In order of value; stop where the language's profile stops. Each step names
 where it lands.
 
-1. **Kind.** Add the extensions, names and `#!` interpreters to every
-   backend's kind table (Perl `perl/lib/Review/Helper/Kind.pm` and its POD,
-   Go `go/internal/kind`), the same in each.
+1. **Kind.** Add a plugin, `languages/<kind>/`, with `files.json` (its
+   extensions, names and `#!` interpreters) and `language.json` (`format`,
+   `name`, `title`, `highlighter`), as `standards/PLUGINS.md` sections 4
+   and 5 say; no backend changes. The conformance checks keep the shipped
+   set free of shared claims.
 2. **Highlighting.** Vendor the highlight.js grammar in `ux/js/highlight/`,
-   register it in `ux/js/languages.js`, and map the kind in `ux/js/logic.js`
-   `LANG`.
+   register it in `ux/js/languages.js`, map the kind in `ux/js/logic.js`
+   `LANG` (until the page reads the plugin's `highlighter`), and name the
+   grammar in the plugin's `highlighter`.
 3. **Units and names.** Decide what the units are, the qualified name
    separator, and what a test unit is. Where FORMAT.md's generic rules do
    not cover the language, that is a change to `standards/FORMAT.md`

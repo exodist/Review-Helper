@@ -380,6 +380,20 @@ yet); or list every problem and fail.
 
 Print the directory the shipped skills are in.
 
+=item review-helper languages
+
+List the language plugins found, loaded or not, each with the files it
+claims (extensions, names, C<#!> interpreters), what it replaces, and any
+conflict or problem. A file's kind, which picks how the page highlights it,
+comes from these plugins. Your own go in
+F<~/.config/review-helper/languages> (under C<$XDG_CONFIG_HOME> when it is
+set), one directory each, as F<standards/PLUGINS.md> describes; one with the
+name of a shipped plugin replaces it.
+
+=item review-helper languages path NAME
+
+Print the directory of the loaded plugin C<NAME>.
+
 =item review-helper version
 
 Print the version of the standard this tool implements (the review file

@@ -1,5 +1,10 @@
 {{$NEXT}}
 
+    - File kinds come from language plugins: the shipped set in share/languages (one plugin per kind known so far) and your own in ~/.config/review-helper/languages ($XDG_CONFIG_HOME), which replace shipped ones of the same name and take the extensions, names and #! interpreters they claim.
+    - review-helper languages lists the plugins found, their claims, conflicts and problems; review-helper languages path NAME prints a plugin's directory.
+    - GET /api/tree gives every file's kind; GET /api/languages lists the plugins loaded and the problems loading them; GET /languages/NAME/FILE serves a plugin's page module or grammar.
+    - A file's name now settles its kind before its extension, and a #! line is read only for a file that is not binary.
+
     - Code examples in rendered documentation are highlighted, in the language POD's "=for highlighter language=X" or a Markdown fence names, else in the file's own.
     - A review is now a directory of JSON files under reviews/, and the note, comment and check commands replace build, iterate, sheet, fill and the rest.
     - The page is a browser of the review's commits: a tree of files and their blocks, and each file as it is with its changes tinted, each able to show its diff in place, or as its diff.

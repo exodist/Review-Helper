@@ -84,7 +84,7 @@ func TestParseOptions(t *testing.T) {
 func TestHelp(t *testing.T) {
 	code, _, stderr := run(t)
 	if code != 1 || !strings.HasPrefix(stderr, "Usage: review-helper <command>") ||
-		!strings.Contains(stderr, "Commands: check, comment, note, serve, skills, unflag, version\n") {
+		!strings.Contains(stderr, "Commands: check, comment, languages, note, serve, skills, unflag, version\n") {
 		t.Errorf("no arguments: %d %q", code, stderr)
 	}
 	for _, args := range [][]string{{"help"}, {"--help"}, {"help", "nope"}} {
@@ -286,6 +286,42 @@ func TestServeURLs(t *testing.T) {
 	for _, tt := range tests {
 		if got := serveURLs(tt.listen, addr(tt.bound), "host.example.com"); !slices.Equal(got, tt.want) {
 			t.Errorf("serveURLs(%s, %s) = %q, want %q", tt.listen, tt.bound, got, tt.want)
+		}
+	}
+}
+
+func TestLanguages(t *testing.T) {
+	config := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", config)
+	user := filepath.Join(config, "review-helper", "languages")
+	testrepo.Write(t, user, "perl/files.json", `{"extensions":[".pm"]}`)
+	testrepo.Write(t, user, "perl/language.json", `{"format":1,"name":"perl","title":"My Perl"}`)
+	t.Chdir(t.TempDir())
+
+	code, out, stderr := run(t, "languages")
+	if code != 0 || !strings.Contains(out, "perl user My Perl\n  claims: .pm\n  replaces: perl shipped\nperl shipped Perl\n") ||
+		!strings.Contains(out, "css shipped CSS\n  claims: .css\n") {
+		t.Errorf("languages: %d %q %q", code, out, stderr)
+	}
+	if code, out, _ := run(t, "languages", "path", "perl"); code != 0 || out != filepath.Join(user, "perl")+"\n" {
+		t.Errorf("languages path perl: %d %q", code, out)
+	}
+	if code, out, _ := run(t, "languages", "path", "css"); code != 0 || !strings.HasSuffix(out, "/languages/css\n") {
+		t.Errorf("languages path css: %d %q", code, out)
+	} else if _, err := os.Stat(filepath.Join(strings.TrimSpace(out), "language.json")); err != nil {
+		t.Errorf("the shipped plugin is on disk: %v", err)
+	}
+	tests := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"languages", "path", "nope"}, "review-helper languages: no language plugin 'nope' is loaded\n"},
+		{[]string{"languages", "path"}, "review-helper languages: usage: review-helper languages | review-helper languages path NAME\n"},
+		{[]string{"languages", "review"}, "review-helper languages: usage: review-helper languages | review-helper languages path NAME\n"},
+	}
+	for _, tt := range tests {
+		if code, out, stderr := run(t, tt.args...); code != 1 || out != "" || stderr != tt.want {
+			t.Errorf("%q: %d %q %q, want %q", tt.args, code, out, stderr, tt.want)
 		}
 	}
 }

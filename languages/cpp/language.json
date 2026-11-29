@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "name": "cpp",
+  "title": "C++",
+  "highlighter": {
+    "hljs": "cpp"
+  }
+}

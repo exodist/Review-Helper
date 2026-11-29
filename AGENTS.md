@@ -71,17 +71,18 @@ behavior out of it, and change it only deliberately (it is versioned).
 
 | Directory | Holds | Its own instructions |
 |---|---|---|
-| `standards/` | The standard: `FORMAT.md` (a review's files), `CLI.md` (the commands the skills use, and the dispatcher), `API.md` (the HTTP API the page uses), and `PLUGINS.md` (language plugins, approved, not yet built) | — |
+| `standards/` | The standard: `FORMAT.md` (a review's files), `CLI.md` (the commands the skills use, and the dispatcher), `API.md` (the HTTP API the page uses), and `PLUGINS.md` (language plugins, approved, being built) | — |
 | `ux/` | The page every backend serves, and its unit tests | `ux/AGENTS.md` |
 | `skills/` | The agent skills; they use only the commands in `standards/CLI.md` | — |
+| `languages/` | The shipped language plugins (`standards/PLUGINS.md`), one directory each; the backends take every file's kind from them | — |
 | `conformance/` | Checks any backend runs: the CLI checks and the page drive | `conformance/README.md` |
 | `bin/` | `review-helper`, the POSIX `sh` dispatcher that runs `review-helper-<impl>` from `PATH` | — |
 | `perl/` | The Perl backend, the first implementation; it builds the CPAN distribution `Review-Helper` | `perl/AGENTS.md` |
-| `go/` | The Go backend: one binary embedding `ux/`, `skills/` and `standards/` | `go/AGENTS.md` |
+| `go/` | The Go backend: one binary embedding `ux/`, `skills/`, `standards/` and `languages/` | `go/AGENTS.md` |
 
-A backend implements `standards/` and ships `ux/`, `skills/` and
-`standards/` in its distribution; the Perl one does it through symlinks in
-`perl/share/`. Read the instructions of each part you change.
+A backend implements `standards/` and ships `ux/`, `skills/`,
+`standards/` and `languages/` in its distribution; the Perl one does it
+through symlinks in `perl/share/`. Read the instructions of each part you change.
 
 ---
 
@@ -136,5 +137,5 @@ node --check <each touched .js or .mjs file>
 - Agents write a review's files to the shapes the standard gives; commands
   do only what needs the repository.
 - The standard and the page know no backend: nothing in `standards/`, `ux/`,
-  `skills/` or `conformance/` names a backend's language, paths or commands
+  `skills/`, `languages/` or `conformance/` names a backend's language, paths or commands
   other than `review-helper`.

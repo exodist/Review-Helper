@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "name": "typescript",
+  "title": "TypeScript",
+  "highlighter": { "hljs": "typescript" },
+  "units": { "qualifier": "." },
+  "docs": [
+    { "format": "jsdoc", "rendered_by": "page", "examples": "typescript" }
+  ],
+  "depends": ["javascript"],
+  "features": {
+    "units": "provided",
+    "qualified_names": "provided",
+    "test_units": "not yet",
+    "unit_docs": "provided",
+    "drafter": "not yet",
+    "docs_rendering": "provided",
+    "example_language": "not yet",
+    "section_links": "not yet",
+    "component_links": "not yet",
+    "registry": "not yet",
+    "web_links": "provided",
+    "code_links": "not yet"
+  }
+}

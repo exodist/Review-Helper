@@ -75,7 +75,7 @@ or extended on its own:
 |---|---|---|
 | **The page** (`ux/`) | The web app the reviewer uses. One for every backend: it needs only the HTTP API (`standards/API.md`) and names no backend. | One |
 | **Backends** | Each is a pair from one code base: the server hosting the page and the HTTP API, and the `review-helper` command line (`standards/CLI.md`) the skills use. Both read and write a review's files (`standards/FORMAT.md`) and the repository. `bin/review-helper` is a dispatcher that runs one installed backend (`review-helper-<impl>`). | Perl (`perl/`, the reference) and Go (`go/`) |
-| **Language plugins** | Everything one reviewed language needs, in one place: which files are in it (extensions, names, `#!` interpreters), how the page highlights them, renders and links their documentation and links names in their code, how a backend renders their documentation with installed tools, and how an agent breaks a file into units (the drafter and its guidance). Language-neutral data and commands, so every backend and the page load the same plugin. | Specified and approved, not yet built (`standards/PLUGINS.md`); today Perl, JavaScript and Markdown are built into the page and the backends (`LANGUAGES.md`) |
+| **Language plugins** | Everything one reviewed language needs, in one place: which files are in it (extensions, names, `#!` interpreters), how the page highlights them, renders and links their documentation and links names in their code, how a backend renders their documentation with installed tools, and how an agent breaks a file into units (the drafter and its guidance). Language-neutral data and commands, so every backend and the page load the same plugin. | Specified and approved (`standards/PLUGINS.md`), being built: the shipped set (`languages/`, one plugin per kind), the user set, and every file's kind come from plugins in both backends; the page and the documentation renderer still hold Perl, JavaScript and Markdown themselves (`LANGUAGES.md`) |
 | **Skills** (`skills/`) | Teach an agent to keep a review, bring it up to date, review a project, and act on the discussion, using only the command line; for a language's breakdowns they defer to its plugin. | Four (section 8) |
 | **The standard** (`standards/`) | The contract between the components: a review's files, the command line, the HTTP API, and (once approved) the plugin format. | Version 2 |
 | **Conformance** (`conformance/`) | The checks every backend passes: the command line and API (`cli/`), and the page driven in a browser (`page-drive.mjs`) over a fixture review. | Run against both backends |
@@ -580,6 +580,20 @@ selects text, and the line number still opens the comment box.
   other link bare. Rendered
   docs are optional: without the renderer a file has no `docs` and the page
   shows the POD's source. No backend carries a POD renderer of its own.
+- **File kinds come from language plugins** (`standards/PLUGINS.md`).
+  Each command that needs kinds loads the shipped set (`languages/`, carried
+  in the distribution) and the user set
+  (`$XDG_CONFIG_HOME/review-helper/languages`) once, when it starts; a user
+  plugin replaces a shipped one of its name and takes the claims it shares
+  with others, and a claim two plugins of one set share is dropped from
+  both. A file's kind is `image` by extension (core), else the plugin
+  claiming its name, its extension (the longest claimed) or, for a file
+  that is not binary, the interpreter of its `#!` line; else `text`.
+  `GET /api/tree` sends every file's kind, reading the `#!` lines it needs
+  in one `git cat-file --batch`. Load errors and conflicts go to standard
+  error when `serve` starts, and to `GET /api/languages`'s `problems`.
+  `review-helper languages` lists them. The repository set, the render
+  protocol and the page modules are not built yet (`PLANNED_TODO.md`).
 - Command errors are for people: they go to standard error with a non-zero
   exit, and name no place in the code (`at FILE line N.` is stripped).
 - Git reads run through list-form pipes, never a shell.
@@ -590,9 +604,11 @@ selects text, and the line number still opens the comment box.
 GET  /                       index.html
 GET  /static/*               ux/css, ux/js, ux/html assets
 GET  /api/review             the review, its commits, notes, discussion, guide, seen marks, viewed files
-GET  /api/tree?rev&base      every file at rev; with base, what changed since
+GET  /api/tree?rev&base      every file at rev, with its kind; with base, what changed since
 GET  /api/file?rev&base&path one file at rev, at base, the diff, breakdowns, rendered POD
 GET  /api/content/:rev/*path raw file content (text, image)
+GET  /api/languages          the language plugins loaded, and the problems loading them
+GET  /languages/:name/*file  a loaded plugin's page module or highlighter grammar
 POST /api/comment            add a comment
 POST /api/comment/:id        edit a comment (its author's only)
 POST /api/seen               mark a note seen, or a file content viewed, by this reviewer, or not
@@ -623,6 +639,8 @@ review-helper unflag <review> <note> --reason <text> [--author <name>]
                                            resolve a flag into the journal, archiving its threads
 review-helper check <review>               check the review's files
 review-helper skills path                  print the shipped skills directory
+review-helper languages                    list the language plugins found, their claims and problems
+review-helper languages path <name>        print a loaded plugin's directory
 review-helper version                      print the standard and implementation versions
 review-helper --which                      (the dispatcher) name the implementation it runs
 ```
@@ -673,19 +691,20 @@ install command, version stamp, or version check.
 The repository:
 
 ```
-standards/   the standard: FORMAT.md, API.md, CLI.md
+standards/   the standard: FORMAT.md, API.md, CLI.md, and PLUGINS.md (language plugins)
 ux/          the page (html/, css/, js/) and its unit tests (t/)
 skills/      the agent skills, one directory each
+languages/   the shipped language plugins, one directory each (files.json, language.json)
 conformance/ checks any backend runs: the CLI checks and the page drive
 bin/         review-helper, the dispatcher
 perl/        the Perl backend and its distribution (dist.ini, Changes)
-go/          the Go backend: one binary embedding ux/, skills/ and standards/
+go/          the Go backend: one binary embedding ux/, skills/, standards/ and languages/
 AI_DOCS/     working documents for upcoming development only
 ```
 
 Each part keeps what is specific to it in its own `AGENTS.md`. A backend
 ships the shared parts in its distribution: `perl/share/` holds committed
-symlinks to `ux/`, `skills/` and `standards/`, so a checkout runs as is, and
+symlinks to `ux/`, `skills/`, `standards/` and `languages/`, so a checkout runs as is, and
 `dist.ini` follows them so the distribution carries the real files.
 `perl/scripts/review-helper` is a symlink to `bin/review-helper`.
 
@@ -700,14 +719,16 @@ lib/Review/Helper/VCS/Git.pm         git: locate repo, fixed-option diffs, files
 lib/Review/Helper/Store.pm           a review's directory: read records, write them atomically
 lib/Review/Helper/Check.pm           check a review's files against the standard
 lib/Review/Helper/Diff.pm            diff text -> hunks
-lib/Review/Helper/Kind.pm            file kind; text to lines
+lib/Review/Helper/Kind.pm            the core kinds: images, binary content; text to lines
+lib/Review/Helper/Languages.pm       load the language plugins, combine the sets, pick each file's kind, report
+lib/Review/Helper/Languages/Plugin.pm one plugin read from its directory, with its load errors
 lib/Review/Helper/Util.pm            JSON, UUID, time, share dir, reviewer helpers
 lib/Review/Helper/Server.pm          PSGI app, routes
 lib/Review/Helper/Manual.pm          user manual (POD)
 
 scripts/review-helper-perl           the Perl implementation's command
 scripts/review-helper                symlink to the dispatcher
-share/{ux,skills,standards}          symlinks to the shared parts
+share/{ux,skills,standards,languages} symlinks to the shared parts
 ```
 
 Dependencies: Plack, Router::Simple, File::ShareDir, UUID, Path::Tiny,

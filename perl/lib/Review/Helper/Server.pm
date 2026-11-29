@@ -15,11 +15,13 @@ use Sys::Hostname();
 use Review::Helper();
 use Review::Helper::Diff qw/parse_diff/;
 use Review::Helper::Kind();
+use Review::Helper::Languages();
 use Review::Helper::Util qw/json_encode json_decode default_reviewer/;
 
 use Object::HashBase qw{
     <store
     <vcs
+    <languages
     <share_dir
     <router
     <reviewer
@@ -52,6 +54,8 @@ my @ROUTES = (
     [GET  => '/api/tree',                                   'api_tree'],
     [GET  => '/api/file',                                   'api_file'],
     [GET  => '/api/content/{revision:[0-9A-Za-z]{4,64}}/*', 'api_content'],
+    [GET  => '/api/languages',                              'api_languages'],
+    [GET  => '/languages/{name:[a-z][a-z0-9-]*}/*',         'language_file'],
     [POST => '/api/comment',                                'api_comment_add'],
     [POST => '/api/comment/{id:[0-9A-Za-z._-]+}',           'api_comment_edit'],
     [POST => '/api/seen',                                   'api_seen'],
@@ -66,6 +70,7 @@ sub init($self) {
 
     $self->{+VCS}       //= $self->{+STORE}->vcs;
     $self->{+SHARE_DIR} //= Review::Helper::Util::share_dir();
+    $self->{+LANGUAGES} //= Review::Helper::Languages->new;
     $self->{+REVIEWER} = default_reviewer($self->{+VCS}) unless defined($self->{+REVIEWER}) && $self->{+REVIEWER} =~ m/\S/;
 
     $self->{+ALLOW_HOSTS} //= [];
@@ -120,6 +125,16 @@ sub page_static($self, $req, $match) {
     return $self->_send_file(File::Spec->catfile($self->{+SHARE_DIR}, 'ux', split m{/} => $rel));
 }
 
+# A loaded plugin's page module or grammar file, and nothing else of it.
+sub language_file($self, $req, $match) {
+    my $rel = $match->{splat}[0];
+    $self->_fail(404, 'Not found') unless $self->_safe_path($rel);
+    my ($file, $type) = $self->{+LANGUAGES}->static_file($match->{name}, $rel);
+    $self->_fail(404, 'Not found') unless defined $file;
+    open(my $fh, '<:raw', $file) or die "Cannot open '$file': $!";
+    return [200, ['Content-Type' => $type], $fh];
+}
+
 # }}} Pages and assets
 
 # {{{ Read routes
@@ -147,12 +162,17 @@ sub api_review($self, $req, $match) {
     });
 }
 
-# Every file at a revision; with a base, each changed one carries its status,
-# and files deleted since the base are listed too.
+sub api_languages($self, $req, $match) {
+    return $self->_json($self->{+LANGUAGES}->api);
+}
+
+# Every file at a revision, with its kind; with a base, each changed one
+# carries its status, and files deleted since the base are listed too.
 sub api_tree($self, $req, $match) {
     my $rev   = $self->_rev($req, 'rev') // $self->_fail(400, "'rev' is required");
     my $base  = $self->_rev($req, 'base');
     my @files = @{$self->{+VCS}->files($rev)};
+    $self->_tree_kinds(\@files);
 
     if (defined $base) {
         my %change = map { ($_->{path} => $_) } @{$self->{+VCS}->range_changes($base, $rev)};
@@ -165,6 +185,19 @@ sub api_tree($self, $req, $match) {
     }
 
     return $self->_json({rev => $rev, base => $base, files => [sort { $a->{path} cmp $b->{path} } @files]});
+}
+
+# Each file's kind. The #! lines of the files no name or extension settles
+# are read in one batch.
+sub _tree_kinds($self, $files) {
+    my $languages = $self->{+LANGUAGES};
+    my @unsettled = grep { !defined($_->{kind} = $languages->path_kind($_->{path})) } @$files;
+    return unless @unsettled;
+
+    my %blobs = map { ($_->{blob} => 1) } @unsettled;
+    my $heads = $self->{+VCS}->blob_heads([sort keys %blobs], 8000);
+    $_->{kind} = $languages->kind_for($_->{path}, $heads->{$_->{blob}}) for @unsettled;
+    return;
 }
 
 # One file at a revision, and with a base, as it was there and the diff.
@@ -297,11 +330,10 @@ sub api_archive($self, $req, $match) {
 sub _side($self, $path, $blob) {
     return {blob => undef} unless defined $blob;
 
-    my $bytes   = $self->{+VCS}->blob($blob);
-    my ($first) = split /\n/, $bytes, 2;
-    my $kind    = Review::Helper::Kind->kind_for($path, $first);
-    my $binary  = $kind ne 'image' && index(substr($bytes, 0, 8000), "\0") >= 0 ? 1 : 0;
-    my %side    = (blob => $blob, kind => $kind, binary => $binary ? Cpanel::JSON::XS::true() : Cpanel::JSON::XS::false());
+    my $bytes  = $self->{+VCS}->blob($blob);
+    my $kind   = $self->{+LANGUAGES}->kind_for($path, $bytes);
+    my $binary = $kind ne 'image' && Review::Helper::Kind->is_binary($bytes);
+    my %side   = (blob => $blob, kind => $kind, binary => $binary ? Cpanel::JSON::XS::true() : Cpanel::JSON::XS::false());
     return \%side if $binary || $kind eq 'image';
 
     $side{content}   = decode('UTF-8', $bytes, FB_DEFAULT);
@@ -665,9 +697,11 @@ posting to the API.
     GET  /                       the page (ux/html/index.html in the share directory)
     GET  /static/PATH            a file under ux/css, ux/js or ux/html in the share directory
     GET  /api/review             the review, its commits, notes, discussion, guide and seen marks
-    GET  /api/tree?rev&base      every file at rev; with base, what changed since
+    GET  /api/tree?rev&base      every file at rev, with its kind; with base, what changed since
     GET  /api/file?rev&base&path one file at rev, and at base with the diff
     GET  /api/content/REV/PATH   a file's raw content at a revision
+    GET  /api/languages          the language plugins loaded, and the problems found loading them
+    GET  /languages/NAME/FILE    a loaded plugin's page module or highlighter grammar file
     POST /api/comment            add a comment: {body, kind, parent, anchor}
     POST /api/comment/ID         edit a comment: {body, status}, either or both
     POST /api/seen               mark a note seen or not: {note, seen}; or a file's content viewed: {file, seen}
@@ -678,6 +712,10 @@ directory, gives every route's JSON. Bad input gets 400 and
 C<< {"error": "..."} >>; unknown ids and revisions get 404, as does a path
 that names no file at either revision (a directory or a submodule
 included). A git failure other than an unknown revision is a 500.
+
+A file's C<kind> comes from the language plugins loaded
+(L<Review::Helper::Languages>). C<GET /api/tree> reads the C<#!> lines of
+the files no name or extension settles in one run of the VCS.
 
 A broken review still loads. Records that do not parse are left out, a
 F<guide.json> that does not parse (or is not a list) is served as no guide,
@@ -714,6 +752,11 @@ The review served, a L<Review::Helper::Store>. Required.
 =item $vcs = $server->vcs()
 
 Its repository. Default: the store's.
+
+=item $languages = $server->languages()
+
+The language plugins, a L<Review::Helper::Languages>. Default: the
+installed plugins, loaded when the server is made.
 
 =item $dir = $server->share_dir()
 

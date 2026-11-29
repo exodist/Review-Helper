@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "name": "xml",
+  "title": "XML",
+  "highlighter": {
+    "hljs": "xml"
+  }
+}

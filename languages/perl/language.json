@@ -1,0 +1,42 @@
+{
+  "format": 1,
+  "name": "perl",
+  "title": "Perl",
+  "highlighter": { "hljs": "perl" },
+  "units": { "qualifier": "->" },
+  "components": {
+    "separator": "::",
+    "extensions": [".pm", ".pod"],
+    "roots": "lowercase",
+    "prefer_under": ["lib"]
+  },
+  "registry": {
+    "url": "https://metacpan.org/pod/{name}",
+    "section": "#{section}",
+    "keep": ":"
+  },
+  "docs": [
+    { "format": "pod", "rendered_by": "backend", "examples": "perl" }
+  ],
+  "features": {
+    "units": "provided",
+    "qualified_names": "provided",
+    "test_units": "provided",
+    "unit_docs": "provided",
+    "drafter": "provided",
+    "docs_rendering": "provided",
+    "example_language": "provided",
+    "section_links": "provided",
+    "component_links": "provided",
+    "registry": "provided",
+    "web_links": "provided",
+    "code_links": "provided"
+  },
+  "additions": [
+    {
+      "feature": "example_language",
+      "what": "=for highlighter language=X",
+      "reason": "POD has no other way to name a verbatim block's language"
+    }
+  ]
+}

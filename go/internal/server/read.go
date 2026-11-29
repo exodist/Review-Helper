@@ -145,6 +145,7 @@ type treeResponse struct {
 type treeFile struct {
 	Path    string     `json:"path"`
 	Blob    string     `json:"blob,omitempty"`
+	Kind    string     `json:"kind,omitempty"`
 	Status  git.Status `json:"status,omitempty"`
 	OldPath string     `json:"old_path,omitempty"`
 }
@@ -172,6 +173,9 @@ func (s *Server) tree(w http.ResponseWriter, r *http.Request) error {
 	for _, e := range entries {
 		files = append(files, treeFile{Path: e.Path, Blob: e.ID})
 	}
+	if err := s.treeKinds(files); err != nil {
+		return err
+	}
 	if base != "" {
 		changes, err := repo.Changes(base, rev)
 		if err != nil {
@@ -195,6 +199,40 @@ func (s *Server) tree(w http.ResponseWriter, r *http.Request) error {
 	}
 	slices.SortFunc(files, func(a, b treeFile) int { return cmp.Compare(a.Path, b.Path) })
 	return writeJSON(w, http.StatusOK, treeResponse{Rev: rev, Base: nonEmpty(base), Files: files})
+}
+
+// treeKinds gives each file its kind. The #! lines of the files no name
+// or extension settles are read in one batch.
+func (s *Server) treeKinds(files []treeFile) error {
+	var unsettled []int
+	var blobs []string
+	for i := range files {
+		k, ok := s.languages.PathKind(files[i].Path)
+		if ok {
+			files[i].Kind = k
+			continue
+		}
+		unsettled = append(unsettled, i)
+		blobs = append(blobs, files[i].Blob)
+	}
+	if len(unsettled) == 0 {
+		return nil
+	}
+	slices.Sort(blobs)
+	heads, err := s.store.Repo().BlobHeads(slices.Compact(blobs), 8000)
+	if err != nil {
+		return err
+	}
+	for _, i := range unsettled {
+		files[i].Kind = s.languages.Kind(files[i].Path, heads[files[i].Blob])
+	}
+	return nil
+}
+
+// languagesList sends the language plugins loaded, and the problems found
+// loading them.
+func (s *Server) languagesList(w http.ResponseWriter, r *http.Request) error {
+	return writeJSON(w, http.StatusOK, s.languages.API())
 }
 
 type fileResponse struct {
@@ -308,8 +346,7 @@ func (s *Server) side(path, blob string) (fileSide, error) {
 	if err != nil {
 		return fileSide{}, err
 	}
-	firstLine, _, _ := bytes.Cut(data, []byte("\n"))
-	k := kind.Of(path, string(firstLine))
+	k := s.languages.Kind(path, data)
 	side := fileSide{Blob: &blob, sideKind: &sideKind{Kind: k}}
 	if k == kind.Image {
 		return side, nil

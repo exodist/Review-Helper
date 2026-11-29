@@ -6,26 +6,29 @@ when it is wanted. Remove an entry once it is built; git keeps the history.
 ## Implement language plugins (`standards/PLUGINS.md`)
 
 Owner, 2026-11-27: the specification is approved (`RULINGS.md`, "Language
-plugins" and the rulings after it); building it is not yet scheduled.
-Outline, from the specification's section 10:
+plugins" and the rulings after it). Built so far: the shipped set
+(`languages/`) and the user set, combined, with claim conflicts, `depends`
+and load errors; kinds from plugins in `GET /api/file` and `GET /api/tree`;
+`GET /api/languages`, `GET /languages/NAME/FILE`, `review-helper languages`
+and `languages path` (the status table in `standards/PLUGINS.md`). Still to
+build, from the specification's section 10:
 
-- Loading in both backends: the shipped set (`languages/`), the user set,
-  and the repository set read from the trusted revision, with
-  `--repo-languages`, the trust record and `review-helper languages
-  trust`; claim conflicts, `depends`, load errors; `review-helper
-  languages` and `languages path`.
-- Kinds from plugins' `files.json` in `GET /api/file` and `GET /api/tree`;
-  `GET /api/languages` and `GET /languages/NAME/FILE`; `raw_docs` and
-  `serve --raw-docs`.
+- The repository set read from the trusted revision, with
+  `--repo-languages`, the trust record, `review-helper languages trust`
+  and `languages choose`, and `REVIEW` and the repository options of
+  `languages`.
+- `raw_docs` and `serve --raw-docs`.
 - The render protocol runner (path and revision sent, the timeout) and the
   backend filter; `data-ref` replacing `data-pod` in every backend and the
   page at once.
-- First full plugins: Perl (POD through Pod::Simple::XHTML, its drafter and
-  breakdown guidance), JavaScript and TypeScript (TypeScript depending on
-  JavaScript; npm registry, Node built-ins to nodejs.org), Markdown. Every
-  other kind highlighted today becomes a minimal plugin.
+- The full plugins' runnable parts: Perl's render command (POD through
+  Pod::Simple::XHTML), drafter and breakdown guidance; JavaScript's and
+  TypeScript's page modules (TypeScript's importing JavaScript's; the npm
+  registry, Node built-ins to nodejs.org); Markdown's page module, drafter
+  and guidance.
 - The page's generic name to file, registry and code-link logic, loading
-  page modules; the conformance checks of section 11.
+  page modules; the rest of section 11's conformance checks (each
+  plugin's `fixtures/`).
 - After the core loading: `REVIEW_HELPER_LANGUAGES`.
 
 ## `git rh`

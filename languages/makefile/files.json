@@ -1,0 +1,9 @@
+{
+  "extensions": [
+    ".mk"
+  ],
+  "names": [
+    "Makefile",
+    "GNUmakefile"
+  ]
+}

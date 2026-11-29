@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/exodist/Review-Helper/go/internal/languages"
 	"github.com/exodist/Review-Helper/go/internal/podhtml"
 	"github.com/exodist/Review-Helper/go/internal/server"
 	"github.com/exodist/Review-Helper/go/internal/store"
@@ -97,6 +98,7 @@ func (c *serveCmd) run(ctx context.Context, out output, args []string) error {
 	if podErr != nil {
 		s.Log.Printf("POD documentation is not rendered: %v", podErr)
 	}
+	langs := languages.LoadInstalled()
 	srv := &http.Server{
 		Handler: server.New(server.Config{
 			Store:      s,
@@ -105,6 +107,7 @@ func (c *serveCmd) run(ctx context.Context, out output, args []string) error {
 			Port:       bound.Port,
 			AllowHosts: hosts,
 			POD:        pod,
+			Languages:  langs,
 			Log:        out.stderr,
 		}).Handler(),
 		ReadHeaderTimeout: 30 * time.Second,
@@ -119,6 +122,9 @@ func (c *serveCmd) run(ctx context.Context, out output, args []string) error {
 	}
 	if !local {
 		fmt.Fprintf(out.stderr, "review-helper: listening on %s, beyond this machine: anyone with the token URL above can read this review and post comments, and anyone on this machine can without it; keep the URL private.\n", listen)
+	}
+	for _, problem := range langs.Problems() {
+		s.Log.Print(problem)
 	}
 	if c.open {
 		openBrowser(urls[len(urls)-1], out.stderr)

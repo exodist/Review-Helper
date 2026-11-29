@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -354,6 +355,49 @@ func (r *Repo) Blob(id string) ([]byte, error) {
 	return r.gitBytes("cat-file", "blob", id)
 }
 
+// BlobHeads is the first n bytes of each content in ids, by id, read in one
+// run: git cat-file --batch takes the ids on its input and sends each
+// whole. An id naming no content is left out.
+func (r *Repo) BlobHeads(ids []string, n int) (map[string][]byte, error) {
+	var in bytes.Buffer
+	var asked []string
+	for _, id := range ids {
+		if blobID.MatchString(id) {
+			in.WriteString(id + "\n")
+			asked = append(asked, id)
+		}
+	}
+	heads := map[string][]byte{}
+	if len(asked) == 0 {
+		return heads, nil
+	}
+	out, code, errText, err := runInput(r.Root, &in, "cat-file", "--batch")
+	if err != nil {
+		return nil, err
+	}
+	if code != 0 {
+		return nil, fmt.Errorf("git cat-file --batch failed: %s", strings.TrimSpace(errText))
+	}
+	for _, id := range asked {
+		header, rest, ok := bytes.Cut(out, []byte("\n"))
+		if !ok {
+			return nil, errors.New("git cat-file --batch ended early")
+		}
+		out = rest
+		fields := strings.Fields(string(header))
+		if len(fields) != 3 || fields[1] != "blob" {
+			continue // missing, or not a file content
+		}
+		size, err := strconv.Atoi(fields[2])
+		if err != nil || size+1 > len(out) {
+			return nil, fmt.Errorf("git cat-file --batch: bad header %q", header)
+		}
+		heads[id] = bytes.Clone(out[:min(size, n)])
+		out = out[size+1:]
+	}
+	return heads, nil
+}
+
 // File is the content of the file at path in a revision, nil when no file
 // is there.
 func (r *Repo) File(rev, path string) ([]byte, error) {
@@ -533,7 +577,13 @@ func objectID(id string) string {
 // run runs git in dir, isolated from the user's and the system's
 // configuration, and returns its output, exit status and error output.
 func run(dir string, args ...string) ([]byte, int, string, error) {
+	return runInput(dir, nil, args...)
+}
+
+// runInput is run with stdin as git's input (none when nil).
+func runInput(dir string, stdin io.Reader, args ...string) ([]byte, int, string, error) {
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Stdin = stdin
 	env := make([]string, 0, len(os.Environ())+2)
 	for _, e := range os.Environ() {
 		switch k, _, _ := strings.Cut(e, "="); k {

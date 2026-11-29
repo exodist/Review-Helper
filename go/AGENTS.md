@@ -2,7 +2,8 @@
 
 The Go backend: a second implementation of the standard in `standards/`,
 built as one binary, `review-helper-go`, that embeds the page (`ux/`), the
-agent skills (`skills/`) and the standards. Read the top-level `AGENTS.md`
+agent skills (`skills/`), the standards and the shipped language plugins
+(`languages/`). Read the top-level `AGENTS.md`
 first. Run every command below from `go/` unless it says otherwise.
 
 ---
@@ -16,11 +17,12 @@ One package per real boundary, under `internal/`:
   `COMMAND --help`, a first argument that is no command means `serve`) and
   holds back a command's output until it succeeds; `options.go` reads
   options into typed fields (`flag.Value`s); `commands.go` has `note`,
-  `comment`, `unflag`, `check`, `skills` and `version`, one struct per
-  command implementing the `command` interface; `serve.go` picks the port,
+  `comment`, `unflag`, `check`, `skills`, `languages` and `version`, one
+  struct per command implementing the `command` interface; `serve.go` picks the port,
   listens, prints the URLs and serves until interrupted, shutting down
-  through a context. It looks for the POD renderer once, at start, and
-  gives the store and the server its log (standard error).
+  through a context. It looks for the POD renderer and loads the language
+  plugins once, at start, gives the store and the server its log (standard
+  error), and logs the plugins' load errors and conflicts.
 - `internal/store/`: a review's directory (`standards/FORMAT.md`).
   `format.go` has the typed shapes of every file, `store.go` finding a
   review, reading records and writing files (pretty-printed, sorted keys,
@@ -35,9 +37,18 @@ One package per real boundary, under `internal/`:
   access layer, `read.go` the read routes, `write.go` the POST routes;
   `docs` rendered through `podhtml` when `Config.POD` is set.
 - `internal/diff/`: unified diff text to the hunks `GET /api/file` sends.
-- `internal/kind/`: a file content's kind and whether it is binary, as
-  `GET /api/file` sends them; `check` counts only the contents that are
-  text by the same rules.
+- `internal/kind/`: the core of a file's kind, whatever plugins are
+  loaded: whether it is an image, and whether its content is binary;
+  `check` counts only the contents that are text by these rules.
+- `internal/languages/`: the language plugins (`standards/PLUGINS.md`).
+  `plugin.go` reads and checks one plugin directory (its fields decoded
+  one by one from `json.RawMessage`, since its job is saying what does not
+  fit; `language.json` kept as written for `GET /api/languages`),
+  `languages.go` loads the sets (`Source`: the shipped set from the
+  embedded files, the user set from disk), combines them and picks a
+  file's kind, `report.go` the listing `languages` prints and the body of
+  `GET /api/languages`, `render.go` whether a render command can run
+  (section 6.3).
 - `internal/podhtml/`: POD to the HTML `GET /api/file` sends as `docs`,
   rendered by the system `perl` with Pod::Simple::XHTML, configured as
   the Perl backend configures it (an embedded Perl script passed with
@@ -50,13 +61,17 @@ One package per real boundary, under `internal/`:
   file's blocks, both sides, in one run, the POD on standard input, no
   shell, bounded by a context.
 - `internal/git/`: every git command and option the backend uses, as
-  methods on a `Repo`. Nothing else runs git.
+  methods on a `Repo`. Nothing else runs git. `BlobHeads` reads the start
+  of many contents in one `cat-file --batch`, for the `#!` lines
+  `GET /api/tree` needs.
 - `internal/version/`: the implementation's name and version, and the
   standard's.
-- `internal/share/`: the embedded shared files, and `SkillsDir`, which
-  writes the skills out for `skills path`. `go generate ./...` runs `gen`,
-  which copies `ux/html`, `ux/css`, `ux/js` (with the vendored highlight.js
-  and marked), `skills/` and `standards/` into `internal/share/files/`
+- `internal/share/`: the embedded shared files, and `Dir`, which writes
+  an embedded directory out to a cache directory named by its content: the
+  skills for `skills path`, the shipped plugins for `languages path`.
+  `go generate ./...` runs `gen`, which copies `ux/html`, `ux/css`,
+  `ux/js` (with the vendored highlight.js and marked), `skills/`,
+  `standards/` and `languages/` into `internal/share/files/`
   (gitignored): `go:embed` reads neither symlinks nor files outside the
   module (`RULINGS.md`, 2026-11-11 layout ruling). Run it before building,
   after any change to those files.
@@ -128,7 +143,8 @@ it tests:
 
 - `cli/cli_test.go`: option reading (anywhere, `--`, a lone `-`, values
   starting with `-`, repeatable and value-less options, UTF-8), help and
-  usage, error messages and exit codes, the commands end to end, `--lines`
+  usage, error messages and exit codes, the commands end to end
+  (`languages` with a user set), `--lines`
   past a file's end writing nothing, `check`'s count line, the port
   command, and the URLs `serve` prints.
 - `store/store_test.go`: finding a review (by name, by directory, from a
@@ -143,17 +159,27 @@ it tests:
   counting only text contents.
 - `server/server_test.go`: the access layer's Host check, token, cookie
   and POST checks, marking a file content viewed, paths and static files,
-  internal errors' details, decoding text that is not UTF-8, and `docs`
-  for Perl files only, on both sides, and none without a renderer.
-- `kind/kind_test.go`: kinds by extension, name and `#!` line, and what
-  is text.
+  internal errors' details, decoding text that is not UTF-8, `docs`
+  for Perl files only, on both sides, and none without a renderer, and
+  kinds in the tree, `GET /api/languages` and `GET /languages/NAME/FILE`.
+- `kind/kind_test.go`: images by extension, image extensions, and what is
+  text.
+- `languages/languages_test.go`: kinds from the shipped set (name,
+  extension, longest extension, `#!` line, binary content, fallback),
+  combining the sets (a user plugin replacing a shipped one and taking a
+  claim, a claim shared in a set, a name twice in the user set, a refused
+  dependency), every load error and problem with its message, the
+  listing, `GET /api/languages`'s body, the files `GET /languages/NAME/FILE`
+  sends, render availability, the user set's directory, and the shipped
+  set free of conflicts.
 - `podhtml/podhtml_test.go`: rendering through perl (skipped without perl
   and Pod::Simple::XHTML): headings, formatting codes, an item's list,
   links to modules, sections and the web, other links bare, a section's
   text escaped, no ids, no raw HTML; the framing it reads back.
 - `diff/diff_test.go`: hunks, counts left out, "No newline" markers,
   stripped blank context lines, malformed diffs.
-- `git/git_test.go`: reading `diff-tree --raw -z` output.
+- `git/git_test.go`: reading `diff-tree --raw -z` output, and the start of
+  many contents read in one run (`BlobHeads`).
 
 A behavior every backend must have, that conformance misses, is added to
 `conformance/`.

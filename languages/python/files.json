@@ -1,0 +1,9 @@
+{
+  "extensions": [
+    ".py",
+    ".pyi"
+  ],
+  "interpreters": [
+    "python"
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "name": "javascript",
+  "title": "JavaScript",
+  "highlighter": { "hljs": "javascript" },
+  "units": { "qualifier": "." },
+  "docs": [
+    { "format": "jsdoc", "rendered_by": "page", "examples": "javascript" }
+  ],
+  "features": {
+    "units": "provided",
+    "qualified_names": "provided",
+    "test_units": "not yet",
+    "unit_docs": "provided",
+    "drafter": "not yet",
+    "docs_rendering": "provided",
+    "example_language": "not yet",
+    "section_links": "not yet",
+    "component_links": "not yet",
+    "registry": "not yet",
+    "web_links": "provided",
+    "code_links": "not yet"
+  }
+}

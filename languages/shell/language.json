@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "name": "shell",
+  "title": "Shell",
+  "highlighter": {
+    "hljs": "bash"
+  }
+}

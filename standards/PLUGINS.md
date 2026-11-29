@@ -1,10 +1,30 @@
 # Language plugins
 
 Status: approved by the owner on 2026-11-27 (`RULINGS.md`, "Language
-plugins"); not yet implemented (`PLANNED_TODO.md`). This is the
-specification of the work: nothing here is built, and the review format,
-the command line and the HTTP API stay as they are until it is
-(section 9). What the owner left to later is in section 13.
+plugins"); being implemented (`PLANNED_TODO.md`). This is the
+specification of the work. What is built is in the table below, and the
+parts of section 9 that are built are folded into [API.md](API.md) and
+[CLI.md](CLI.md), which describe what exists; the rest of the review
+format, the command line and the HTTP API stay as they are until it is
+built. What the owner left to later is in section 13.
+
+| Section | Status |
+|---|---|
+| 1–3. Principles, terms, a plugin's files | Built: the shipped set in `languages/`, one plugin per kind the backends knew (Perl, JavaScript, TypeScript and Markdown with full manifests, the other kinds minimal) |
+| 4. `files.json`, 4.1 choosing a kind, 4.2 conflicts in a set | Built |
+| 5. `language.json` | Read and checked as section 7.4 says; `render`, `page`, `drafter` and `breakdowns` are checked when present, but no shipped plugin has them yet, and nothing runs or loads them but the render command's `check` (6.3) |
+| 6.1, 6.2 the render protocol | Not yet |
+| 6.3 availability | Built: `render` in `GET /api/languages` and `review-helper languages` |
+| 6.4 the filter and `data-ref`, 6.5 `page.js`, 6.6, 6.7 | Not yet |
+| 7.1 the sets | The shipped set and the user set's own directory built; `REVIEW_HELPER_LANGUAGES` and the repository set not yet |
+| 7.2 combining | Built for the user and shipped sets |
+| 7.3 the repository set | Not yet |
+| 7.4 load errors | Built (all but the repository set's) |
+| 8. versions | Built: format 1 loads, any other is a load error |
+| 9.1 HTTP API | `kind` in `GET /api/file` and `GET /api/tree`, `GET /api/languages` (without the repository set) and `GET /languages/NAME/FILE` built; `docs` markup and `raw_docs` not yet |
+| 9.2 command line | `languages` and `languages path NAME`, without `REVIEW` and the repository options, built; `languages trust`, `languages choose` and the `serve` options not yet |
+| 10. migration | The kind tables moved to `files.json`; the rest not yet |
+| 11. conformance | The shipped set free of conflicts, kinds, the user set overriding the shipped one, conflicts and load errors reported, `GET /api/languages` and `GET /languages/NAME/FILE` checked; plugin fixtures not yet |
 
 A **language plugin** is everything Review Helper knows about one language
 of reviewed code, in one directory, in a form every backend and the page
@@ -141,9 +161,11 @@ lists cover every rule the backends hold today.
 
 A backend decides each file's kind once and sends it as `kind`:
 
-1. **Images** are core: a file whose extension is one of the image types of
-   `GET /api/content` ([API.md](API.md)) is `image`. A plugin claiming one
-   of those extensions is a load error (section 7.4).
+1. **Images** are core: a file whose extension is one of the image kinds
+   in [API.md](API.md), "File kinds" (`png`, `jpg`, `jpeg`, `gif`, `webp`,
+   `bmp`, `ico`) is `image`. SVG is not among them: it is text to review,
+   shown by the `xml` plugin. A plugin claiming one of those extensions is
+   a load error (section 7.4).
 2. **An exact name** a plugin claims.
 3. **An extension** a plugin claims (the longest match).
 4. **An interpreter**, from the first line, read only when 2 and 3 settle

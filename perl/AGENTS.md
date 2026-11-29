@@ -17,8 +17,8 @@ Run every command below from `perl/`.
 - `scripts/review-helper-perl` is this implementation's command.
   `scripts/review-helper` is a symlink to the dispatcher, `bin/review-helper`
   at the top of the repository, so the distribution installs it too.
-- `share/` holds committed symlinks to the top-level `ux/`, `skills/` and
-  `standards/`. A checkout runs with no extra lookup logic: `Util::share_dir`
+- `share/` holds committed symlinks to the top-level `ux/`, `skills/`,
+  `standards/` and `languages/` (the shipped language plugins). A checkout runs with no extra lookup logic: `Util::share_dir`
   finds `share/` beside `lib/`. `dist.ini` gathers with `follow_symlinks`,
   so the distribution ships the real files and an installed copy finds them
   through `File::ShareDir`.

@@ -33,6 +33,19 @@ answers ([API.md](../standards/API.md)):
   breakdown (binary files and images not counted); and one review per
   problem the format names (in `review.json`, notes, the discussion,
   `guide.json`, a reviewer's viewed files and breakdowns) fails, with the problems on standard error.
+- `languages`: the listing of the shipped set (each plugin, its title and
+  claims, no conflicts), `languages path` (a shipped plugin's files, a user
+  plugin's own directory, an unknown name refused), a user set replacing a
+  shipped plugin whole and taking a shipped plugin's claim, a claim two
+  user plugins share dropped from both, load errors (another format, a
+  dependency not loaded) reported; every file's kind in `GET /api/tree` and
+  `GET /api/file` (by name, extension, the longest extension, `#!` line
+  through `env` and with a version, binary content, else `text`, an image),
+  with the shipped set and with a user set, and `serve` reporting the
+  problems on standard error; `GET /api/languages` (the plugins loaded,
+  their kept claims and manifests, the problems); `GET /languages/NAME/FILE`
+  (a page module and a grammar, and 404 for any other file, a path with
+  `..`, an unknown plugin or one not loaded).
 - `serve`: the URL it prints; `GET /api/review`, `/api/tree`, `/api/file`
   and `/api/content` (a directory is 404, an unsafe `old_path` 400); a
   broken review still loading (a `guide.json` or breakdown that does not
@@ -57,7 +70,9 @@ Needs node 18 or later and git 2.32 or later. `REVIEW_HELPER_IMPL` may be left
 out when the implementation is the first the dispatcher finds. The checks run
 git with a configuration of their own, in scratch directories outside any
 repository, and clear the `REVIEW_HELPER_*` settings but `REVIEW_HELPER_IMPL`,
-so the caller's setup does not leak in. The `serve` checks serve a review on
+so the caller's setup does not leak in; `XDG_CONFIG_HOME` names an empty
+directory of their own, so the caller's language plugins stay out, unless a
+check sets up a user set there. The `serve` checks serve a review on
 loopback with `REVIEW_HELPER_REVIEWER` set, as the local access layer allows
 ([API.md](../standards/API.md), "The local access layer"); each server runs in
 a process group of its own and is stopped with it. Each check has a time

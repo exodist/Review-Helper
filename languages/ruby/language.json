@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "name": "ruby",
+  "title": "Ruby",
+  "highlighter": {
+    "hljs": "ruby"
+  }
+}

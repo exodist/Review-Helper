@@ -153,7 +153,12 @@ What it checks:
   section's block too, by click or Enter), to one that is not (metacpan, in
   a new tab), to a section of the same file, to the web (a new tab, no
   opener), and to anything else (only text), each with the href of the
-  view it opens (rendered docs are optional:
+  view it opens; what changed marked in rendered documentation the change
+  changed (an element added, one changed with its added words, its links
+  still links, one removed shown on a click and hidden on Enter), beside,
+  inlined and in a free-standing section, and nothing marked in
+  documentation added whole or unchanged, in the source form or as is
+  (rendered docs are optional:
   when the server sends no `docs` for the fixture's Perl module, the checks
   of rendered POD are skipped, `# SKIP` in the TAP), POD's `S<>` keeping
   its nowrap span; and the page sanitizing a plugin's hostile HTML (the
@@ -210,7 +215,8 @@ The review covers two commits on a branch: a Perl module gaining a sub
 (loading a module in the review, one not in it and a pragma, and naming a
 module in a comment, a string and code), with
 POD after `__END__` (documentation two subs share, and free-standing
-sections, one with links of every kind), a Markdown file gaining a section,
+sections, one with links of every kind, whose paragraphs the change adds
+to, changes and removes), a Markdown file gaining a section,
 a JavaScript file added (importing a TypeScript file of the review by a
 relative specifier with no extension, an npm package and a Node
 built-in, with JSDoc), added, deleted and renamed

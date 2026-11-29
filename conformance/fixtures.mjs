@@ -78,6 +78,10 @@ Foo - a thing with a name
 
 Foo holds a name and a size.
 
+It does nothing else yet.
+
+See L<Foo::Bar>, L<the site|https://example.com/foo> and L<x|javascript:alert(1)>.
+
 =head1 METHODS
 
 =head2 new
@@ -126,6 +130,8 @@ Foo holds a name and a size, and greets S<one by one>.
 
 See L<Foo::Bar>, L<the sum|Basket/sum>, L<Some::Where/Usage>, L</greet>,
 L<the site|https://example.com/foo> and L<x|javascript:alert(1)>.
+
+It greets in English only.
 
 =head1 METHODS
 

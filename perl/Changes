@@ -21,6 +21,7 @@
     - review-helper unflag turns a resolved flag into a journal entry and archives its threads; any thread can be archived and restored from the page.
     - review-helper help, help COMMAND and COMMAND --help print usage; check says how many changed text file contents (binary files and images aside) have no breakdown; blocks may share documentation.
     - The page steps through a file's changes, marks documentation the change touched, and mixes directories and files A-Z in the tree.
+    - Rendered documentation the change changed shows what changed: a bar beside each paragraph, list item or example added (green) or changed (blue), the words added to a changed one tinted, and a struck line where one was removed, which opens to the old text.
     - Four skills remain, rewritten for reviews as files: review-notes, review-build, review-project and review-feedback; review-requests, review-pr, review-publish, review-add-notes and review-cleanup are gone.
     - Standard version 2: the review's files, the commands and the HTTP API are those of reviews as files; /api/file gives a file's documentation rendered by its plugin as docs, a link by name in it as data-ref.
     - A diff no longer drops a blank last context line when the repository sets diff.suppressBlankEmpty.

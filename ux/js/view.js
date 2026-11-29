@@ -9,7 +9,7 @@ import {
     DOC_PLACES, DOC_FORMS, DOC_ORDERS, docPlace, docForm, docStatus, groupUnits, arrangeGroups, dropDocGaps, docDiffRows, docText, blockAt,
     sectionBlock, linkRefs, plainClick,
 } from './logic.js';
-import { renderDocs, safeDocs } from './docs.js';
+import { renderDocs, safeDocs, markDocChanges, toggleRemoved } from './docs.js';
 import { highlighterOf, codeRefsOf, resolveName, registryUrlOf } from './plugins.js';
 import { decorate, listenLines, archivedToggle, fileFlags, blockComments, blockCommentButton, summaryNotes, scrollToJump } from './notes.js';
 
@@ -563,11 +563,38 @@ function isNewBlock(ctx, block) {
 
 // The block's documentation rendered, or null when it cannot be.
 function renderedDocs(ctx, block) {
-    const isNew = isNewBlock(ctx, block);
+    return sideDocs(ctx, block, isNewBlock(ctx, block));
+}
+
+// A block's documentation rendered from one side, new or old, made safe;
+// null when it cannot be.
+function sideDocs(ctx, block, isNew) {
     const side = isNew ? ctx.data : ctx.data.old;
     const path = isNew ? ctx.data.path : ctx.oldPath;
     const html = side.docs?.[block.name] ?? renderDocs(side.kind, docText(isNew ? ctx.newLines : ctx.oldLines, block), { path, block: block.name });
     return html == null ? null : safeDocs(html, side.kind, docTarget(ctx, side.kind, path));
+}
+
+// Rendered documentation with what changed marked, by file, revisions and
+// block name.
+const markedDocs = new Map();
+
+// The block's documentation rendered, as shown: in delta mode, when the
+// change changed it (its docs bar's dot, docStatus), with what changed
+// from the old side's rendered documentation marked (docs.js
+// markDocChanges). Documentation added or removed whole is not marked:
+// the dot says so.
+function shownDocs(ctx, block) {
+    const html = renderedDocs(ctx, block);
+    if (html == null || ctx.docStatus?.(block) !== 'changed') return html;
+    const k = `${ctx.data.path}|${ctx.data.base}|${ctx.data.rev}|${block.name}`;
+    if (!markedDocs.has(k)) {
+        const named = n => (ctx.data.old?.breakdown ?? []).find(o => o.name === n);
+        const oldBlock = (block.renamed_from && named(block.renamed_from)) || named(block.name);
+        const old = oldBlock ? sideDocs(ctx, oldBlock, false) : null;
+        markedDocs.set(k, old == null ? html : markDocChanges(html, old));
+    }
+    return markedDocs.get(k);
 }
 
 // ---- links in rendered documentation ----
@@ -656,6 +683,8 @@ function docLinkEvent(e) {
 document.getElementById('view').addEventListener('click', docLinkEvent);
 document.getElementById('view').addEventListener('keydown', docLinkEvent);
 document.getElementById('view').addEventListener('click', codeLinkClick);
+document.getElementById('view').addEventListener('click', toggleRemoved);
+document.getElementById('view').addEventListener('keydown', toggleRemoved);
 
 // The block's documentation as lines, { type, old, new }: its diff, or its
 // source.
@@ -675,7 +704,7 @@ function lineHtml(ctx, r) {
 // A block's documentation inlined, across: rendered, or as rows of the view's
 // table at their own line numbers.
 function inlinedDocs(ctx, block, form) {
-    const html = form === 'rendered' ? renderedDocs(ctx, block) : null;
+    const html = form === 'rendered' ? shownDocs(ctx, block) : null;
     if (html != null) return { div: el('div', { class: 'docs-inline rendered', html }) };
     const body = el('tbody', { class: 'docs-inline' });
     for (const r of docLines(ctx, block, form)) {
@@ -694,7 +723,7 @@ function inlinedDocs(ctx, block, form) {
 
 // A block's documentation beside it, in the right half.
 function docsPanel(ctx, block, form) {
-    const html = form === 'rendered' ? renderedDocs(ctx, block) : null;
+    const html = form === 'rendered' ? shownDocs(ctx, block) : null;
     const body = html != null
         ? el('div', { class: 'rendered', html })
         : el('table', { class: 'doc-lines' }, el('tbody', {}, docLines(ctx, block, form).map(r => el('tr', { class: `line ${CLS[r.type]}`, 'data-new': r.new, 'data-old': r.old },

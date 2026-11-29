@@ -929,3 +929,140 @@ export function linkRefs(html, findRefs, resolve) {
     }
     return out + html.slice(last);
 }
+
+// ---- what changed in rendered documentation ----
+
+// Text as compared: whitespace runs as one space, none at the ends.
+export function normText(text) {
+    return String(text ?? '').replace(/\s+/g, ' ').trim();
+}
+
+// The words of a text, each { text, start, end } (its offsets in the
+// text): a run of letters, digits and _, or one other character that is
+// not whitespace (punctuation stands alone). Whitespace is no word.
+export function wordTokens(text) {
+    const out = [];
+    for (const m of String(text ?? '').matchAll(/[\p{L}\p{N}\p{M}_]+|[^\p{L}\p{N}\p{M}_\s]/gu)) {
+        out.push({ text: m[0], start: m.index, end: m.index + m[0].length });
+    }
+    return out;
+}
+
+// Past this many cells (old length times new length) the longest common
+// subsequence is not looked for, and nothing is paired.
+const LCS_MAX = 4e6;
+
+// The longest common subsequence of two lists by eq(a, b): the pairs of
+// indexes [i, j] it matches, in order; null when the lists are too long.
+function lcsPairs(a, b, eq) {
+    const n = a.length;
+    const m = b.length;
+    if (n * m > LCS_MAX) return null;
+    const len = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) {
+        for (let j = m - 1; j >= 0; j--) len[i][j] = eq(a[i], b[j]) ? len[i + 1][j + 1] + 1 : Math.max(len[i + 1][j], len[i][j + 1]);
+    }
+    const out = [];
+    for (let i = 0, j = 0; i < n && j < m;) {
+        if (eq(a[i], b[j]) && len[i][j] === len[i + 1][j + 1] + 1) out.push([i++, j++]);
+        else if (len[i + 1][j] >= len[i][j + 1]) i++;
+        else j++;
+    }
+    return out;
+}
+
+// How alike two texts are, from 0 to 1: twice the words they share in
+// order over the words of both (two empty texts are alike).
+export function textSimilarity(a, b) {
+    const x = wordTokens(a).map(t => t.text);
+    const y = wordTokens(b).map(t => t.text);
+    if (!x.length && !y.length) return 1;
+    const common = lcsPairs(x, y, (p, q) => p === q);
+    return common ? (2 * common.length) / (x.length + y.length) : 0;
+}
+
+// Texts at least this alike are one element changed, not one removed and
+// another added.
+export const DOC_SIMILAR = 0.5;
+
+// What changed between the old and the new elements of rendered
+// documentation, given their texts in order: a list of operations, in the
+// order to show them, each { op, old, new } with the elements' indexes:
+// 'same' (the same text once normalized, normText), 'changed' (an old and
+// a new element paired: where the texts differ, in order, at least
+// DOC_SIMILAR alike, textSimilarity), 'added' (new only, old null),
+// 'removed' (old only, new null). Within a stretch of change, a removed
+// element comes before the added ones at the same place.
+export function docElementDiff(oldTexts, newTexts) {
+    const a = oldTexts.map(normText);
+    const b = newTexts.map(normText);
+    const same = lcsPairs(a, b, (p, q) => p === q) ?? [];
+    const out = [];
+    let i = 0;
+    let j = 0;
+    const region = (iz, jz) => {
+        const olds = a.slice(i, iz);
+        const news = b.slice(j, jz);
+        const pairs = lcsPairs(olds, news, (p, q) => textSimilarity(p, q) >= DOC_SIMILAR) ?? [];
+        let x = 0;
+        let y = 0;
+        for (const [pi, pj] of [...pairs, [olds.length, news.length]]) {
+            for (; x < pi; x++) out.push({ op: 'removed', old: i + x, new: null });
+            for (; y < pj; y++) out.push({ op: 'added', old: null, new: j + y });
+            if (pi < olds.length) out.push({ op: 'changed', old: i + x++, new: j + y++ });
+        }
+        i = iz;
+        j = jz;
+    };
+    for (const [si, sj] of same) {
+        region(si, sj);
+        out.push({ op: 'same', old: i++, new: j++ });
+    }
+    region(a.length, b.length);
+    return out;
+}
+
+// Matched pairs of a common subsequence moved so each run of unmatched
+// tokens on one side (side: 0 the old, 1 the new) starts at a word where
+// it can: where the word matched before a run is the run's last token,
+// that one is matched instead, and the run starts at the word. Of the
+// equally long matchings, this one keeps a word that starts what was
+// added with it ("the sum, ..." added before "the site", not "sum, ...
+// the"). Punctuation is not moved this way.
+function slideRuns(pairs, tokens, side) {
+    const out = pairs.map(p => [...p]);
+    for (let t = out.length - 1; t >= 0; t--) {
+        const at = out[t][side];
+        const next = t + 1 < out.length ? out[t + 1][side] : tokens.length;
+        if (next - 1 > at && tokens[at].text === tokens[next - 1].text && /[\p{L}\p{N}_]/u.test(tokens[at].text)) out[t][side] = next - 1;
+    }
+    return out;
+}
+
+// The words added to a text and taken from it: { inserted, deleted }, each
+// a list of [start, end) offsets, inserted in the new text and deleted in
+// the old one. Words next to each other in one run make one range, the
+// whitespace between them included; whitespace alone never differs. null
+// when the texts are too long to compare.
+export function wordDiff(oldText, newText) {
+    const x = wordTokens(oldText);
+    const y = wordTokens(newText);
+    let common = lcsPairs(x.map(t => t.text), y.map(t => t.text), (p, q) => p === q);
+    if (!common) return null;
+    common = slideRuns(slideRuns(common, y, 1), x, 0);
+    const runs = (tokens, kept) => {
+        const out = [];
+        let prev = -2;
+        tokens.forEach((t, k) => {
+            if (kept.has(k)) return;
+            if (prev === k - 1 && out.length) out.at(-1)[1] = t.end;
+            else out.push([t.start, t.end]);
+            prev = k;
+        });
+        return out;
+    };
+    return {
+        inserted: runs(y, new Set(common.map(([, q]) => q))),
+        deleted: runs(x, new Set(common.map(([p]) => p))),
+    };
+}

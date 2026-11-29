@@ -12,7 +12,7 @@
 import { Marked } from './marked/marked.esm.js';
 import DOMPurify from './dompurify/purify.es.js';
 import hljs from './languages.js';
-import { codeClass, docLink, escapeHtml, webLink } from './logic.js';
+import { codeClass, docElementDiff, docLink, escapeHtml, normText, webLink, wordDiff } from './logic.js';
 import { exampleLanguageOf, pageDocs } from './plugins.js';
 
 const marked = new Marked({
@@ -108,4 +108,178 @@ function highlightExamples(root, kind) {
         code.innerHTML = hljs.highlight(code.textContent, { language: lang, ignoreIllegals: true }).value;
         code.classList.add('hljs');
     }
+}
+
+// ---- what changed, marked in rendered documentation ----
+
+// The elements of rendered documentation compared between its old and new
+// sides, in order: each child of its root (past a lone div, section or
+// article wrapping everything), except that a list (ul, ol, dl) gives each
+// of its items (li, dt, dd) and a table each of its rows, as an element of
+// its own. A list in an item stays in that item.
+function docUnits(root) {
+    let top = root;
+    while (top.children.length === 1 && /^(DIV|SECTION|ARTICLE)$/.test(top.firstElementChild.tagName)) top = top.firstElementChild;
+    const out = [];
+    for (const e of top.children) {
+        if (/^(UL|OL|DL)$/.test(e.tagName)) out.push(...[...e.children].filter(c => /^(LI|DT|DD)$/.test(c.tagName)));
+        else if (e.tagName === 'TABLE') out.push(...e.rows);
+        else out.push(e);
+    }
+    return out;
+}
+
+// An element's text nodes outside code examples (<pre>), and their text
+// joined.
+function wordText(e) {
+    const nodes = [];
+    const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT, { acceptNode: n => (n.parentElement?.closest('pre') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) nodes.push(n);
+    return { nodes, text: nodes.map(n => n.data).join('') };
+}
+
+// Wrap the ranges of an element's text (offsets in wordText's text) in
+// <ins class="doc-word">, text node by text node, so its markup (links,
+// code spans) stays as it was. Whitespace alone is not wrapped.
+function markWords(e, ranges) {
+    const { nodes } = wordText(e);
+    let at = 0;
+    for (const node of nodes) {
+        const from = at;
+        const to = at + node.data.length;
+        at = to;
+        const parts = ranges.filter(([a, z]) => a < to && z > from).map(([a, z]) => [Math.max(a, from) - from, Math.min(z, to) - from]);
+        if (!parts.some(([a, z]) => node.data.slice(a, z).trim())) continue;
+        const frag = document.createDocumentFragment();
+        let last = 0;
+        for (const [a, z] of parts) {
+            const piece = node.data.slice(a, z);
+            if (!piece.trim()) continue;
+            if (a > last) frag.append(node.data.slice(last, a));
+            const ins = document.createElement('ins');
+            ins.className = 'doc-word';
+            ins.textContent = piece;
+            frag.append(ins);
+            last = z;
+        }
+        if (last < node.data.length) frag.append(node.data.slice(last));
+        node.replaceWith(frag);
+    }
+}
+
+// The first words of a text, for the line standing for a removed element.
+function firstWords(text, n = 8) {
+    const words = normText(text).split(' ');
+    return words.length > n ? `${words.slice(0, n).join(' ')}…` : words.join(' ');
+}
+
+// The line standing where an old element was removed: a button-like
+// element showing and hiding the old element (toggleRemoved), which waits
+// in a <template> inside it. Its tag fits where it goes: an item in a
+// list, a row in a table, else a div; an old item or row going elsewhere
+// is shown in a list or table of its own.
+function removedStub(old, parent) {
+    const tag = parent.tagName ?? '';
+    const kind = /^(UL|OL)$/.test(tag) ? 'li' : /^(TABLE|TBODY|THEAD|TFOOT)$/.test(tag) ? 'tr' : 'div';
+    const stub = document.createElement(kind);
+    stub.className = 'doc-removed';
+    stub.setAttribute('role', 'button');
+    stub.setAttribute('tabindex', '0');
+    stub.setAttribute('aria-expanded', 'false');
+    stub.title = 'Removed: show or hide what was here';
+    const label = document.createElement('span');
+    label.className = 'doc-removed-text';
+    label.textContent = `removed: ${firstWords(old.textContent) || old.tagName.toLowerCase()}`;
+    const keep = document.createElement('template');
+    let shown = old;
+    if (kind === 'div' && (/^(LI|TR)$/.test(old.tagName) || (/^(DT|DD)$/.test(old.tagName) && tag !== 'DL'))) {
+        const wrap = old.tagName === 'TR' ? 'table' : old.parentElement.tagName.toLowerCase();
+        shown = document.createElement(wrap);
+        shown.append(old);
+    }
+    shown.classList.add('doc-old');
+    keep.content.append(shown);
+    if (kind === 'tr') {
+        const cell = document.createElement('td');
+        cell.colSpan = Math.max(1, ...[...parent.querySelectorAll('tr')].map(r => r.cells.length));
+        cell.append(label, keep);
+        stub.append(cell);
+    }
+    else stub.append(label, keep);
+    return stub;
+}
+
+// Show or hide the old element of a removed stub (a click, or Enter or
+// Space on it): shown, dimmed, right after the stub.
+export function toggleRemoved(e) {
+    const stub = e.target.closest?.('.rendered .doc-removed');
+    if (!stub || e.target.closest('a')) return;
+    if (e.type === 'keydown') {
+        if ((e.key !== 'Enter' && e.key !== ' ') || e.target !== stub) return;
+        e.preventDefault();
+    }
+    const open = stub.getAttribute('aria-expanded') === 'true';
+    if (open) {
+        if (stub.nextElementSibling?.classList.contains('doc-old')) stub.nextElementSibling.remove();
+    }
+    else stub.after(stub.querySelector('template').content.firstElementChild.cloneNode(true));
+    stub.setAttribute('aria-expanded', String(!open));
+}
+
+// The new side's rendered documentation (made safe, safeDocs) with what
+// changed from the old side's marked (docElementDiff over their elements,
+// docUnits): a new element with no old partner gets the class doc-added;
+// one paired with an old one doc-changed, and the words added to it
+// wrapped in <ins class="doc-word"> (wordDiff; a code example, <pre>, is
+// marked changed whole, its words not); an old element with no new partner
+// a stub where it was (removedStub). An element the same on both sides is
+// left as it is.
+export function markDocChanges(newHtml, oldHtml) {
+    const make = html => {
+        const t = document.createElement('template');
+        t.innerHTML = html;
+        return t;
+    };
+    const box = make(newHtml);
+    const nu = docUnits(box.content);
+    const ou = docUnits(make(oldHtml).content);
+    const ops = docElementDiff(ou.map(e => e.textContent), nu.map(e => e.textContent));
+    const stubs = [];
+    ops.forEach((o, k) => {
+        if (o.op === 'added') nu[o.new].classList.add('doc-added');
+        else if (o.op === 'changed') {
+            const e = nu[o.new];
+            e.classList.add('doc-changed');
+            if (e.tagName === 'PRE') return;
+            const words = wordDiff(wordText(ou[o.old]).text, wordText(e).text);
+            if (words?.inserted.length) markWords(e, words.inserted);
+        }
+        else if (o.op === 'removed') {
+            const next = ops.slice(k + 1).find(x => x.new != null);
+            const prev = ops.slice(0, k).reverse().find(x => x.new != null);
+            stubs.push([ou[o.old], next && nu[next.new], prev && nu[prev.new]]);
+        }
+    });
+    // Each stub goes where its old element was: an item or a row before
+    // the next new element when that is an item or row of its kind, else
+    // after the one before when that is; anything else among the elements
+    // at the top, before the next new one (or its list or table), else
+    // after the one before, else at the end. They go in once every new
+    // element is marked, in order.
+    const group = e => (e ? { LI: 'li', DT: 'dl', DD: 'dl', TR: 'tr' }[e.tagName] ?? null : null);
+    const top = e => (group(e) ? e.closest('ul, ol, dl, table') : e);
+    const after = new Map();
+    const putAfter = (e, stub) => {
+        (after.get(e) ?? e).after(stub);
+        after.set(e, stub);
+    };
+    for (const [old, n, p] of stubs) {
+        const g = group(old);
+        if (g && group(n) === g) n.before(removedStub(old, n.parentElement));
+        else if (g && group(p) === g) putAfter(p, removedStub(old, p.parentElement));
+        else if (n) top(n).before(removedStub(old, top(n).parentElement ?? box.content));
+        else if (p) putAfter(top(p), removedStub(old, top(p).parentElement ?? box.content));
+        else box.content.append(removedStub(old, box.content));
+    }
+    return box.innerHTML;
 }

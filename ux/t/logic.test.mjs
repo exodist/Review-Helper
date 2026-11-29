@@ -16,6 +16,7 @@ import {
     DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, chunkRanges, highlightChunks, splitRuns, stepState, walkOrder, DOC_ORDERS, arrangeGroups, dropDocGaps, docStatus,
     webLink, docLink, codeClass, sectionBlock, viewedBlobs, shownBlob, fileViewed, unviewedPaths,
     plainClick, componentIndex, componentPath, registryLink, linkRefs,
+    normText, wordTokens, textSimilarity, DOC_SIMILAR, docElementDiff, wordDiff,
 } from '../js/logic.js';
 
 hljs.registerLanguage('perl', perl);
@@ -635,4 +636,66 @@ test('linkRefs: a plugin\'s refs as links, in the text between tags, never in th
     const odd = () => [{ start: 4, end: 7, name: 'Foo', how: 'use' }, { start: 5, end: 9, name: 'x', how: 'use' }, { start: 9, end: 99, name: 'y', how: 'use' }, { start: 'a', end: 2 }, null];
     assert.equal(linkRefs('use Foo::Bar;', odd, () => ({ href: '#x' })), 'use <a href="#x">Foo</a>::Bar;', 'refs overlapping, outside the text or malformed are left out');
     assert.equal(linkRefs('use Foo;', () => null, () => ({ href: '#x' })), 'use Foo;', 'no refs');
+});
+
+test('normText: whitespace runs as one space, none at the ends', () => {
+    assert.equal(normText('  Foo\n holds\t\ta  name. '), 'Foo holds a name.');
+    assert.equal(normText(''), '');
+    assert.equal(normText(null), '');
+    assert.equal(normText('\n\n'), '');
+});
+
+test('wordTokens: words and punctuation, with their offsets; whitespace is none', () => {
+    assert.deepEqual(wordTokens('See Foo::Bar, now.').map(t => t.text), ['See', 'Foo', ':', ':', 'Bar', ',', 'now', '.']);
+    assert.deepEqual(wordTokens(' ab  c').map(t => [t.start, t.end]), [[1, 3], [5, 6]]);
+    assert.deepEqual(wordTokens('naïve café_2').map(t => t.text), ['naïve', 'café_2']);
+    assert.deepEqual(wordTokens('   '), []);
+});
+
+test('textSimilarity: shared words in order over the words of both', () => {
+    assert.equal(textSimilarity('a b c', 'a b c'), 1);
+    assert.equal(textSimilarity('a b', 'c d'), 0);
+    assert.equal(textSimilarity('', ''), 1);
+    assert.equal(textSimilarity('a b c d', 'a b'), 2 * 2 / 6);
+    assert.ok(textSimilarity('Foo holds a name and a size.', 'Foo holds a name and a size, and greets one by one.') >= DOC_SIMILAR);
+    assert.ok(textSimilarity('It does nothing else yet.', 'It greets in English only.') < DOC_SIMILAR);
+});
+
+test('docElementDiff: added, removed, changed and the same, in the order shown', () => {
+    const ops = (a, b) => docElementDiff(a, b).map(o => [o.op, o.old, o.new]);
+    assert.deepEqual(ops(['A', 'B'], ['A', 'B']), [['same', 0, 0], ['same', 1, 1]], 'nothing changed');
+    assert.deepEqual(ops(['A  b', 'C'], [' A b ', 'C']), [['same', 0, 0], ['same', 1, 1]], 'whitespace alone is no change');
+    assert.deepEqual(ops(['A'], ['A', 'New one here', 'And another']), [['same', 0, 0], ['added', null, 1], ['added', null, 2]], 'pure additions');
+    assert.deepEqual(ops(['Gone first', 'A', 'B'], ['A', 'B']), [['removed', 0, null], ['same', 1, 0], ['same', 2, 1]], 'a pure removal at the top');
+    assert.deepEqual(ops(['A', 'B'], ['A']), [['same', 0, 0], ['removed', 1, null]], 'a pure removal at the end');
+    assert.deepEqual(ops(['Head', 'the quick brown fox jumps', 'Tail'], ['Head', 'the quick red fox jumps', 'Tail']),
+        [['same', 0, 0], ['changed', 1, 1], ['same', 2, 2]], 'a change in the middle');
+    assert.deepEqual(ops(['H', 'Foo holds a name and a size.', 'It does nothing else yet.', 'See Foo::Bar, the site and x.'],
+        ['H', 'Foo holds a name and a size, and greets one by one.', 'See Foo::Bar, the sum, Usage in Some::Where, greet, the site and x.', 'It greets in English only.']),
+    [['same', 0, 0], ['changed', 1, 1], ['removed', 2, null], ['changed', 3, 2], ['added', null, 3]], 'changed, removed and added in one stretch');
+    const reorder = ops(['one two three', 'four five six'], ['four five six', 'one two three']);
+    assert.equal(reorder.filter(o => o[0] === 'same').length, 1, 'a reorder keeps one element the same');
+    assert.deepEqual(reorder.filter(o => o[0] !== 'same').map(o => o[0]).sort(), ['added', 'removed'], 'and moves the other: removed where it was, added where it is');
+    assert.deepEqual(ops(['x y z'], ['p q r']), [['removed', 0, null], ['added', null, 0]], 'nothing alike: removed, then added');
+    assert.deepEqual(ops([], []), [], 'empty');
+});
+
+test('wordDiff: the words inserted and deleted, as ranges', () => {
+    const at = (text, ranges) => ranges.map(([a, z]) => text.slice(a, z));
+    const o = 'Foo holds a name and a size.';
+    const n = 'Foo holds a name and a size, and greets one by one.';
+    const d = wordDiff(o, n);
+    assert.deepEqual(at(n, d.inserted), [', and greets one by one'], 'an insertion: one range, punctuation and spaces within it');
+    assert.deepEqual(d.deleted, [], 'nothing deleted');
+    assert.deepEqual(wordDiff('a b c', 'a c'), { inserted: [], deleted: [[2, 3]] }, 'a deletion');
+    const r = wordDiff('the quick brown fox', 'the quick red fox');
+    assert.deepEqual(at('the quick red fox', r.inserted), ['red']);
+    assert.deepEqual(at('the quick brown fox', r.deleted), ['brown']);
+    assert.deepEqual(wordDiff('Accessors: the name, and the size.', 'Accessors: the name (or anon), and the size.').inserted.map(([a, z]) => 'Accessors: the name (or anon), and the size.'.slice(a, z)), ['(or anon)'], 'punctuation is its own word');
+    assert.deepEqual(wordDiff('a  b\n c', 'a b c'), { inserted: [], deleted: [] }, 'whitespace alone differs in nothing');
+    assert.deepEqual(at('x a y b', wordDiff('a b', 'x a y b').inserted), ['x', 'y'], 'insertions apart are ranges apart');
+    const see = 'See Foo::Bar, the sum, Usage in Some::Where, the site and x.';
+    assert.deepEqual(at(see, wordDiff('See Foo::Bar, the site and x.', see).inserted), ['the sum, Usage in Some::Where,'], 'a run starts at a word it repeats, not after it');
+    assert.deepEqual(at('the cat the dog sat', wordDiff('the cat sat', 'the cat the dog sat').inserted), ['the dog']);
+    assert.deepEqual(at('a b c d', wordDiff('a b c d', 'a c d').deleted), ['b'], 'deletions likewise');
 });

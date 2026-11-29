@@ -621,6 +621,89 @@ async function docLinks() {
     check(names[9], await js(`${link('a[data-section="greet"]:not([data-ref])')}.getAttribute('href')`) === '#f=lib/Foo.pm&b=greet');
 }
 
+// What changed, marked in rendered documentation: in delta mode, where the
+// change changed a block's documentation, rendered, an element added has a
+// bar, a changed one a bar of its own and its added words marked (its
+// links still links), and where one was removed a struck line shows it
+// when asked. The fixture's Description (POD) gains a paragraph, changes
+// two and loses one; name's (shared with size) gains words. Nothing is
+// marked in documentation added whole, unchanged or not rendered, nor as
+// is. Skipped with the other checks of rendered POD when the server sends
+// none.
+async function docChanges() {
+    const names = [
+        'an element added to rendered docs has the added bar',
+        'a changed element has the changed bar, its added words marked',
+        'and its links are links still, the words added in one marked',
+        'a removed element is a struck line where it was',
+        'which shows the old element, dimmed, on a click',
+        'and hides it on Enter',
+        'docs beside the code are marked too',
+        'and inlined',
+        'documentation added whole, or unchanged, is not marked',
+        'nothing is marked in the source form',
+        'nothing is marked as is',
+    ];
+    if (!(await serverDocs())) {
+        for (const name of names) skip(name, NO_DOCS);
+        return;
+    }
+    const desc = `${region('Description')} .rendered`;
+    await load('#f=lib/Foo.pm');
+    await waitFor(`!!${q(desc + ' .doc-changed')}`);
+    const css = (sel, prop) => js(`(e => e && getComputedStyle(e)[${S(prop)}])(${sel})`);
+    const added = byText(`${desc} > *`, 'It greets in English only.');
+    check(names[0], await js(`${added}?.classList.contains('doc-added')`) && await css(added, 'borderLeftColor') === 'rgb(0, 112, 0)' && await css(added, 'borderLeftStyle') === 'solid',
+        await js(`${q(desc)}.innerHTML`));
+    const holds = `${qa(desc + ' .doc-changed')}.find(e => e.textContent.startsWith('Foo holds'))`;
+    check(names[1], await js(`(e => !!e && [...e.querySelectorAll('ins.doc-word')].map(i => i.textContent).join('') === ', and greets one by one')(${holds})`)
+        && await css(holds, 'borderLeftColor') === 'rgb(0, 96, 208)' && await js(`!!${holds}.querySelector('span[style] ins.doc-word')`),
+    await js(`${holds}?.outerHTML ?? null`));
+    const see = `${qa(desc + ' .doc-changed')}.find(e => e.textContent.startsWith('See'))`;
+    const sum = `${see}.querySelector('a[data-ref="Basket"][data-section="sum"]')`;
+    const linked = await waitFor(`${sum}?.getAttribute('href') === '#f=lib/Basket.pm&b=sum'`)
+        && await js(`${sum}.querySelector('ins.doc-word')?.textContent === 'the sum' && !${see}.querySelector('a[data-ref="Foo::Bar"] ins')`);
+    await js(`${sum}.querySelector('ins').click()`);
+    check(names[2], linked && await waitFor(`${shownPath} === 'lib/Basket.pm' && new URLSearchParams(location.hash.slice(1)).get('b') === 'sum'`), await hash());
+
+    await load('#f=lib/Foo.pm');
+    await waitFor(`!!${q(desc + ' .doc-removed')}`);
+    const stub = q(desc + ' .doc-removed');
+    check(names[3], await js(`(s => !!s && s.textContent === 'removed: It does nothing else yet.' && s.getAttribute('role') === 'button' && s.getAttribute('aria-expanded') === 'false'
+        && s.previousElementSibling === ${holds} && s.nextElementSibling === ${see} && getComputedStyle(s.querySelector('.doc-removed-text')).textDecorationLine === 'line-through')(${stub})`),
+    await js(`${q(desc)}.innerHTML`));
+    await click(desc + ' .doc-removed');
+    check(names[4], await waitFor(`(s => s.getAttribute('aria-expanded') === 'true' && s.nextElementSibling?.matches('p.doc-old') && s.nextElementSibling.textContent === 'It does nothing else yet.'
+        && Number(getComputedStyle(s.nextElementSibling).opacity) < 1)(${stub})`));
+    await shot('docs-changes');
+    await js(`${stub}.focus()`);
+    await pressKey('Enter', 'Enter', 13);
+    check(names[5], await waitFor(`(s => s.getAttribute('aria-expanded') === 'false' && !${q(desc + ' .doc-old')})(${stub})`));
+
+    const words = sel => js(`(e => e && [...e.querySelectorAll('.doc-changed ins.doc-word')].map(i => i.textContent).join(''))(${q(sel)})`);
+    check(names[6], await words(region('name') + ' aside.docs .rendered') === '(or anon)' && await words(region('size') + ' aside.docs .rendered') === '(or anon)'
+        && await js(`!!${q(region('name') + ' aside.docs .rendered code ins.doc-word')}`), await js(`${q(region('name') + ' aside.docs .rendered')}?.innerHTML ?? null`));
+    await js(`${q(region('name'))}.scrollIntoView(); scrollBy(0, -110)`);
+    await shot('docs-changes-beside');
+    await docSwitch('name', 'inlined');
+    check(names[7], await waitFor(`!!${q(region('name') + ' .docs-inline.rendered .doc-changed')}`) && await words(region('name') + ' .docs-inline.rendered') === '(or anon)');
+    await js(`${q(region('name'))}.scrollIntoView(); scrollBy(0, -110)`);
+    await shot('docs-changes-inlined');
+    await docSwitch('name', 'beside');
+
+    const marks = '.doc-added, .doc-changed, .doc-removed, ins.doc-word';
+    const marked = sel => js(`${qa(sel)}.some(e => !!e.querySelector(${S(marks)}))`);
+    check(names[8], await js(`!!${q(region('greet') + ' .rendered')} && !!${q(region('new') + ' .rendered')} && !!${q(region('Name') + ' .rendered')}`)
+        && !(await marked(`${region('greet')} .rendered, ${region('new')} .rendered, ${region('Name')} .rendered, ${region('Methods')} .rendered`))
+        && !(await js(`${q(desc + ' h1')}.matches(${S(marks)})`)));
+    await docSwitch('Description', 'source');
+    check(names[9], await waitFor(`!${q(desc)} && ${qa(region('Description') + ' tr.docs-inline')}.length > 0`) && !(await marked(region('Description'))));
+    await docSwitch('Description', 'rendered');
+
+    await load('#f=lib/Foo.pm&m=asis');
+    check(names[10], await waitFor(`!!${q(desc)} && !!${q(region('name') + ' .rendered')}`) && !(await marked('#view')), await hash());
+}
+
 // The page sanitizes all rendered documentation (API.md, `docs`;
 // PLUGINS.md, section 6.4): the backend sends what a plugin wrote as it
 // wrote it. The fixture's user plugin `dirty` (fixtures.mjs, CONFIG)
@@ -964,7 +1047,7 @@ try {
 
     await send('Page.navigate', { url });
     check('the printed URL opens the page', await waitFor(drawn, 5000) && await js('location.pathname') === '/', await js('location.href'));
-    for (const part of [header, summary, tree, viewed, walk, guide, fileView, stepper, docs, docLinks, hostileDocs, viewLinks, codeLinks, flags, comments, commits, restore, otherFiles]) {
+    for (const part of [header, summary, tree, viewed, walk, guide, fileView, stepper, docs, docLinks, docChanges, hostileDocs, viewLinks, codeLinks, flags, comments, commits, restore, otherFiles]) {
         try {
             await part();
         }

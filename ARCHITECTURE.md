@@ -330,6 +330,30 @@ change keeps the block where it is on screen):
   or added, with the lines removed from the old block's documentation (by
   name, or `renamed_from`) where they were, only with an old side to compare.
 
+In delta mode, documentation the change changed (a blue dot) shows what
+changed in its rendered form too, for a block's documentation, beside or
+inlined, and a free-standing section alike (`docs.js` `markDocChanges`,
+`logic.js` `docElementDiff` and `wordDiff`). The page renders the old
+block's documentation as it renders the new (the old side's `docs`, or
+its plugin's page module on the old text), sanitizes both, and compares
+their elements in order by their text, whitespace collapsed: each child
+of the rendered root (inside a lone `div`, `section` or `article`
+wrapping everything) is an element, except that a list gives each `li`,
+`dt` and `dd` and a table each row as an element of its own. Elements
+the same on both sides are left as they are. Where they differ, an old
+and a new element at least half alike (words they share in order, twice,
+over the words of both), in order, are one element changed: a blue bar at
+its left, and the words added to it tinted (`<ins class="doc-word">`,
+wrapped text node by text node, so links, code spans and nowrap spans
+keep working; a code example, `<pre>`, has the bar alone). A new element
+with no partner is added: a green bar. An old one with no partner leaves
+a struck line where it was, `removed: ` and its first words, which a
+click, Enter or Space opens to the old element, dimmed (`aria-expanded`
+says which). A screen reader hears "Added" or "Changed" before a marked
+element. Documentation added or removed whole is not marked (its dot says
+so), nor anything in the source or diff forms, or as is. Marked
+documentation is kept per block for the revisions shown.
+
 Backends send rendered documentation as the plugin's render command
 wrote it; neither filters it. The page sanitizes all of it, whoever
 rendered it (`docs.js` `safeDocs`, `standards/PLUGINS.md` section 6.4):

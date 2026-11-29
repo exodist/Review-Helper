@@ -131,6 +131,12 @@ DESCRIPTION, is a section of its own; B<Docs first>, B<Docs second> and
 B<Docs in place> move those sections before the code, after it, or leave
 them where they are. The B<Docs> menu in the header sets the defaults.
 
+In delta mode, rendered documentation the change changed shows what
+changed: a green bar beside a paragraph (or list item, heading, example)
+added, a blue bar beside one changed, with the words added to it tinted,
+and a struck line where one was removed, which you click to see the old
+text.
+
 Links in rendered documentation work. A link to a module opens that
 module's file when the review's tree has it (at the section the link names,
 when the file has a block of that name), and otherwise its page on

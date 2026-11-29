@@ -1,13 +1,17 @@
 // Documentation rendered in the page: Markdown, and JSDoc through Markdown.
-// The server renders POD. Reviewed text is untrusted, so raw HTML shows as
-// text and images as their alt text: nothing it holds runs here. Links
-// follow one rule, whoever rendered them (safeDocs): a web link only to
-// http or https, opening a new tab; a link to documentation by name
-// (data-pod) or to a section (data-section) for the view to follow; any
-// other link only its text.
+// The server sends what a language plugin's render command wrote (POD
+// through the Perl plugin) as it was written. Reviewed text is untrusted,
+// so in what the page renders itself raw HTML shows as text and images as
+// their alt text. Whoever rendered it, rendered documentation passes
+// DOMPurify (safeDocs), the only guard between a plugin's HTML and the
+// page, and its links follow one rule: a web link only to http or https,
+// opening a new tab; a link to a component by name (data-ref) or to a
+// section (data-section) for the view to follow; any other link only its
+// text.
 import { Marked } from './marked/marked.esm.js';
+import DOMPurify from './dompurify/purify.es.js';
 import hljs from './languages.js';
-import { escapeHtml, jsdocToMarkdown, langForKind, webLink } from './logic.js';
+import { codeClass, docLink, escapeHtml, jsdocToMarkdown, langForKind, webLink } from './logic.js';
 
 const marked = new Marked({
     gfm: true,
@@ -31,27 +35,35 @@ export function renderDocs(kind, text) {
     return null;
 }
 
-// Rendered documentation with its links as the page takes them: an <a>
-// keeps only data-pod and data-section (a link the view follows), or else
-// an http or https href (opened in a new tab); every other attribute goes.
-// target({ pod, section }), when given, says where a link the view follows
-// goes, as the page computes it, never from the reviewed text: { href } for
-// a view of the page, { href, external: true } for the web (a new tab), or
-// null; a link with no href is reached by Tab and Enter all the same. Code
-// examples are highlighted (see highlightExamples).
+// Rendered documentation made safe to show (standards/API.md, docs):
+// sanitized by DOMPurify with its defaults (which keep ordinary formatting,
+// a span's style among it, and drop scripts, event handlers and
+// javascript: URLs), then the link rules: an <a> keeps only data-ref and
+// data-section (a link the view follows), or else an http or https href
+// (opened in a new tab), and is otherwise only its text; a code element
+// keeps only a language-X class. target({ ref, section }), when given,
+// says where a link the view follows goes, as the page computes it, never
+// from the reviewed text: { href } for a view of the page, { href,
+// external: true } for the web (a new tab), or null; a link with no href
+// is reached by Tab and Enter all the same. Code examples are highlighted
+// (see highlightExamples).
 export function safeDocs(html, kind, target = null) {
     const box = document.createElement('template');
-    box.innerHTML = html;
+    box.content.append(DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true }));
     for (const a of box.content.querySelectorAll('a')) {
-        const href = a.getAttribute('href');
-        const pod = a.getAttribute('data-pod');
-        const section = a.getAttribute('data-section');
+        const link = docLink({ ref: a.getAttribute('data-ref'), section: a.getAttribute('data-section'), href: a.getAttribute('href') });
         for (const name of a.getAttributeNames()) a.removeAttribute(name);
-        if (pod || section) {
-            if (pod) a.setAttribute('data-pod', pod);
+        if (link?.href) {
+            a.setAttribute('href', link.href);
+            a.setAttribute('target', '_blank');
+            a.setAttribute('rel', 'noopener noreferrer');
+        }
+        else if (link) {
+            const { ref, section } = link;
+            if (ref) a.setAttribute('data-ref', ref);
             if (section) a.setAttribute('data-section', section);
             a.setAttribute('class', 'doc-link');
-            const to = target?.({ pod, section });
+            const to = target?.({ ref, section });
             if (to?.href) {
                 a.setAttribute('href', to.href);
                 if (to.external) {
@@ -64,11 +76,11 @@ export function safeDocs(html, kind, target = null) {
                 a.setAttribute('tabindex', '0');
             }
         }
-        else if (webLink(href)) {
-            a.setAttribute('href', href);
-            a.setAttribute('target', '_blank');
-            a.setAttribute('rel', 'noopener noreferrer');
-        }
+    }
+    for (const code of box.content.querySelectorAll('code[class]')) {
+        const lang = codeClass(code.getAttribute('class'));
+        if (lang) code.setAttribute('class', lang);
+        else code.removeAttribute('class');
     }
     highlightExamples(box.content, kind);
     return box.innerHTML;

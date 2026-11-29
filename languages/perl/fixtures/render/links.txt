@@ -1,0 +1,4 @@
+=head2 SEE ALSO
+
+L<Foo::Bar>, L<the size|Foo::Bar/size>, L</NAME>, L<"Two words">, L<the site|https://example.com/a?b=1&c=2>,
+L<x|javascript:alert(1)>, L<mailto:a@b.c> and L<crontab(5)>.

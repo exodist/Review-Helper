@@ -10,25 +10,23 @@ plugins" and the rulings after it). Built so far: the shipped set
 (`languages/`) and the user set, combined, with claim conflicts, `depends`
 and load errors; kinds from plugins in `GET /api/file` and `GET /api/tree`;
 `GET /api/languages`, `GET /languages/NAME/FILE`, `review-helper languages`
-and `languages path` (the status table in `standards/PLUGINS.md`). Still to
-build, from the specification's section 10:
+and `languages path`; the render protocol, the page's sanitizer
+(DOMPurify), `data-ref` and the Perl plugin's render command (the status table
+in `standards/PLUGINS.md`). Still to build, from the specification's
+section 10:
 
 - The repository set read from the trusted revision, with
   `--repo-languages`, the trust record, `review-helper languages trust`
   and `languages choose`, and `REVIEW` and the repository options of
   `languages`.
-- `raw_docs` and `serve --raw-docs`.
-- The render protocol runner (path and revision sent, the timeout) and the
-  backend filter; `data-ref` replacing `data-pod` in every backend and the
-  page at once.
-- The full plugins' runnable parts: Perl's render command (POD through
-  Pod::Simple::XHTML), drafter and breakdown guidance; JavaScript's and
-  TypeScript's page modules (TypeScript's importing JavaScript's; the npm
+- The full plugins' runnable parts: Perl's drafter and breakdown
+  guidance; JavaScript's and TypeScript's page modules (TypeScript's importing JavaScript's; the npm
   registry, Node built-ins to nodejs.org); Markdown's page module, drafter
   and guidance.
 - The page's generic name to file, registry and code-link logic, loading
-  page modules; the rest of section 11's conformance checks (each
-  plugin's `fixtures/`).
+  page modules (until then the page follows a `data-ref` by Perl's rules,
+  in `perl` files only); the rest of section 11's conformance checks (each
+  plugin's `fixtures/` but `render/`).
 - After the core loading: `REVIEW_HELPER_LANGUAGES`.
 
 ## `git rh`

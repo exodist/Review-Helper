@@ -62,6 +62,9 @@ sub run($class, $settings, @args) {
     print "$_\n" for @urls;
     print STDERR "review-helper: listening on $listen, beyond this machine: anyone with the token URL above can read this review and post comments, and anyone on this machine can without it; keep the URL private.\n"
         unless $local;
+    # Whether each render command can run is checked now, so serve reports
+    # those that cannot with the plugins' other problems.
+    $languages->check_renders;
     print STDERR "review-helper serve: $_\n" for @{$languages->problems};
     $class->open_browser($urls[-1]) if $serve->open;
 

@@ -46,6 +46,16 @@ answers ([API.md](../standards/API.md)):
   their kept claims and manifests, the problems); `GET /languages/NAME/FILE`
   (a page module and a grammar, and 404 for any other file, a path with
   `..`, an unknown plugin or one not loaded).
+- `docs`: rendered documentation through language plugins: each shipped
+  plugin's `fixtures/render/` cases (the Perl plugin's), served as a file
+  with that block, give the expected `docs` (compared as parsed
+  fragments) when the plugin's render command can run here; a file's
+  `docs` come from its plugin's render command, each side given its own
+  path and revision; a render past its timeout gives no `docs` and is
+  logged; a plugin's HTML, hostile markup included, is sent byte for byte
+  as the plugin wrote it: no backend filters it, so every backend sends
+  the same `docs`. Its plugins of a user set render with a script run by
+  `node`.
 - `serve`: the URL it prints; `GET /api/review`, `/api/tree`, `/api/file`
   and `/api/content` (a directory is 404, an unsafe `old_path` 400); a
   broken review still loading (a `guide.json` or breakdown that does not
@@ -123,7 +133,14 @@ What it checks:
   opener), and to anything else (only text), each with the href of the
   view it opens (rendered docs are optional:
   when the server sends no `docs` for the fixture's Perl module, the checks
-  of rendered POD are skipped, `# SKIP` in the TAP);
+  of rendered POD are skipped, `# SKIP` in the TAP), POD's `S<>` keeping
+  its nowrap span; and the page sanitizing a plugin's hostile HTML (the
+  fixture's user plugin `dirty`): nothing in it runs, scripts, frames,
+  event handlers and `javascript:` actions gone, `javascript:` and `data:`
+  links (in SVG too) only their text, a web link a new tab with no opener,
+  a section link the view's own, ordinary formatting kept, and a code
+  example only its `language-X` class (skipped when the server was not
+  started with the fixture's configuration directory);
 - flags: their color on lines, the icon, the panel and its Mark seen and
   Mark unseen, docs stepping aside, a comment on a flag;
 - comments: a line number's box and its choice of line, change or block,
@@ -156,8 +173,11 @@ authoritative description of its content. It makes a git repository in `DIR`
 (new or empty) with plain `git`, then writes the review `fixture` as an agent
 would, file by file ([FORMAT.md](../standards/FORMAT.md)), and prints its
 directory. No backend is involved, so one fixture serves for any backend.
+Given `CONFIG` (new or empty), it also makes it a configuration directory
+holding the user plugin `dirty`, whose render command writes hostile HTML
+for `docs/hostile.dirty`.
 
-    node conformance/fixtures.mjs DIR
+    node conformance/fixtures.mjs DIR [CONFIG]
 
 The review covers two commits on a branch: a Perl module gaining a sub
 (loading a module in the review, one not in it and a pragma, and naming a
@@ -169,11 +189,12 @@ both colors (one already seen by the reviewer), a resolved flag and journal
 entries; its discussion has replies and archived threads; it has a guide and
 breakdowns for every content the drive opens.
 
-Serve it with the reviewer named `Tess Tester <tess@example.com>`, then drive
-the page with the URL the server prints:
+Serve it with the reviewer named `Tess Tester <tess@example.com>`, and
+`XDG_CONFIG_HOME` set to `CONFIG`, then drive the page with the URL the
+server prints:
 
-    node conformance/fixtures.mjs DIR
-    cd DIR && REVIEW_HELPER_REVIEWER='Tess Tester <tess@example.com>' review-helper serve fixture
+    node conformance/fixtures.mjs DIR CONFIG
+    cd DIR && XDG_CONFIG_HOME=CONFIG REVIEW_HELPER_REVIEWER='Tess Tester <tess@example.com>' review-helper serve fixture
     node conformance/page-drive.mjs URL
 
 The page shows the repository's path in its header, so build in a short

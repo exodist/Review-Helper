@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"github.com/exodist/Review-Helper/go/internal/languages"
-	"github.com/exodist/Review-Helper/go/internal/podhtml"
 	"github.com/exodist/Review-Helper/go/internal/share"
 	"github.com/exodist/Review-Helper/go/internal/store"
 )
@@ -39,10 +38,8 @@ type Config struct {
 	// AllowHosts are the host names, beyond loopback's, that requests
 	// may address.
 	AllowHosts []string
-	// POD renders Perl files' documentation; nil sends no docs.
-	POD *podhtml.Renderer
-	// Languages are the language plugins files' kinds come from; nil is
-	// the shipped set alone.
+	// Languages are the language plugins files' kinds and documentation
+	// come from; nil is the shipped set alone.
 	Languages *languages.Languages
 	// Log gets the details of internal errors.
 	Log io.Writer
@@ -53,7 +50,6 @@ type Server struct {
 	store     *store.Store
 	identity  Identity
 	access    *access
-	pod       *podhtml.Renderer
 	languages *languages.Languages
 	log       io.Writer
 }
@@ -72,7 +68,6 @@ func New(cfg Config) *Server {
 		store:     cfg.Store,
 		identity:  cfg.Identity,
 		access:    newAccess(cfg.Token, cfg.Port, cfg.AllowHosts),
-		pod:       cfg.POD,
 		languages: langs,
 		log:       log,
 	}

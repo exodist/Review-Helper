@@ -133,18 +133,23 @@ is `ARCHITECTURE.md` section 3. The agent writes them.
   are the same for every language: they come from the file's lines and
   hunks.
 - **Provided by:** either the backend or the page.
-  - **Backend:** only with a renderer installed where it runs, never one of
-    its own (`RULINGS.md`, "Rendered docs are optional"). Without it the
-    page shows source.
+  - **Backend:** through the plugin's `render` command
+    (`standards/PLUGINS.md` section 6), only with a renderer installed
+    where it runs, never one of the backend's own (`RULINGS.md`,
+    "Rendered docs are optional"). Without it the page shows source.
   - **Page:** with a library vendored in `ux/js/` (`docs.js`
     `renderDocs`). Today Markdown and JSDoc, through marked.
 - **Which formats:** POD, Markdown and JSDoc; any other shows as source
   (`RULINGS.md`, "Rendered documentation: POD, Markdown, JSDoc"). A new
   rendered format needs the owner to revisit that ruling.
-- **Safety:** reviewed documentation is untrusted. A backend sends only the
-  markup `standards/API.md` allows in `docs`; the page passes everything,
-  whoever rendered it, through `docs.js` `safeDocs`. Page-side renderers
-  show raw HTML as text and images as their alt text.
+- **Safety:** reviewed documentation is untrusted. A backend sends each
+  rendered block as the plugin's render command wrote it; the page
+  sanitizes everything, whoever rendered it, in `docs.js` `safeDocs`:
+  DOMPurify with its defaults, then the link rules (`standards/PLUGINS.md`
+  section 6.4). A render command should write only the markup
+  `standards/API.md` describes in `docs` and no raw HTML from the source.
+  Page-side renderers show raw HTML as text and images as their alt
+  text.
 
 ### 3.5 Documentation links
 
@@ -155,9 +160,10 @@ rule in `ARCHITECTURE.md`, "Documentation beside the code".
   (`data-section`). The page goes to the block of that name (`logic.js`
   `sectionBlock`: exact, then ignoring case).
 - **Link by name to a component in the review:** a module, package or class
-  named in documentation (`data-pod`, with an optional `data-section`). The
-  page maps the name to a file in the review's tree (**name to file**) and
-  opens it, at the named section's block when there is one.
+  named in documentation (`data-ref`, with an optional `data-section`). The
+  page maps the name to a file in the review's tree (**name to file**), by
+  the rules of the plugin of the file holding the link, and opens it, at
+  the named section's block when there is one.
 - **Link by name to an external component:** a name the review's tree does
   not have opens the component's documentation on the language's
   **registry** docs site, in a new tab.
@@ -166,8 +172,10 @@ rule in `ARCHITECTURE.md`, "Documentation beside the code".
 
 Each language says how its documentation writes each kind, its name to file
 rule, and its registry. Today the page holds one name to file rule and one
-registry, both Perl's (section 4.1); the attribute is named for POD (section
-6).
+registry, both Perl's (section 4.1), and follows links by name only in
+`perl` files; until it loads plugins' page modules and their `components`
+and `registry` (`standards/PLUGINS.md` sections 5.4, 5.5 and 6.5), another
+plugin's links by name are not followed.
 
 ### 3.6 Code links
 
@@ -231,13 +239,14 @@ The fullest profile; the reference for the others.
 - **Drafter:** `skills/review-build/examples/draft-breakdowns.pl` (subs,
   subtests, `Pkg->name`, POD items and chapters; Markdown too). It puts
   comment lines above a sub in the sub's `lines`, not its `doc_lines`.
-- **Rendering:** by the backend, with Pod::Simple::XHTML, which ships with
-  perl (Perl backend in-process; Go backend through the system perl,
-  `go/internal/podhtml`, configured the same). A block is rendered only
-  when its documentation's first line starts a POD command. No raw `html`
-  targets, no element ids, links through the module's link hooks
-  (`ARCHITECTURE.md` section 6). Without the module, source. Documentation
-  in `#` comments shows as source.
+- **Rendering:** by the backend, through the Perl plugin's render command
+  (`languages/perl/render`, run by the `perl` on `PATH`), with
+  Pod::Simple::XHTML, which ships with perl; both backends run the same
+  command. A block is rendered only when its documentation, its `=cut`
+  lines left out, starts with a POD command; any other block is `none`. No
+  raw `html` targets, no element ids, links through the module's link
+  hooks (`ARCHITECTURE.md` section 6). Without perl or the module, source.
+  Documentation in `#` comments shows as source. Its conformance cases are `languages/perl/fixtures/render/`.
 - **Example language (an addition):** `=for highlighter language=X` names
   the language of the verbatim blocks after it, until the next; the
   paragraph itself is dropped. An unnamed example is Perl. The
@@ -356,11 +365,13 @@ where it lands.
    extend the existing one), with its units, names, unit docs and
    free-standing sections; mention it in the skill.
 5. **Documentation rendering.** Ask the owner to extend the ruling on
-   rendered formats, and where to render (section 6). Backend: configure an
-   installed tool to emit only the markup `standards/API.md` allows in
-   `docs`, in every backend, rendering nothing without it. Page: vendor the
-   library in `ux/js/` and add the format to `docs.js` `renderDocs`. Either
-   way the output passes `safeDocs`.
+   rendered formats, and where to render (section 6). Backend: a `render`
+   command in the plugin (`standards/PLUGINS.md` section 6) configuring an
+   installed tool to emit the markup `standards/API.md` describes in `docs`,
+   its `check` failing without the tool, with cases in the plugin's
+   `fixtures/render/`. Page: vendor the library in `ux/js/` and add the
+   format to `docs.js` `renderDocs`. Either way the page sanitizes the
+   output.
 6. **Example language.** Decide how the documentation names an example's
    language and what an unnamed one is; emit `class="language-X"`. If the
    documentation format has no way, record the omission.

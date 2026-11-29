@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"strings"
+	"sync"
 
 	"github.com/exodist/Review-Helper/go/internal/kind"
 )
@@ -91,14 +92,17 @@ type Plugin struct {
 	AlsoIn    []string
 	Replaces  *Plugin
 
-	fsys     fs.FS                  // the plugin's directory
-	disk     func() (string, error) // the plugin's directory on disk
-	title    string
-	depends  []string
-	render   *render
-	page     string
-	grammar  string
-	rendered *renderStatus
+	fsys    fs.FS                  // the plugin's directory
+	disk    func() (string, error) // the plugin's directory on disk
+	title   string
+	depends []string
+	render  *render
+	page    string
+	grammar string
+	// backendDocs is whether a docs entry is rendered_by backend.
+	backendDocs bool
+	renderOnce  sync.Once
+	rendered    renderStatus
 }
 
 // render is a manifest's render command (standards/PLUGINS.md, 6.2).
@@ -247,6 +251,9 @@ func (p *Plugin) checkManifest(m map[string]json.RawMessage, hljs map[string]boo
 	if raw, ok := m["render"]; ok {
 		p.checkRender(raw)
 	}
+	if raw, ok := m["docs"]; ok {
+		p.backendDocs = renderedByBackend(raw)
+	}
 	if raw, ok := m["depends"]; ok && json.Unmarshal(raw, &p.depends) != nil {
 		p.depends = nil
 		p.addError("depends must be a list of plugin names")
@@ -336,6 +343,23 @@ func (p *Plugin) checkRender(raw json.RawMessage) {
 	if ok {
 		p.render = r
 	}
+}
+
+// renderedByBackend reports whether a manifest's docs has an entry
+// rendered_by backend (standards/PLUGINS.md, 5.6). docs is information
+// beyond that, so an entry of another shape is passed over, not an error.
+func renderedByBackend(raw json.RawMessage) bool {
+	var docs []json.RawMessage
+	_ = json.Unmarshal(raw, &docs) // not a list: no entry
+	for _, d := range docs {
+		var entry struct {
+			RenderedBy string `json:"rendered_by"`
+		}
+		if json.Unmarshal(d, &entry) == nil && entry.RenderedBy == "backend" {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *Plugin) checkFiles(files map[string]json.RawMessage) {

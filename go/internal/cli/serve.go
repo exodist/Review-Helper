@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/exodist/Review-Helper/go/internal/languages"
-	"github.com/exodist/Review-Helper/go/internal/podhtml"
 	"github.com/exodist/Review-Helper/go/internal/server"
 	"github.com/exodist/Review-Helper/go/internal/store"
 )
@@ -93,11 +92,6 @@ func (c *serveCmd) run(ctx context.Context, out output, args []string) error {
 	// The server's log: what it could not do, and the review's files it
 	// left out because they do not parse.
 	s.Log = log.New(out.stderr, "review-helper serve: ", 0)
-	// Rendered POD is optional: it needs perl with Pod::Simple::XHTML.
-	pod, podErr := podhtml.Find(ctx)
-	if podErr != nil {
-		s.Log.Printf("POD documentation is not rendered: %v", podErr)
-	}
 	langs := languages.LoadInstalled()
 	srv := &http.Server{
 		Handler: server.New(server.Config{
@@ -106,7 +100,6 @@ func (c *serveCmd) run(ctx context.Context, out output, args []string) error {
 			Token:      token,
 			Port:       bound.Port,
 			AllowHosts: hosts,
-			POD:        pod,
 			Languages:  langs,
 			Log:        out.stderr,
 		}).Handler(),
@@ -123,6 +116,9 @@ func (c *serveCmd) run(ctx context.Context, out output, args []string) error {
 	if !local {
 		fmt.Fprintf(out.stderr, "review-helper: listening on %s, beyond this machine: anyone with the token URL above can read this review and post comments, and anyone on this machine can without it; keep the URL private.\n", listen)
 	}
+	// Whether each render command can run is checked now, so serve
+	// reports those that cannot with the plugins' other problems.
+	langs.CheckRenders()
 	for _, problem := range langs.Problems() {
 		s.Log.Print(problem)
 	}

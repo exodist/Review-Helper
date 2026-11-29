@@ -200,7 +200,8 @@ test('GET /api/languages: the loaded plugins, their kept claims and manifests, a
             for (const l of languages) {
                 assert.deepEqual(Object.keys(l).sort(), ['data_only', 'files', 'manifest', 'name', 'render', 'set']);
                 assert.equal(l.data_only, false);
-                assert.equal(l.render, null, `${l.name}: no render command`);
+                if (l.manifest.render) assert.ok(['available', 'unavailable'].includes(l.render), `${l.name}: whether its render command can run`);
+                else assert.equal(l.render, null, `${l.name}: no render command`);
                 const users_ = users[l.name];
                 assert.equal(l.set, users_ ? 'user' : 'shipped', `${l.name}: its set`);
                 assert.deepEqual(l.manifest, users_ ? users_.manifest : readShipped(l.name, 'language.json'), `${l.name}: its manifest`);
@@ -218,7 +219,8 @@ test('GET /api/languages: the loaded plugins, their kept claims and manifests, a
             else {
                 assert.deepEqual(names, shippedNames, 'every shipped plugin');
                 for (const l of languages) assert.deepEqual(l.files, readShipped(l.name, 'files.json'), `${l.name}: its claims`);
-                assert.deepEqual(problems, [], 'the shipped set has no problems');
+                const unavailable = languages.filter(l => l.render === 'unavailable').length;
+                assert.equal(problems.length, unavailable, `the shipped set has no problems but a render command that cannot run here: ${problems}`);
             }
         }
         finally {

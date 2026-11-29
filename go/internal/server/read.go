@@ -9,17 +9,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/exodist/Review-Helper/go/internal/diff"
 	"github.com/exodist/Review-Helper/go/internal/git"
 	"github.com/exodist/Review-Helper/go/internal/kind"
+	"github.com/exodist/Review-Helper/go/internal/languages"
 	"github.com/exodist/Review-Helper/go/internal/store"
 	"github.com/exodist/Review-Helper/go/internal/version"
 )
@@ -261,18 +259,17 @@ type sideKind struct {
 type sideText struct {
 	Content   string        `json:"content"`
 	Breakdown []store.Block `json:"breakdown"`
-	// Docs is each breakdown block's POD rendered, by block name.
+	// Docs is each breakdown block's documentation rendered by the
+	// file's plugin, by block name.
 	Docs map[string]string `json:"docs,omitempty"`
-	// pod is each block's POD, by block name, until it is rendered.
-	pod map[string]string
 }
 
 // binary reports whether the side is a binary file.
 func (f fileSide) binary() bool { return f.sideKind != nil && f.Binary }
 
 // file sends one file at a revision, and with a base, as it was there and
-// the diff between them. Of documentation it renders POD, when it can; the
-// page renders Markdown and JSDoc itself.
+// the diff between them, each side with its documentation rendered by its
+// plugin when the plugin renders it in the backend.
 func (s *Server) file(w http.ResponseWriter, r *http.Request) error {
 	rev, err := s.revision(r, "rev")
 	if err != nil {
@@ -320,7 +317,10 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request) error {
 	if newBlob == "" && oldBlob == "" {
 		return notFound("No file '%s' at %s", path, rev)
 	}
-	s.renderDocs(r.Context(), &res.fileSide, res.Old)
+	s.renderDocs(r.Context(), &res.fileSide, path, rev)
+	if res.Old != nil {
+		s.renderDocs(r.Context(), res.Old, oldPath, base)
+	}
 
 	if res.Old != nil && oldBlob != newBlob && !res.binary() && !res.Old.binary() {
 		from := oldPath
@@ -359,74 +359,61 @@ func (s *Server) side(path, blob string) (fileSide, error) {
 		return fileSide{}, err
 	}
 	side.sideText = &sideText{Content: lossy(data), Breakdown: breakdown}
-	if k == "perl" && breakdown != nil {
-		side.pod = podDocs(breakdown, side.Content)
-	}
 	return side, nil
 }
 
-// docsTimeout bounds rendering one file's documentation.
-const docsTimeout = 10 * time.Second
-
-// renderDocs renders the POD of the sides given, in one run of the
-// renderer. Documentation is optional: without a renderer, or when it
-// fails, the sides have no docs, and the log says why it failed.
-func (s *Server) renderDocs(ctx context.Context, sides ...*fileSide) {
-	type doc struct {
-		side *sideText
-		name string
-	}
-	var docs []doc
-	var pods []string
-	for _, side := range sides {
-		if side == nil || side.sideKind == nil || side.sideText == nil {
-			continue
-		}
-		for _, name := range slices.Sorted(maps.Keys(side.pod)) {
-			docs = append(docs, doc{side.sideText, name})
-			pods = append(pods, side.pod[name])
-		}
-	}
-	if s.pod == nil || len(pods) == 0 {
+// renderDocs renders a file side's documentation with its plugin's render
+// command (standards/PLUGINS.md, 6.1 to 6.4), in one run, each block's
+// HTML as the command wrote it: the page sanitizes it. Rendered docs are
+// optional: without a render command that can run here, or when its run
+// fails, the side has none, and the log says why.
+func (s *Server) renderDocs(ctx context.Context, side *fileSide, path, rev string) {
+	if side.sideKind == nil || side.sideText == nil || side.Breakdown == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, docsTimeout)
-	defer cancel()
-	html, err := s.pod.Render(ctx, pods)
+	p := s.languages.Lookup(side.Kind)
+	if p == nil || !p.RendersDocs() {
+		return
+	}
+	blocks := docBlocks(side.Breakdown, side.Content)
+	if len(blocks) == 0 {
+		return
+	}
+	records, err := p.Render(ctx, path, rev, blocks)
 	if err != nil {
-		fmt.Fprintf(s.log, "review-helper serve: no docs sent: %v\n", err)
+		fmt.Fprintf(s.log, "review-helper serve: no docs for %s at %s: %v\n", path, rev, err)
 		return
 	}
-	for i, d := range docs {
-		if d.side.Docs == nil {
-			d.side.Docs = map[string]string{}
+	for i, rec := range records {
+		name := blocks[i].Name
+		switch rec.Status {
+		case languages.RecordError:
+			fmt.Fprintf(s.log, "review-helper serve: no docs for '%s' in %s at %s: %s\n", name, path, rev, lossy([]byte(rec.Text)))
+		case languages.RecordOK:
+			if side.Docs == nil {
+				side.Docs = map[string]string{}
+			}
+			side.Docs[name] = lossy([]byte(rec.Text))
 		}
-		d.side.Docs[d.name] = html[i]
 	}
 }
 
-var (
-	podStart = regexp.MustCompile(`^=[a-zA-Z]`)
-	podCut   = regexp.MustCompile(`^=cut\b`)
-)
-
-// podDocs is each block's documentation that is POD (its first line a
-// command), =cut lines left out, by block name.
-func podDocs(blocks []store.Block, content string) map[string]string {
+// docBlocks is the documentation of each block that has doc_lines: the
+// lines they name, in order, joined by LF.
+func docBlocks(blocks []store.Block, content string) []languages.DocBlock {
 	lines := strings.Split(strings.TrimSuffix(content, "\n"), "\n")
-	docs := map[string]string{}
+	var docs []languages.DocBlock
 	for _, b := range blocks {
+		if b.DocLines == nil {
+			continue
+		}
 		var text []string
 		for _, r := range b.DocLines {
 			for n := max(r[0], 1); n <= r[1] && n <= len(lines); n++ {
-				if !podCut.MatchString(lines[n-1]) {
-					text = append(text, lines[n-1])
-				}
+				text = append(text, lines[n-1])
 			}
 		}
-		if len(text) > 0 && podStart.MatchString(text[0]) {
-			docs[b.Name] = strings.Join(text, "\n")
-		}
+		docs = append(docs, languages.DocBlock{Name: b.Name, Text: strings.Join(text, "\n")})
 	}
 	return docs
 }

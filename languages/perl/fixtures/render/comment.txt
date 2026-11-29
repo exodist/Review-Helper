@@ -1,0 +1,3 @@
+# Says hello: a comment, not POD.
+
+=head1 Late

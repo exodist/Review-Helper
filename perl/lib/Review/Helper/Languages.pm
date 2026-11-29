@@ -5,12 +5,10 @@ our $VERSION = '0.003';
 
 use Cpanel::JSON::XS();
 use File::Spec();
-use File::Temp();
-use POSIX();
-use Time::HiRes();
 
 use Review::Helper::Kind();
 use Review::Helper::Languages::Plugin();
+use Review::Helper::Languages::Render();
 use Review::Helper::Util qw/share_dir/;
 
 use Object::HashBase qw{
@@ -281,54 +279,17 @@ sub render_status($self, $plugin) {
 # requires on PATH, and the command run with `check`, its input closed,
 # exiting 0 within its timeout.
 sub _render_unavailable($self, $plugin, $render) {
+    my $runner = 'Review::Helper::Languages::Render';
     for my $program (@{$render->{requires} // []}) {
-        return "'$program' is not on PATH" unless $self->_on_path($program);
+        return "'$program' is not on PATH" unless $runner->on_path($program);
     }
-    my ($program, @args) = @{$render->{command}};
-    my $file = $program =~ m{\A\./(.*)\z}s ? File::Spec->catfile($plugin->dir, split m{/} => $1) : $self->_on_path($program);
-    return $program =~ m{\A\./} ? "'$program' is not an executable file in the plugin" : "'$program' is not on PATH" unless defined($file) && -f $file && -x _;
+    my $result = $runner->run($plugin, 'check');
+    return $result->{error}                                                          if $result->{error};
+    return "its check did not finish within " . $plugin->render_timeout . " seconds" if $result->{timed_out};
+    return undef unless $result->{status};
 
-    my $timeout = $plugin->render_timeout;
-    my $err     = File::Temp->new;
-    my $pid     = fork // die "Could not fork: $!";
-    unless ($pid) {
-        $ENV{REVIEW_HELPER_PLUGIN}          = $plugin->dir;
-        $ENV{REVIEW_HELPER_RENDER_PROTOCOL} = 1;
-        my $null = POSIX::open(File::Spec->devnull, POSIX::O_RDWR());
-        if (chdir($plugin->dir) && defined($null) && defined(POSIX::dup2($null, 0)) && defined(POSIX::dup2($null, 1)) && defined(POSIX::dup2(fileno($err), 2))) {
-            no warnings 'exec';
-            exec {$file} $program, @args, 'check';
-        }
-        POSIX::_exit(127);
-    }
-
-    my $deadline = Time::HiRes::time() + $timeout;
-    while (waitpid($pid, POSIX::WNOHANG()) == 0) {
-        if (Time::HiRes::time() >= $deadline) {
-            kill 'KILL', $pid;
-            waitpid($pid, 0);
-            return "its check did not finish within $timeout seconds";
-        }
-        Time::HiRes::sleep(0.02);
-    }
-    return undef unless $?;
-
-    seek($err, 0, 0);
-    my ($said) = grep { m/\S/ } map { s/\A\s+|\s+\z//gr } <$err>;
-    my $status = $? & 127 ? 'was killed by signal ' . ($? & 127) : 'exited with status ' . ($? >> 8);
-    return "its check $status" . (defined($said) ? ": $said" : '');
-}
-
-# The file a program name runs, found on PATH (an empty entry is the
-# current directory); undef when none.
-sub _on_path($self, $program) {
-    return undef unless length($program);
-    return -f $program && -x _ ? $program : undef if $program =~ m{/};
-    for my $dir (split /:/, $ENV{PATH} // '', -1) {
-        my $file = File::Spec->catfile(length($dir) ? $dir : '.', $program);
-        return $file if -f $file && -x _;
-    }
-    return undef;
+    my $said = $runner->said($result);
+    return "its check " . $runner->ended($result) . (defined($said) ? ": $said" : '');
 }
 
 # }}} Render availability

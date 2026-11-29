@@ -559,31 +559,41 @@ function renderedDocs(ctx, block) {
     const isNew = isNewBlock(ctx, block);
     const side = isNew ? ctx.data : ctx.data.old;
     const html = side.docs?.[block.name] ?? renderDocs(side.kind, docText(isNew ? ctx.newLines : ctx.oldLines, block));
-    return html == null ? null : safeDocs(html, side.kind, docTarget(ctx));
+    return html == null ? null : safeDocs(html, side.kind, docTarget(ctx, side.kind));
 }
 
 // ---- links in rendered documentation ----
+
+// Whether the page knows how to follow a link by name (data-ref) in the
+// documentation of a file of this kind. A name is resolved by the rules of
+// the plugin of the file holding the link (standards/PLUGINS.md, 6.4); the
+// page holds Perl's (podModulePath, moduleUrl) so far, and follows no
+// other plugin's names.
+function followsRefs(kind) {
+    return kind === 'perl';
+}
 
 // Where a link in the file's rendered documentation goes, for its href
 // (docs.js safeDocs): a module in the tree to its file (sectionHrefs adds
 // the block of its section once that file's breakdown is in), one not in
 // it to metacpan, a section of this file to its block.
-function docTarget(ctx) {
-    return ({ pod, section }) => {
-        if (!pod) {
+function docTarget(ctx, kind) {
+    return ({ ref, section }) => {
+        if (!ref) {
             const block = sectionBlock(ctx.data.breakdown, section) ?? sectionBlock(ctx.data.old?.breakdown, section);
             return block ? { href: viewHref({ block: block.name }) } : null;
         }
-        const path = modules.get(pod);
-        return path ? { href: viewHref({ path, block: null }) } : { href: moduleUrl(pod, section), external: true };
+        if (!followsRefs(kind)) return null;
+        const path = modules.get(ref);
+        return path ? { href: viewHref({ path, block: null }) } : { href: moduleUrl(ref, section), external: true };
     };
 }
 
 // The links to a module's section in the tree, with that block in their
 // href.
 async function sectionHrefs(box) {
-    for (const a of box.querySelectorAll('.rendered a.doc-link[data-pod][data-section][href^="#"]')) {
-        const path = modules.get(a.dataset.pod);
+    for (const a of box.querySelectorAll('.rendered a.doc-link[data-ref][data-section][href^="#"]')) {
+        const path = modules.get(a.dataset.ref);
         const file = path && findFile(lastRoot, path);
         if (!file) continue;
         const data = await fileData(path, file.old_path ?? null);
@@ -597,16 +607,17 @@ async function sectionHrefs(box) {
 // module not in the tree opens on the web, in a new tab. A section link
 // alone goes to the block of that name in the file shown, if any.
 async function followDocLink(a) {
-    const { pod, section } = a.dataset;
-    if (!pod) {
+    const { ref, section } = a.dataset;
+    if (!ref) {
         const block = sectionBlock(shownData?.breakdown, section) ?? sectionBlock(shownData?.old?.breakdown, section);
         if (block) go({ block: block.name });
         return;
     }
+    if (!followsRefs(shownData?.kind ?? shownData?.old?.kind)) return;
     const files = (await treeData()).files.filter(f => f.blob);
-    const path = podModulePath(pod, files.map(f => f.path));
+    const path = podModulePath(ref, files.map(f => f.path));
     if (!path) {
-        window.open(moduleUrl(pod, section), '_blank', 'noopener,noreferrer');
+        window.open(moduleUrl(ref, section), '_blank', 'noopener,noreferrer');
         return;
     }
     const file = files.find(f => f.path === path);

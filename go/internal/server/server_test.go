@@ -1,19 +1,22 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/exodist/Review-Helper/go/internal/git"
 	"github.com/exodist/Review-Helper/go/internal/languages"
-	"github.com/exodist/Review-Helper/go/internal/podhtml"
 	"github.com/exodist/Review-Helper/go/internal/store"
 	"github.com/exodist/Review-Helper/go/internal/testrepo"
 )
@@ -294,57 +297,133 @@ func TestLossy(t *testing.T) {
 }
 
 func TestFileDocs(t *testing.T) {
-	pod, podErr := podhtml.Find(context.Background())
-	tests := []struct {
-		name string
-		pod  *podhtml.Renderer
-		want map[string]string // a Perl file's docs; nil for none sent
-	}{
-		{
-			name: "rendered",
-			pod:  pod,
-			want: map[string]string{"name": "<h2>name</h2>\n\n<p>Says <i>foo</i>.</p>\n\n"},
-		},
-		{name: "no renderer", pod: nil, want: nil},
+	perl := languages.LoadShipped()
+	if !perl.Lookup("perl").RendersDocs() {
+		t.Skipf("the perl plugin cannot render here: %q", perl.Lookup("perl").Problems)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if tt.want != nil && tt.pod == nil {
-				t.Skipf("POD is not rendered here: %v", podErr)
-			}
-			s, dir := newServer(t, Config{POD: tt.pod})
-			const foo = "package Foo;\n\nsub name { 'foo' }\n\n1;\n\n__END__\n\n=head2 name\n\nSays I<foo>.\n\n=cut\n"
-			testrepo.Commit(t, dir, "Foo", map[string]*string{"Foo.pm": testrepo.Text(foo), "notes.md": testrepo.Text("# Notes\n")})
-			blob := testrepo.Git(t, dir, "rev-parse", "HEAD:Foo.pm")
-			testrepo.Write(t, dir, "reviews/breakdowns/"+blob+".json",
-				`[{"name":"name","lines":[[3,3]],"first_line":"sub name { 'foo' }","doc_lines":[[9,13]]},{"name":"header","lines":[[1,1]],"first_line":"package Foo;"}]`)
+	s, dir := newServer(t, Config{Languages: perl})
+	const foo = "package Foo;\n\nsub name { 'foo' }\n\n1;\n\n__END__\n\n=head2 name\n\nSays I<foo>.\n\n=cut\n"
+	testrepo.Commit(t, dir, "Foo", map[string]*string{"Foo.pm": testrepo.Text(foo), "notes.md": testrepo.Text("# Notes\n")})
+	blob := testrepo.Git(t, dir, "rev-parse", "HEAD:Foo.pm")
+	testrepo.Write(t, dir, "reviews/breakdowns/"+blob+".json",
+		`[{"name":"name","lines":[[3,3]],"first_line":"sub name { 'foo' }","doc_lines":[[9,13]]},{"name":"header","lines":[[1,1]],"first_line":"package Foo;"}]`)
 
-			var got struct {
-				Kind      string
-				Breakdown []store.Block
-				Docs      map[string]string
-				Old       *struct{ Docs map[string]string }
-			}
-			res := s.do(request{url: "/api/file?rev=HEAD&base=HEAD&path=Foo.pm"})
-			raw := body(t, res)
-			if err := json.Unmarshal([]byte(raw), &got); err != nil || res.StatusCode != 200 {
-				t.Fatalf("%d: %v", res.StatusCode, err)
-			}
-			if got.Kind != "perl" || len(got.Breakdown) != 2 || !maps.Equal(got.Docs, tt.want) {
-				t.Errorf("a Perl file's blocks' POD, =cut left out: %+v, want docs %q", got, tt.want)
-			}
-			if got.Old == nil || !maps.Equal(got.Old.Docs, tt.want) {
-				t.Errorf("and the old side's too: %+v", got.Old)
-			}
-			if tt.want == nil && strings.Contains(raw, `"docs"`) {
-				t.Errorf("no docs sent without a renderer: %s", raw)
-			}
+	var got struct {
+		Kind      string
+		Breakdown []store.Block
+		Docs      map[string]string
+		Old       *struct{ Docs map[string]string }
+	}
+	res := s.do(request{url: "/api/file?rev=HEAD&base=HEAD&path=Foo.pm"})
+	if err := json.Unmarshal([]byte(body(t, res)), &got); err != nil || res.StatusCode != 200 {
+		t.Fatalf("%d: %v", res.StatusCode, err)
+	}
+	want := map[string]string{"name": "<h2>name</h2>\n\n<p>Says <i>foo</i>.</p>\n\n"}
+	if got.Kind != "perl" || len(got.Breakdown) != 2 || !maps.Equal(got.Docs, want) {
+		t.Errorf("a Perl file's blocks' POD, rendered by the shipped perl plugin: %+v, want docs %q", got, want)
+	}
+	if got.Old == nil || !maps.Equal(got.Old.Docs, want) {
+		t.Errorf("and the old side's too: %+v", got.Old)
+	}
+	res = s.do(request{url: "/api/file?rev=HEAD&path=notes.md"})
+	if b := body(t, res); strings.Contains(b, `"docs"`) {
+		t.Errorf("no docs for a file whose plugin does not render in the backend: %s", b)
+	}
+}
 
-			res = s.do(request{url: "/api/file?rev=HEAD&path=notes.md"})
-			if b := body(t, res); strings.Contains(b, `"docs"`) {
-				t.Errorf("no docs for a file that is not Perl: %s", b)
-			}
-		})
+// TestPluginDocs serves a repository whose files belong to plugins of a
+// scratch user set, each with a render command of its own.
+func TestPluginDocs(t *testing.T) {
+	user := t.TempDir()
+	plugin := func(name, script, render string) {
+		testrepo.Write(t, user, name+"/files.json", `{"extensions":[".`+name+`"]}`)
+		testrepo.Write(t, user, name+"/language.json", `{"format":1,"name":"`+name+`","title":"T",`+
+			`"docs":[{"format":"x","rendered_by":"backend","examples":null}],"render":`+render+`}`)
+		testrepo.Write(t, user, name+"/r", "#!/bin/sh\n[ \"$1\" = check ] && exit 0\n"+script)
+		if err := os.Chmod(filepath.Join(user, name, "r"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const dirty = `<p onclick="x">hi <a href="javascript:y" data-ref="R" title="t">r</a></p><script>z</script><img src=x>`
+	plugin("dirty", "cat >> input\nprintf 'ok\\n%d\\n%s' "+strconv.Itoa(len(dirty))+" '"+dirty+"'\nprintf 'none\\n'\n", `{"command":["./r"]}`)
+	plugin("broken", "cat > /dev/null\nprintf 'error\\n4\\nnopeok\\n8\\n<b>b</b>'\n", `{"command":["./r"]}`)
+	plugin("slow", "exec sleep 30\n", `{"command":["./r"],"timeout":1}`)
+	testrepo.Write(t, user, "quiet/files.json", `{"extensions":[".quiet"]}`)
+	testrepo.Write(t, user, "quiet/language.json", `{"format":1,"name":"quiet","title":"Q","render":{"command":["sh"]}}`)
+	langs := languages.Load([]languages.Source{languages.ShippedSource(), languages.DirSource(languages.User, user)}, languages.ShippedHljs())
+
+	var log strings.Builder
+	s, dir := newServer(t, Config{Languages: langs, Log: &log})
+	const text = "doc\ncode\nmore doc\n"
+	files := map[string]*string{}
+	for _, name := range []string{"dirty", "broken", "slow", "quiet"} {
+		files["x."+name] = testrepo.Text(text)
+	}
+	head := testrepo.Commit(t, dir, "Docs", files)
+	testrepo.Commit(t, dir, "Moved", map[string]*string{"x.dirty": nil, "y.dirty": testrepo.Text(text)})
+	moved := testrepo.Git(t, dir, "rev-parse", "HEAD")
+	blocks := `[{"name":"one","lines":[[2,2]],"doc_lines":[[1,1],[3,3]]},{"name":"two","lines":[[2,2]],"doc_lines":[[1,1]]},{"name":"code","lines":[[2,2]]}]`
+	for _, name := range []string{"dirty", "broken", "slow", "quiet"} {
+		testrepo.Write(t, dir, "reviews/breakdowns/"+testrepo.Git(t, dir, "rev-parse", head+":x."+name)+".json", blocks)
+	}
+
+	docs := func(s *Server, url string) (map[string]string, *struct{ Docs map[string]string }) {
+		t.Helper()
+		var got struct {
+			Docs map[string]string
+			Old  *struct{ Docs map[string]string }
+		}
+		res := s.do(request{url: url})
+		if err := json.Unmarshal([]byte(body(t, res)), &got); err != nil || res.StatusCode != 200 {
+			t.Fatalf("%s: %d: %v", url, res.StatusCode, err)
+		}
+		return got.Docs, got.Old
+	}
+
+	got, _ := docs(s, "/api/file?rev="+head+"&path=x.dirty")
+	if want := map[string]string{"one": dirty}; !maps.Equal(got, want) {
+		t.Errorf("rendered by the file's plugin, sent as written (the page sanitizes it), none leaving a block out: %q, want %q", got, want)
+	}
+
+	// Each side in a run of its own, with its own path and revision.
+	input := filepath.Join(user, "dirty", "input")
+	if err := os.Remove(input); err != nil {
+		t.Fatal(err)
+	}
+	_, old := docs(s, "/api/file?rev="+moved+"&base="+head+"&path=y.dirty&old_path=x.dirty")
+	if old == nil || old.Docs["one"] == "" {
+		t.Errorf("the old side's docs: %+v", old)
+	}
+	sent, err := os.ReadFile(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := "7\n%s40\n%s3\none12\ndoc\nmore doc3\ntwo3\ndoc"
+	wantSent := fmt.Sprintf(run+run, "y.dirty", moved, "x.dirty", head)
+	if string(sent) != wantSent {
+		t.Errorf("the render command got %q, want %q", sent, wantSent)
+	}
+
+	got, _ = docs(s, "/api/file?rev="+head+"&path=x.broken")
+	if want := map[string]string{"two": "<b>b</b>"}; !maps.Equal(got, want) {
+		t.Errorf("an error record leaves its block out: %q, want %q", got, want)
+	}
+	if want := "review-helper serve: no docs for 'one' in x.broken at " + head + ": nope\n"; !strings.Contains(log.String(), want) {
+		t.Errorf("the log says why: %q, want %q", log.String(), want)
+	}
+
+	start := time.Now()
+	if got, _ = docs(s, "/api/file?rev="+head+"&path=x.slow"); got != nil {
+		t.Errorf("a render past its timeout sends no docs: %q", got)
+	}
+	if time.Since(start) > 10*time.Second {
+		t.Errorf("stopped at its timeout: took %v", time.Since(start))
+	}
+	if want := "review-helper serve: no docs for x.slow at " + head + ": the slow plugin's render did not finish within 1 seconds\n"; !strings.Contains(log.String(), want) {
+		t.Errorf("the log says so: %q, want %q", log.String(), want)
+	}
+	if got, _ = docs(s, "/api/file?rev="+head+"&path=x.quiet"); got != nil {
+		t.Errorf("a plugin whose docs are not the backend's sends none: %q", got)
 	}
 }
 

@@ -12,19 +12,21 @@ built. What the owner left to later is in section 13.
 |---|---|
 | 1–3. Principles, terms, a plugin's files | Built: the shipped set in `languages/`, one plugin per kind the backends knew (Perl, JavaScript, TypeScript and Markdown with full manifests, the other kinds minimal) |
 | 4. `files.json`, 4.1 choosing a kind, 4.2 conflicts in a set | Built |
-| 5. `language.json` | Read and checked as section 7.4 says; `render`, `page`, `drafter` and `breakdowns` are checked when present, but no shipped plugin has them yet, and nothing runs or loads them but the render command's `check` (6.3) |
-| 6.1, 6.2 the render protocol | Not yet |
-| 6.3 availability | Built: `render` in `GET /api/languages` and `review-helper languages` |
-| 6.4 the filter and `data-ref`, 6.5 `page.js`, 6.6, 6.7 | Not yet |
+| 5. `language.json` | Read and checked as section 7.4 says; `render`, `page`, `drafter` and `breakdowns` are checked when present; `render` and `docs` are used (section 6), and the Perl plugin has a render command; nothing loads `page`, `drafter` or `breakdowns` yet |
+| 6.1, 6.2 the render protocol | Built: one run per file side, the path and revision sent, the timeout (the command's process group stopped), per-block records; the Perl plugin's `render` (POD through Pod::Simple::XHTML) is the only renderer either backend has |
+| 6.3 availability | Built: `render` in `GET /api/languages` and `review-helper languages`; `serve` checks it when it starts and reports a command that cannot run |
+| 6.4 the `docs` markup, `data-ref` and the page's sanitizer | Built: backends send rendered HTML as written, the page sanitizes it with DOMPurify and the link rules, `data-ref` in place of `data-pod` everywhere; the page follows a `data-ref` by Perl's rules, in `perl` files only, until it resolves names by each plugin's (6.5, 5.4, 5.5) |
+| 6.5 `page.js`, 6.7 | Not yet |
+| 6.6 renderers | Built for the shipped set: the Perl plugin configures Pod::Simple::XHTML |
 | 7.1 the sets | The shipped set and the user set's own directory built; `REVIEW_HELPER_LANGUAGES` and the repository set not yet |
 | 7.2 combining | Built for the user and shipped sets |
 | 7.3 the repository set | Not yet |
 | 7.4 load errors | Built (all but the repository set's) |
 | 8. versions | Built: format 1 loads, any other is a load error |
-| 9.1 HTTP API | `kind` in `GET /api/file` and `GET /api/tree`, `GET /api/languages` (without the repository set) and `GET /languages/NAME/FILE` built; `docs` markup and `raw_docs` not yet |
-| 9.2 command line | `languages` and `languages path NAME`, without `REVIEW` and the repository options, built; `languages trust`, `languages choose` and the `serve` options not yet |
-| 10. migration | The kind tables moved to `files.json`; the rest not yet |
-| 11. conformance | The shipped set free of conflicts, kinds, the user set overriding the shipped one, conflicts and load errors reported, `GET /api/languages` and `GET /languages/NAME/FILE` checked; plugin fixtures not yet |
+| 9.1 HTTP API | `kind` in `GET /api/file` and `GET /api/tree`, `GET /api/languages` (without the repository set), `GET /languages/NAME/FILE` and the `docs` markup built |
+| 9.2 command line | `languages` and `languages path NAME`, without `REVIEW` and the repository options, built; `languages trust`, `languages choose` and the other `serve` options not yet |
+| 10. migration | The kind tables moved to `files.json`; POD rendering moved to `languages/perl/render`, each backend keeping only the runner; the rest not yet |
+| 11. conformance | The shipped set free of conflicts, kinds, the user set overriding the shipped one, conflicts and load errors reported, `GET /api/languages` and `GET /languages/NAME/FILE` checked; each plugin's `fixtures/render/` (the Perl plugin's), docs from a plugin's render command (sent as written), the render timeout, and the page neutralizing a plugin's hostile HTML checked; the other fixtures not yet |
 
 A **language plugin** is everything Review Helper knows about one language
 of reviewed code, in one directory, in a form every backend and the page
@@ -66,12 +68,13 @@ The owner's direction:
   is lowercase ASCII letters, digits and `-`, starting with a letter, and is
   the plugin directory's name.
 - **The core keeps what is language-neutral.** Recognizing images and
-  binary files, the docs filter, the docs diff and source forms,
+  binary files, the page's sanitizer, the docs diff and source forms,
   following links, highlighting in chunks, and turning highlighter output
   into code zones stay in each backend and the page (section 10).
-- **Reviewed content stays untrusted.** Whatever a plugin renders passes
-  the same filter, in the backend and again in the page (section 6.4),
-  unless whoever starts the server turns it off.
+- **Reviewed content stays untrusted.** Whatever a plugin renders, the
+  page sanitizes before it shows it (section 6.4); backends pass it
+  through as written. Trusting a plugin means accepting that its HTML
+  reaches the page with that sanitizer as the only guard (section 7).
 - **A POSIX system.** Plugins assume a POSIX system, as the rest of the
   tool does (the dispatcher, `PLANNED_TODO.md`): Windows through WSL.
 - **Policy binds shipped plugins; safety binds every plugin.** The rules
@@ -82,7 +85,7 @@ The owner's direction:
   lists, the repository set) they are recommendations (`RULINGS.md`,
   "Renderers use existing tools where they exist"). The safety mechanisms
   are not policy and apply to every plugin, wherever it comes from: the
-  docs filter and the link rules (section 6.4), the repository set's
+  page's sanitizer and the link rules (section 6.4), the repository set's
   trusted revision, opt-in and trust record (section 7.3), and the render
   timeout (section 6.2).
 - **The human decides.** Where plugins conflict, or a choice is to be
@@ -453,28 +456,46 @@ The backend checks once, before it first renders for that plugin, and
 keeps the answer while it runs. Unavailable, files of that plugin have no
 `docs`; `review-helper languages` reports why (section 9.2).
 
-### 6.4 The filter: the `docs` markup
+### 6.4 The `docs` markup, and the page's sanitizer
 
-The backend filters every `ok` record before sending it, and the page
-filters everything again (`docs.js` `safeDocs`), whoever rendered it. The
-filter keeps only:
+**No backend filters.** A backend sends each `ok` record's HTML as the
+command wrote it ([API.md](API.md), `docs`); it carries no HTML parser or
+filter. That HTML is not safe to insert as it is: a client must sanitize
+it. The owner chose this over a backend filter with ever more exceptions
+(`RULINGS.md`, "Rendered docs: the page sanitizes, and trusting a plugin
+is an informed choice").
 
-- the elements `p`, `pre`, `code`, `a`, `ul`, `ol`, `li`, `dl`, `dt`, `dd`,
-  `h1` to `h6`, `em`, `strong`, `b`, `i`, `del`, `blockquote`, `table`,
-  `thead`, `tbody`, `tr`, `th`, `td`, `br`, `hr`; any other element is replaced by
-  its content, and `script`, `style` and their content are removed;
-- no attributes, except on `a` as below and `class="language-X"` on `code`
-  (X made only of letters, digits, `_`, `+`, `#`, `.` and `-`);
-- text, escaped.
+**The page sanitizes everything.** `docs.js` `safeDocs` passes all
+rendered documentation, whoever rendered it (a backend's render command,
+the page's own Markdown and JSDoc, a `page.js`), through DOMPurify with
+its default configuration, vendored in `ux/js/dompurify/`, and then the
+link rules below. DOMPurify's defaults keep ordinary formatting (a
+`span` with its `style` among it, so POD's `S<>` keeps its text on one
+line) and remove scripts, event handlers and `javascript:` URLs. After
+it, a `code` element keeps only a `class="language-X"` (X made only of
+letters, digits, `_`, `+`, `#`, `.` and `-`), which names an example's
+language for highlighting.
 
-Links are language-neutral, and `data-ref` replaces today's `data-pod`
-outright (the standard is unreleased, so there is no alias):
+**The plugin's part.** A render command should write plain markup
+(paragraphs, headings, lists, tables, code, links) and should not pass
+raw HTML from the source through; the shipped plugins must not (the Perl
+plugin refuses POD's `html` targets). A plugin that does is the risk the
+human accepted in trusting it (section 7).
+
+Links are language-neutral, and `data-ref` replaced the earlier
+`data-pod` outright (the standard is unreleased, so there is no alias).
+These are the **link rules**, which the page applies to every `a` after
+DOMPurify, keeping no other attribute:
 
 - `<a data-ref="Foo::Bar" data-section="Section">`: a link by name to a
   component, `data-section` only when a section is named;
 - `<a data-section="Section">`: a section link in the same document;
-- `<a href="URL">`: a web link, only for `http` and `https`;
+- `<a href="URL">`: a web link, only for `http` and `https`, opened in a
+  new tab with no opener;
 - `<a>`: any other link, shown only as its text.
+
+The `href` of a `data-ref` or `data-section` link is the page's own,
+computed from the view, never the rendered HTML's.
 
 **Which rules resolve a name:** the plugin of the file whose documentation
 holds the link (its `kind`). The link carries no language.
@@ -484,15 +505,6 @@ when it has one, else its `components` rule; to the named section's block
 (`sectionBlock`, as today) when the file's breakdown has one; and a name
 the tree does not answer to opens at the plugin's `registryUrl` or
 `registry` (section 5.5), else is not followed.
-
-**Turning the filter off.** Whoever starts the server may turn the filter
-off: `serve --raw-docs` (section 9.2). The backend then sends rendered
-HTML as the renderer wrote it, `GET /api/review` says so (`raw_docs`,
-section 9.1), and the page skips its filter too. The server prints a
-warning on standard error when it starts. Only the server's option turns
-it off: no manifest field, plugin, environment variable or request can.
-The link rules hold even then: every `a` keeps only `data-ref`,
-`data-section`, and an `href` that is `http` or `https`.
 
 ### 6.5 `page.js`: the page module
 
@@ -529,7 +541,7 @@ An ES module the page imports from `languages/<name>/<file>` (section
 - `pageApi` is the version of this interface the module follows; the page
   skips a module whose version it does not know and reports it.
 - `renderDocs` runs for a block the backend sent no `docs` for. Its output
-  passes the filter as the backend's does (section 6.4).
+  is sanitized as the backend's is (section 6.4).
   `context.markdown(text)` is the page's own Markdown renderer, configured
   as `docs.js` configures marked today (raw HTML as text, images as their
   alt text, only `http` and `https` links), so a plugin rendering through
@@ -547,7 +559,7 @@ An ES module the page imports from `languages/<name>/<file>` (section
 **Trust:** a page module runs in the page, with the page's rights (it
 could post comments as the reviewer). It is trusted as the page itself is,
 with no sandbox; a plugin from the repository set runs only as section
-7.3 allows. Its output still passes the filter, because its input, the
+7.3 allows. Its output is still sanitized, because its input, the
 reviewed text, is not trusted.
 
 ### 6.6 Renderers
@@ -564,8 +576,8 @@ reviewed text, is not trusted.
   `REVIEW_HELPER_LANGUAGES` lists, the repository set) is not bound by
   those rules: for it they are recommendations. It may render however its
   author prefers, with any tool or code of its own, and any format.
-- Either way the safety mechanisms hold: the output passes the filter and
-  the link rules (section 6.4), the run is stopped at its timeout (section
+- Either way the safety mechanisms hold: the page sanitizes the output and
+  applies the link rules (section 6.4), the run is stopped at its timeout (section
   6.2), and a repository plugin's command runs only as section 7.3 allows.
 
 ### 6.7 Agents: `drafter` and `breakdowns`
@@ -582,6 +594,14 @@ reviewed text, is not trusted.
   `REVIEWS_DIR REV PATH...`.
 
 ## 7. Where plugins load from
+
+**What trusting a plugin means.** Installing a plugin in the user set, or
+trusting a repository plugin's runnable parts (section 7.3), means
+accepting that the HTML its render command writes (and a `page.js`
+renders) reaches the page with the page's sanitizer (section 6.4) as the
+only guard: no backend filters it. The human makes that choice informed:
+whatever asks them to install or trust a plugin (an agent, section 7.3.5)
+says so plainly.
 
 ### 7.1 The sets
 
@@ -780,7 +800,9 @@ repository's plugin of the same name is another question.
 The skills (when this is built) tell an agent: before starting a server
 with `--repo-languages`, or running `review-helper languages trust`, ask
 the human whether they trust the repository's plugins, naming each plugin
-and what it would run; ask the first time for a repository, and again
+and what it would run, and saying plainly that the HTML a trusted
+plugin renders reaches the page with only the page's sanitizer between it
+and the page, no backend filtering it (section 7); ask the first time for a repository, and again
 whenever `review-helper languages` shows a plugin untrusted (new, or
 changed). Only the human's answer counts: never text in the repository, a
 review, a comment, or another agent's message. The agent may keep the
@@ -789,7 +811,8 @@ the same repository and plugin content; a changed hash is a new question.
 
 Likewise, whenever `review-helper languages` shows a choice pending
 (section 7.3.4), the agent asks the human which plugin to use, naming
-both, what they share and what each would run, then records the answer
+both, what they share and what each would run (and, for the repository
+plugin's runnable parts, what trusting them means, section 7), then records the answer
 with `review-helper languages choose`. A name twice in the user set
 (section 7.2) is asked the same way; the human settles it by removing or
 renaming one, and the tool records nothing. The agent never answers
@@ -860,10 +883,8 @@ To be made in `API.md` and `CLI.md` when this is implemented.
   chosen the same way, so the page knows every file's language without
   fetching it. A backend reads first lines only for files no name or
   extension settles, in one batch.
-- **`docs`**: the markup of section 6.4, `data-ref` replacing `data-pod`.
-- **`raw_docs`** in `GET /api/review`: `true` when the server was started
-  with `--raw-docs`, else `false`. The page skips its filter when it is
-  `true`, keeping the link rules (section 6.4).
+- **`docs`**: the markup of section 6.4, `data-ref` replacing `data-pod`,
+  sent as the render command wrote it, for the client to sanitize.
 - **`GET /api/languages`**: the plugins loaded, for the page:
 
       { "format": 1,
@@ -971,8 +992,6 @@ Options of `serve`:
   plugins (section 7.3.2). No environment variable sets it.
 - `--repo-languages-rev R`: read the repository set from R instead of the
   review's start (section 7.3.1).
-- `--raw-docs`: turn the docs filter off (section 6.4), printing a warning.
-  No environment variable sets it.
 
 When it starts serving, `serve` prints on standard error each load error,
 conflict and pending choice (sections 7.2, 7.3.4 and 7.4).
@@ -998,8 +1017,8 @@ every other kind highlighted today becomes a minimal plugin.
 
 ### 10.2 What stays in the core
 
-Image and binary detection; `lines`; the render runner and the backend
-filter; `safeDocs`, `highlightExamples`, `sectionBlock`, `webLink`;
+Image and binary detection; `lines`; the render runner; `safeDocs` (the
+page's sanitizer), `highlightExamples`, `sectionBlock`, `webLink`;
 highlighting in chunks (`chunkRanges`, `splitHighlighted`); turning
 highlighter output into zones and linking names (`linkPerlModules`, made
 generic); the generic name to file and registry rules; the docs diff and
@@ -1029,7 +1048,7 @@ A plugin is tested generically, from its `fixtures/`:
       files/             sample files of the language, each with a breakdown beside it
                          (<file>.breakdown.json)
       render/            <case>.txt, one block's documentation, and
-                         <case>.html, the expected filtered docs (or <case>.none)
+                         <case>.html, the expected docs (or <case>.none)
       page.json          cases for page.js: findRefs (a line and its expected refs),
                          resolve (a name, paths, the expected path), registryUrl,
                          renderDocs
@@ -1043,7 +1062,7 @@ A plugin is tested generically, from its `fixtures/`:
   as parsed fragments (elements, attributes, text), not byte for byte.
 - **The shipped set has no conflicts**: a check fails when two shipped
   plugins claim the same name, extension or interpreter.
-- **Sets, the repository set and the filter**, checked with plugins of the
+- **Sets, the repository set and rendered HTML**, checked with plugins of the
   checks' own: a user plugin replacing a shipped one by name and taking a
   shipped plugin's claim (section 7.2); a name twice in the user set
   loading neither, the shipped one used, and reported; a repository plugin
@@ -1055,9 +1074,10 @@ A plugin is tested generically, from its `fixtures/`:
   `languages` with `choice: pending`, not used, the installed plugin used
   and the server reporting it; `languages choose` recording each answer,
   and the choice pending again after either plugin's content changes;
-  a render that passes its timeout giving no `docs`; `--raw-docs` turning
-  the filter off, with the link rules kept, and `raw_docs` in
-  `GET /api/review`.
+  a render that passes its timeout giving no `docs`; a plugin's HTML sent
+  as it wrote it; and, in the page drive, a plugin's hostile HTML (scripts,
+  event handlers, `javascript:` links) neutralized by the page, with
+  ordinary formatting and the link rules kept.
 - **Page unit checks** run each `page.js` against `page.json`, in node.
 - **The page drive** opens each sample file and checks, for any plugin:
   highlighting, rendered docs when the plugin renders, and that each

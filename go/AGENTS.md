@@ -20,9 +20,10 @@ One package per real boundary, under `internal/`:
   `comment`, `unflag`, `check`, `skills`, `languages` and `version`, one
   struct per command implementing the `command` interface; `serve.go` picks the port,
   listens, prints the URLs and serves until interrupted, shutting down
-  through a context. It looks for the POD renderer and loads the language
-  plugins once, at start, gives the store and the server its log (standard
-  error), and logs the plugins' load errors and conflicts.
+  through a context. It loads the language plugins once, at start, checks
+  which render commands can run, gives the store and the server its log
+  (standard error), and logs the plugins' load errors, conflicts and
+  render commands that cannot run.
 - `internal/store/`: a review's directory (`standards/FORMAT.md`).
   `format.go` has the typed shapes of every file, `store.go` finding a
   review, reading records and writing files (pretty-printed, sorted keys,
@@ -35,7 +36,8 @@ One package per real boundary, under `internal/`:
 - `internal/server/`: the HTTP API (`standards/API.md`) on a
   `net/http.ServeMux` with method and path patterns: `access.go` the local
   access layer, `read.go` the read routes, `write.go` the POST routes;
-  `docs` rendered through `podhtml` when `Config.POD` is set.
+  `docs` rendered by the file's plugin (`languages`), one run per file
+  side, each block sent as the command wrote it (the page sanitizes it).
 - `internal/diff/`: unified diff text to the hunks `GET /api/file` sends.
 - `internal/kind/`: the core of a file's kind, whatever plugins are
   loaded: whether it is an image, and whether its content is binary;
@@ -47,19 +49,12 @@ One package per real boundary, under `internal/`:
   `languages.go` loads the sets (`Source`: the shipped set from the
   embedded files, the user set from disk), combines them and picks a
   file's kind, `report.go` the listing `languages` prints and the body of
-  `GET /api/languages`, `render.go` whether a render command can run
-  (section 6.3).
-- `internal/podhtml/`: POD to the HTML `GET /api/file` sends as `docs`,
-  rendered by the system `perl` with Pod::Simple::XHTML, configured as
-  the Perl backend configures it (an embedded Perl script passed with
-  `-e`): no raw HTML targets, no ids, links as `standards/API.md` allows
-  in `docs` (`data-pod` and `data-section`, an `http` or `https` `href`,
-  else bare), through the same link hooks as Perl's. No
-  POD renderer is written in Go (owner, 2026-11-26: rendered docs are
-  optional and may depend on the right tools being installed). `Find`
-  checks once that perl loads the module; `Render` renders all of a
-  file's blocks, both sides, in one run, the POD on standard input, no
-  shell, bounded by a context.
+  `GET /api/languages`, `render.go` the render protocol (section 6):
+  whether a command can run (6.3, checked once through a `sync.Once`) and
+  `Plugin.Render`, one run over a file side's blocks, framed in and out,
+  stopped at its timeout; `proc_unix.go` runs the command in a process
+  group of its own so the whole group is stopped (`proc_other.go` is the
+  fallback for systems plugins do not support).
 - `internal/git/`: every git command and option the backend uses, as
   methods on a `Repo`. Nothing else runs git. `BlobHeads` reads the start
   of many contents in one `cat-file --batch`, for the `#!` lines
@@ -68,9 +63,12 @@ One package per real boundary, under `internal/`:
   standard's.
 - `internal/share/`: the embedded shared files, and `Dir`, which writes
   an embedded directory out to a cache directory named by its content: the
-  skills for `skills path`, the shipped plugins for `languages path`.
+  skills for `skills path`, the shipped plugins for `languages path` and
+  their render commands. `go:embed` keeps no file modes, so `gen` lists
+  the executable files in `files/executables` and `Dir` writes those
+  0755 (`Executable`), the rest 0644.
   `go generate ./...` runs `gen`, which copies `ux/html`, `ux/css`,
-  `ux/js` (with the vendored highlight.js and marked), `skills/`,
+  `ux/js` (with the vendored highlight.js, marked and DOMPurify), `skills/`,
   `standards/` and `languages/` into `internal/share/files/`
   (gitignored): `go:embed` reads neither symlinks nor files outside the
   module (`RULINGS.md`, 2026-11-11 layout ruling). Run it before building,
@@ -113,12 +111,17 @@ when a second implementation exists.
   `check` reports them.
 - Rewriting a file (`unflag`, comment edits, archive and restore, seen
   marks) keeps every field this backend does not know.
-- `docs` (`standards/API.md`, `GET /api/file`) is sent as Perl sends it:
-  for a Perl file with a breakdown, each block whose documentation is POD
-  (its first line a command), `=cut` lines left out, rendered by
-  `internal/podhtml`. Without perl and Pod::Simple::XHTML no `docs` is
-  sent, and `serve` says so on standard error; a render that fails is
-  logged and sends none. The page renders Markdown and JSDoc itself.
+- `docs` (`standards/API.md`, `GET /api/file`) is rendered only through
+  a plugin's render command (`standards/PLUGINS.md` section 6): POD by
+  the Perl plugin's `languages/perl/render`, the same command the Perl
+  backend runs. No renderer is written in Go (owner, 2026-11-26: rendered
+  docs are optional and may depend on the right tools being installed).
+  Without a command that can run no `docs` is sent, and `serve` says so on
+  standard error; a run that fails or passes its timeout is logged and
+  sends none. A block's HTML is sent as the command wrote it: the backend
+  parses and filters no HTML, and the page sanitizes it (`RULINGS.md`,
+  "Rendered docs: the page sanitizes, and trusting a plugin is an
+  informed choice"). The page renders Markdown and JSDoc itself.
 - Windows is supported only through WSL: the `review-helper` command is a
   POSIX `sh` script that would not run a `.exe` (`PLANNED_TODO.md`, "More
   backends").
@@ -160,8 +163,11 @@ it tests:
 - `server/server_test.go`: the access layer's Host check, token, cookie
   and POST checks, marking a file content viewed, paths and static files,
   internal errors' details, decoding text that is not UTF-8, `docs`
-  for Perl files only, on both sides, and none without a renderer, and
-  kinds in the tree, `GET /api/languages` and `GET /languages/NAME/FILE`.
+  from the shipped Perl plugin on both sides and none for a plugin that
+  does not render in the backend, `docs` from user plugins' render
+  commands (sent as written, each side's own path and revision, an error
+  record, a timeout logged), and kinds in the tree, `GET /api/languages` and
+  `GET /languages/NAME/FILE`.
 - `kind/kind_test.go`: images by extension, image extensions, and what is
   text.
 - `languages/languages_test.go`: kinds from the shipped set (name,
@@ -171,11 +177,15 @@ it tests:
   dependency), every load error and problem with its message, the
   listing, `GET /api/languages`'s body, the files `GET /languages/NAME/FILE`
   sends, render availability, the user set's directory, and the shipped
-  set free of conflicts.
-- `podhtml/podhtml_test.go`: rendering through perl (skipped without perl
-  and Pod::Simple::XHTML): headings, formatting codes, an item's list,
-  links to modules, sections and the web, other links bare, a section's
-  text escaped, no ids, no raw HTML; the framing it reads back.
+  set free of conflicts. `languages/render_test.go`: the render protocol
+  (the frames and environment a command gets, each record, every way a
+  run fails, the timeout stopping the command's group) and the shipped
+  Perl plugin's command through it (skipped without perl and
+  Pod::Simple::XHTML): headings, formatting codes, an item's list, links
+  to modules, sections and the web, other links bare, no ids, no raw
+  HTML, `=for highlighter`, blocks that are not POD.
+- `share/share_test.go`: the shipped plugins written out with the render
+  command executable.
 - `diff/diff_test.go`: hunks, counts left out, "No newline" markers,
   stripped blank context lines, malformed diffs.
 - `git/git_test.go`: reading `diff-tree --raw -z` output, and the start of

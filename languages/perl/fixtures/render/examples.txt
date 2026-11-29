@@ -1,0 +1,11 @@
+=head2 Examples
+
+  my $x = 1;
+
+=for highlighter language=sql
+
+  SELECT 1;
+
+Then:
+
+  SELECT 2;

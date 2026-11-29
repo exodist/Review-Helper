@@ -12,7 +12,7 @@ import {
     buildTree, treeEntries, statusClass, parentDirs, changeRuns, fileSegments, blockStatuses, blockAt, rangeOf,
     emptyState, encodeState, decodeState,
     DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, jsdocToMarkdown, chunkRanges, highlightChunks, splitRuns, stepState, walkOrder, DOC_ORDERS, arrangeGroups, dropDocGaps, docStatus,
-    webLink, podModulePath, sectionBlock, moduleUrl, viewedBlobs, shownBlob, fileViewed, unviewedPaths,
+    webLink, docLink, codeClass, podModulePath, sectionBlock, moduleUrl, viewedBlobs, shownBlob, fileViewed, unviewedPaths,
     plainClick, moduleIndex, perlModuleRefs, linkPerlModules, PERL_NAME_HINT,
 } from '../js/logic.js';
 
@@ -492,6 +492,28 @@ test('sectionBlock: the block a section names, exactly, then but for case', () =
 test('webLink: http and https only', () => {
     for (const href of ['https://example.com/', 'http://example.com', 'HTTPS://X.COM/a']) assert.equal(webLink(href), true, href);
     for (const href of ['javascript:alert(1)', ' https://x', 'mailto:a@b.c', 'data:text/html,x', '//example.com', '#x', '', null, 'ftp://x']) assert.equal(webLink(href), false, String(href));
+});
+
+test('docLink: the link rules of rendered documentation', () => {
+    assert.deepEqual(docLink({ ref: 'Foo::Bar' }), { ref: 'Foo::Bar', section: null }, 'by name');
+    assert.deepEqual(docLink({ ref: 'Foo::Bar', section: 'Usage' }), { ref: 'Foo::Bar', section: 'Usage' }, 'by name, at a section');
+    assert.deepEqual(docLink({ section: 'Usage' }), { ref: null, section: 'Usage' }, 'a section of the same document');
+    assert.deepEqual(docLink({ ref: 'Foo', href: 'https://x.y/' }), { ref: 'Foo', section: null }, 'the view\'s link before an href');
+    assert.deepEqual(docLink({ href: 'https://x.y/' }), { href: 'https://x.y/' }, 'a web link');
+    assert.deepEqual(docLink({ href: 'HTTP://x.y' }), { href: 'HTTP://x.y' }, 'http, any case');
+    for (const href of ['javascript:alert(1)', ' https://x.y', 'data:text/html,x', '//x.y', '#x', 'mailto:a@b.c', '', null]) {
+        assert.equal(docLink({ href }), null, `${href}: only its text`);
+    }
+    assert.equal(docLink({ ref: '', section: '' }), null, 'empty names are none');
+    assert.equal(docLink(), null, 'no attributes');
+});
+
+test('codeClass: a code element keeps only a language-X class', () => {
+    for (const [value, want] of [
+        ['language-perl', 'language-perl'], ['language-c++', 'language-c++'], ['language-f#.x_y-z', 'language-f#.x_y-z'],
+        ['hljs language-js extra', 'language-js'], ['language-a language-b', 'language-a'],
+        ['language-', null], ['language-perl"x', null], ['language-<b>', null], ['x', null], ['', null], [null, null], [undefined, null],
+    ]) assert.equal(codeClass(value), want, String(value));
 });
 
 test('moduleUrl: a module on the web, at a section', () => {

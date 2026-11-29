@@ -644,6 +644,28 @@ export function webLink(href) {
     return /^https?:\/\//i.test(String(href ?? ''));
 }
 
+// ---- the link rules of rendered documentation (standards/API.md, docs) ----
+
+// What a link of rendered documentation is, from its data-ref, data-section
+// and href (after the sanitizer): { ref, section } a link the view follows,
+// by name to a component (ref, with section when one is named) or to a
+// section of the same document; { href } a web link, http or https only;
+// null any other link, shown only as its text. Absent and empty values are
+// null.
+export function docLink({ ref = null, section = null, href = null } = {}) {
+    ref ||= null;
+    section ||= null;
+    if (ref || section) return { ref, section };
+    return webLink(href) ? { href } : null;
+}
+
+// The class a code element of rendered documentation keeps: its first
+// language-X, X made only of letters, digits, _, +, #, . and -, which names
+// an example's language for highlighting; null when it has none.
+export function codeClass(value) {
+    return String(value ?? '').split(/\s+/).find(c => /^language-[A-Za-z0-9_+#.-]+$/.test(c)) ?? null;
+}
+
 // Whether a path ending in a module's file (Foo/Bar.pm for Foo::Bar) is
 // that module's: the file at the top of the repository, or under a
 // directory whose name does not start with a capital (lib/, t/lib/, x/),

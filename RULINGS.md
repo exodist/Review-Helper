@@ -71,7 +71,8 @@ page load the same plugin. The owner's choices on the draft's questions:
   name is resolved by the plugin of the file holding the link (its name to
   file rule, then its registry).
 - **Page modules** are trusted as the page itself is, with no sandbox;
-  their output still passes the docs filter.
+  the page still sanitizes their output ("Rendered docs: the page
+  sanitizes, and trusting a plugin is an informed choice").
 - **Tree kinds:** `GET /api/tree` gives each file's `kind` (its plugin's
   name); `#!` lines are read in one batch, only for files nothing else
   matched.
@@ -150,19 +151,44 @@ Rules out loading plugins from `reviews/`, and running a repository plugin
 without both the option and a matching trust entry. Revisit if the trusted
 revision proves wrong for a common workflow (reviews with no base, say).
 
-## 2026-11-27 — Rendered docs are filtered, unless turned off by whoever starts the server
+## 2026-11-27 — Rendered docs: the page sanitizes, and trusting a plugin is an informed choice
 
-**Ruling (owner, asked whether rendered documentation should be filtered
-against an element and attribute allowlist, chose "a, but make it possible
-to turn it off on request."): rendered HTML is filtered in the backend and
-again in the page, against the allowlist in `standards/PLUGINS.md` section
-6.4, whoever rendered it.** A server option (`serve --raw-docs`) turns the
-filter off in the backend and, through a flag in `GET /api/review`, in the
-page, and the server prints a warning. Only whoever starts the server can
-turn it off: no plugin, environment variable or request can. The link
-rules (`data-ref`, `data-section`, an `http` or `https` `href`) stay
-enforced with the filter off. Revisit if reviewers routinely turn it off
-for a renderer whose output the allowlist mangles; widen the list instead.
+**Ruling (owner): no backend filters rendered documentation; backends pass
+a plugin's render output through as written, and the page sanitizes every
+rendered doc with DOMPurify (its defaults) plus the link rules. Installing
+or trusting a third-party plugin means accepting that its HTML reaches the
+page with the page's sanitizer as the only guard, and whatever asks the
+human to trust one says so plainly.** On the docs filter of the ruling
+this replaces (which, among other things, dropped POD's `S<>` span), the
+owner: "This is over-engineering I am afraid of with our protection/parser
+here. I am starting to lean towords making sure the user opts-in to trust
+the language plugin with informed risk about the html rendering, rather
+than trying to narrow our filter and add endless exceptions". Shown the
+design that follows, the owner: "yes".
+
+- Neither backend has an HTML parser, tokenizer or filter, and none is
+  added as a dependency; `GET /api/file`'s `docs` is not safe to insert
+  as it is, and a client must sanitize it (`standards/API.md`).
+- The page's sanitizer is DOMPurify, vendored in `ux/js/dompurify/`, with
+  its default configuration, then the link rules: an `<a>` keeps only
+  `data-ref` and `data-section` (followed by the view) or an `http` or
+  `https` `href` (a new tab, no opener), and is otherwise only its text; a
+  `code` element keeps only a `language-X` class
+  (`standards/PLUGINS.md` section 6.4). It applies to everything rendered:
+  a backend's render command, the page's own Markdown and JSDoc, and page
+  modules.
+- A render command should not pass raw HTML from the source through, and
+  the shipped plugins must not (the Perl plugin refuses POD's `html`
+  targets).
+
+Supersedes the ruling "Rendered docs are filtered, unless turned off by
+whoever starts the server" (a backend and page allowlist filter, with a
+`serve` option to turn it off and a flag in `GET /api/review` saying so,
+all removed), and settles the question it left open, whether that filter
+should be a hand-written tokenizer or a standard HTML parser: neither.
+Revisit if DOMPurify's defaults let through markup that harms the page in
+practice (a `style` element or attribute restyling it, say); tighten its
+configuration then rather than bring back a backend filter.
 
 ## 2026-11-27 — Renderers use existing tools where they exist
 
@@ -183,9 +209,9 @@ git repo for this project are not bound by the same rules, for them it
 becomes a recommendation." The same holds for the rendered formats
 ("Rendered documentation: POD, Markdown, JSDoc") and similar policy rules
 on how a plugin is made. Safety mechanisms are not policy and bind every
-plugin, wherever it comes from: the docs filter and its link rules, the
-repository set's trusted revision, opt-in and trust record, and the render
-timeout.
+plugin, wherever it comes from: the page's sanitizer and the link rules,
+the repository set's trusted revision, opt-in and trust record, and the
+render timeout.
 Revisit if a shipped format needs a renderer no existing tool provides.
 
 ## 2026-11-27 — Page links are real links; Perl module names link
@@ -441,8 +467,8 @@ repository set) it is a recommendation, not a requirement, and they may
 render any format; the owner, 2026-11-27: "third party extensions not
 included in the main git repo for this project are not bound by the same
 rules, for them it becomes a recommendation." Safety mechanisms are not
-policy: the docs filter, link rules, trust and opt-in, and render timeout
-still apply to every plugin ("Renderers use existing tools where they
+policy: the page's sanitizer, link rules, trust and opt-in, and render
+timeout still apply to every plugin ("Renderers use existing tools where they
 exist"). Revisit when another language's documentation is wanted rendered.
 
 ## 2026-11-25 — A review is a directory of plain files

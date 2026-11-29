@@ -133,6 +133,12 @@ metacpan, in a new tab. A link to a section of the same documentation goes
 to the block of that name in the file. A web link opens in a new tab, and
 only if it is C<http> or C<https>; any other link is only its text.
 
+Documentation is rendered by each language's plugin (POD by the Perl
+plugin, when C<perl> with L<Pod::Simple::XHTML> is installed); without it,
+you see the source. The page sanitizes all rendered documentation before
+it shows it (with DOMPurify): ordinary formatting stays, while scripts,
+event handlers and links other than the ones above do not.
+
 =head2 Flags
 
 A flag shows as a colored bar beside its lines and a flag icon on the first;
@@ -388,7 +394,9 @@ conflict or problem. A file's kind, which picks how the page highlights it,
 comes from these plugins. Your own go in
 F<~/.config/review-helper/languages> (under C<$XDG_CONFIG_HOME> when it is
 set), one directory each, as F<standards/PLUGINS.md> describes; one with the
-name of a shipped plugin replaces it.
+name of a shipped plugin replaces it. Install only plugins you trust: the
+HTML a plugin's render command writes reaches the page as it is, and the
+page's sanitizer is the only guard against it.
 
 =item review-helper languages path NAME
 

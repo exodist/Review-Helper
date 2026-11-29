@@ -130,7 +130,8 @@ Every implementation provides these, with these options and this output.
     Does: Serve the review page and the HTTP API ([API.md](API.md)) for
     `REVIEW` until stopped. It loads the language plugins once, when it
     starts, and prints on standard error each load error and claim
-    conflict they have when it starts serving.
+    conflict they have, and each render command that cannot run there
+    (with why), when it starts serving.
 
     Prints: The page's URL, as its first line.
 

@@ -166,35 +166,47 @@ diff between them:
 - `breakdown` is the blob's breakdown ([FORMAT.md](FORMAT.md)), or null,
   as it is when the breakdown does not parse: the file is still served.
 - `docs` is optional, and depends on the tools installed where the backend
-  runs: a backend renders a block's documentation (Perl's POD, for one) only
-  when a renderer for it is installed (such as `pod2html`, or a library
-  that ships with the language), and carries no renderer of its own.
-  Without one it leaves `docs` out, and the page shows the documentation's
-  source. Given, it is HTML by block name, safe to insert into the page: no
-  raw HTML from the reviewed file, no element ids, and links only as these
-  `<a>` elements, with no other attributes:
-    - `<a data-pod="Foo::Bar" data-section="Section">` for a link to
-      documentation by name (POD's `L<Foo::Bar/Section>`), `data-section`
-      only when the link names a section, with its text as written;
+  runs: a backend renders a block's documentation only through the render
+  command of the file's language plugin ([PLUGINS.md](PLUGINS.md), section
+  6), when the plugin renders a documentation format in the backend and
+  the command can run there (Perl's POD, through `perl` and
+  Pod::Simple::XHTML), and carries no renderer of its own. Each file side
+  is rendered in one run, sent the side's path and revision. Without a
+  command that can run, or when its run fails or passes its timeout, the
+  side has no `docs`, and the page shows the documentation's source. Given,
+  it is HTML by block name, holding only blocks the command rendered.
+
+  A backend sends each block's HTML **as the command wrote it**; no
+  backend filters it. It is **not safe to insert as it is**: a client
+  must sanitize it before showing it. The page does, whoever rendered it,
+  with DOMPurify and then the link rules below ([PLUGINS.md](PLUGINS.md),
+  section 6.4). A render command should write plain markup (paragraphs,
+  headings, lists, tables, code, links) and no raw HTML from the
+  reviewed file. Links are these `<a>` elements (the **link rules**),
+  which are what the page follows; it keeps no other attribute on a link:
+    - `<a data-ref="Foo::Bar" data-section="Section">` for a link to a
+      component by name (POD's `L<Foo::Bar/Section>`), `data-section` only
+      when the link names a section, with its text as written;
     - `<a data-section="Section">` for a link to a section of the same
       document (`L</Section>`);
     - `<a href="URL">` for a web link, only when the URL is `http` or
       `https`;
     - `<a>` with no attributes for any other link (other schemes, man
-      pages), which shows only its text.
+      pages), which shows only its text; the page shows any other link so.
 
   A code example is `<pre><code>`; when the documentation names its
   language (POD's `=for highlighter language=X`, holding for the examples
-  after it until the next), `<code class="language-X">`, X made only of
-  letters, digits, `_`, `+`, `#`, `.` and `-`. The page highlights an
-  example in that language, else in the file's own.
+  after it until the next), `<code class="language-X">`. The page
+  highlights an example in that language, else in the file's own; it
+  keeps no other class on a `code` element.
 
-  The page follows them: a link by name to the file of that module in the
-  review's tree when there is one (to the named section's block when the
-  file's breakdown has one), else to its documentation on the web; a
+  The page follows them: a link by name is resolved by the rules of the
+  plugin of the file holding it (its kind), to that component's file in
+  the review's tree when there is one (to the named section's block when
+  the file's breakdown has one), else to its documentation on the web; a
   section link to the block of that name in the same file; a web link in a
   new tab. The page renders Markdown and JSDoc itself, keeping web links by
-  the same rule.
+  the same rule, and sanitizes that HTML the same way.
 - `hunks` is the diff from `B` to `R`, empty without `base` or when the
   content is the same. A hunk is `{old_start, old_count, new_start,
   new_count, lines}`; a line is `{type, text, old, new}` with `type` one of
@@ -251,7 +263,7 @@ page:
         { "name": "perl", "set": "shipped",
           "files": { "extensions": [".pm", ".pl", ".t", ".psgi", ".pod"], "interpreters": ["perl"] },
           "manifest": { "format": 1, "name": "perl", "title": "Perl", "highlighter": { "hljs": "perl" }, ... },
-          "render": null, "data_only": false } ],
+          "render": "available", "data_only": false } ],
       "problems": [ "shell-extra (user): claims .sh, which shell claims too" ] }
 
 - `format` is the plugin format version ([PLUGINS.md](PLUGINS.md), section

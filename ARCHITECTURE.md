@@ -75,7 +75,7 @@ or extended on its own:
 |---|---|---|
 | **The page** (`ux/`) | The web app the reviewer uses. One for every backend: it needs only the HTTP API (`standards/API.md`) and names no backend. | One |
 | **Backends** | Each is a pair from one code base: the server hosting the page and the HTTP API, and the `review-helper` command line (`standards/CLI.md`) the skills use. Both read and write a review's files (`standards/FORMAT.md`) and the repository. `bin/review-helper` is a dispatcher that runs one installed backend (`review-helper-<impl>`). | Perl (`perl/`, the reference) and Go (`go/`) |
-| **Language plugins** | Everything one reviewed language needs, in one place: which files are in it (extensions, names, `#!` interpreters), how the page highlights them, renders and links their documentation and links names in their code, how a backend renders their documentation with installed tools, and how an agent breaks a file into units (the drafter and its guidance). Language-neutral data and commands, so every backend and the page load the same plugin. | Specified and approved (`standards/PLUGINS.md`), being built: the shipped set (`languages/`, one plugin per kind), the user set, and every file's kind come from plugins in both backends; the page and the documentation renderer still hold Perl, JavaScript and Markdown themselves (`LANGUAGES.md`) |
+| **Language plugins** | Everything one reviewed language needs, in one place: which files are in it (extensions, names, `#!` interpreters), how the page highlights them, renders and links their documentation and links names in their code, how a backend renders their documentation with installed tools, and how an agent breaks a file into units (the drafter and its guidance). Language-neutral data and commands, so every backend and the page load the same plugin. | Specified and approved (`standards/PLUGINS.md`), being built: the shipped set (`languages/`, one plugin per kind), the user set, and every file's kind come from plugins in both backends, and backends render documentation only through a plugin's render command (the Perl plugin's, for POD), sent as written and sanitized by the page; the page still holds Perl, JavaScript and Markdown's page-side rules itself (`LANGUAGES.md`) |
 | **Skills** (`skills/`) | Teach an agent to keep a review, bring it up to date, review a project, and act on the discussion, using only the command line; for a language's breakdowns they defer to its plugin. | Four (section 8) |
 | **The standard** (`standards/`) | The contract between the components: a review's files, the command line, the HTTP API, and (once approved) the plugin format. | Version 2 |
 | **Conformance** (`conformance/`) | The checks every backend passes: the command line and API (`cli/`), and the page driven in a browser (`page-drive.mjs`) over a fixture review. | Run against both backends |
@@ -321,16 +321,30 @@ change keeps the block where it is on screen):
   across, above the code, out of place: as code at its own line numbers, or
   rendered.
 - **Form:** **rendered**, first, offered only where the documentation can
-  be rendered (else the form is source): POD by the server, Markdown and
-  JSDoc by the page (`docs.js`, with marked), raw HTML shown as text and
-  images as their alt text; **source**, its lines
+  be rendered (else the form is source): POD by the server (the Perl
+  plugin's render command), Markdown and JSDoc by the page (`docs.js`,
+  with marked), raw HTML shown as text and images as their alt text; **source**, its lines
   highlighted; or **diff**, from the file's hunks: its lines now, as context
   or added, with the lines removed from the old block's documentation (by
   name, or `renamed_from`) where they were, only with an old side to compare.
 
+Backends send rendered documentation as the plugin's render command
+wrote it; neither filters it. The page sanitizes all of it, whoever
+rendered it (`docs.js` `safeDocs`, `standards/PLUGINS.md` section 6.4):
+DOMPurify (vendored in `ux/js/dompurify/`) with its default
+configuration, which keeps ordinary formatting and removes scripts, event
+handlers and `javascript:` URLs, then the link rules below, and a code
+example keeps only its `language-X` class. That sanitizer is the only
+guard between a plugin's HTML and the page, so installing or trusting a
+plugin is an informed choice (`RULINGS.md`, "Rendered docs: the page
+sanitizes, and trusting a plugin is an informed choice").
+
 Links in rendered documentation follow one rule, whoever rendered it
-(`docs.js` `safeDocs` keeps only what `standards/API.md` allows in `docs`):
-a link to a module (`data-pod`) opens the module's file when the review's
+(`docs.js` `safeDocs` keeps only the link markup of `standards/API.md`, `docs`):
+a link to a component by name (`data-ref`), resolved by the rules of the
+plugin of the file holding it (the page holds Perl's so far, for `perl`
+files; another plugin's names are not followed until the page loads page
+modules), opens the module's file when the review's
 tree at the revision shown has it (`logic.js` `podModulePath`: a path ending
 in `Foo/Bar.pm` or `Foo/Bar.pod` at the top of the repository or under a
 directory whose name does not start with a capital, such as `lib/`,
@@ -427,8 +441,9 @@ what the page showed before the guide or walk began.
 
 Code examples in rendered documentation are highlighted by the page
 (`docs.js`): in the language a Markdown fence names, or POD's `=for
-highlighter language=X` before it (both backends set Pod::Simple::XHTML up
-to mark it as `class="language-X"` and drop the paragraph), else in the
+highlighter language=X` before it (the Perl plugin's render command sets
+Pod::Simple::XHTML up to mark it as `class="language-X"` and drop the
+paragraph), else in the
 file's own language (POD's examples as Perl, JSDoc's as JavaScript); an
 unnamed Markdown fence, or a language the page does not know, stays plain.
 
@@ -477,7 +492,9 @@ block's docs is not one.
   `stripe`); added, removed and changed lines alternate between two shades
   of their own color. Rendered documentation is not striped.
 
-- highlight.js (BSD-3), vendored in `ux/js/` with its license.
+- highlight.js (BSD-3), vendored in `ux/js/` with its license; DOMPurify
+  (Apache-2.0 or MPL-2.0), vendored in `ux/js/dompurify/` with its
+  licenses and a note of its version and source.
 - A file is highlighted in chunks, then split into lines: each range of a
   breakdown block's code or documentation, and each stretch between them,
   on its own (`logic.js` `chunkRanges`), so a quote left open in one (an
@@ -571,15 +588,25 @@ selects text, and the line number still opens the comment box.
   status) answers 403 unless the comment's `author` is the server's
   reviewer; the page shows the edit control only where it would be
   accepted. Others reply. There is no delete.
-- Perl documentation is rendered with Pod::Simple::XHTML, which ships with
-  perl, one piece per breakdown block with POD `doc_lines`, by block name: no
-  raw `html` targets, no element ids, and links configured through its link
-  hooks (a subclass overriding `resolve_pod_page_link` and
-  `resolve_man_page_link`) into the markup `docs` allows: a link to POD as
-  `data-pod` and `data-section`, an `http` or `https` link's `href`, any
-  other link bare. Rendered
-  docs are optional: without the renderer a file has no `docs` and the page
-  shows the POD's source. No backend carries a POD renderer of its own.
+- **Documentation is rendered through language plugins**
+  (`standards/PLUGINS.md` section 6). For a file whose plugin renders a
+  documentation format in the backend, the backend runs the plugin's
+  `render` command once per file side: no shell, in the plugin's
+  directory, with the file's path, the revision and each breakdown block's
+  `doc_lines` text as length-prefixed frames on standard input; one record
+  per block comes back (`ok` with HTML, `none`, `error`). The command runs
+  in a process group of its own, stopped at its timeout (10 seconds, up to
+  60); a timeout, a failure or broken output sends no `docs` for that side
+  and is logged on standard error. Each `ok` block is sent as the command
+  wrote it: no backend parses or filters HTML, and the page sanitizes it.
+  Whether a command can run (its `requires` on `PATH`, its `check`) is
+  checked once, when `serve` starts. The Perl plugin's command
+  (`languages/perl/render`) renders POD with Pod::Simple::XHTML: no raw
+  `html` targets, no element ids, `=for highlighter language=X`, and links
+  configured through its link hooks into `data-ref` and `data-section`, an
+  `http` or `https` `href`, any other link bare. Rendered docs are
+  optional: without `perl` and the module a file has no `docs` and the
+  page shows the POD's source. No backend carries a renderer of its own.
 - **File kinds come from language plugins** (`standards/PLUGINS.md`).
   Each command that needs kinds loads the shipped set (`languages/`, carried
   in the distribution) and the user set
@@ -592,8 +619,8 @@ selects text, and the line number still opens the comment box.
   `GET /api/tree` sends every file's kind, reading the `#!` lines it needs
   in one `git cat-file --batch`. Load errors and conflicts go to standard
   error when `serve` starts, and to `GET /api/languages`'s `problems`.
-  `review-helper languages` lists them. The repository set, the render
-  protocol and the page modules are not built yet (`PLANNED_TODO.md`).
+  `review-helper languages` lists them. The repository set and the page
+  modules are not built yet (`PLANNED_TODO.md`).
 - Command errors are for people: they go to standard error with a non-zero
   exit, and name no place in the code (`at FILE line N.` is stripped).
 - Git reads run through list-form pipes, never a shell.
@@ -605,7 +632,7 @@ GET  /                       index.html
 GET  /static/*               ux/css, ux/js, ux/html assets
 GET  /api/review             the review, its commits, notes, discussion, guide, seen marks, viewed files
 GET  /api/tree?rev&base      every file at rev, with its kind; with base, what changed since
-GET  /api/file?rev&base&path one file at rev, at base, the diff, breakdowns, rendered POD
+GET  /api/file?rev&base&path one file at rev, at base, the diff, breakdowns, rendered docs
 GET  /api/content/:rev/*path raw file content (text, image)
 GET  /api/languages          the language plugins loaded, and the problems loading them
 GET  /languages/:name/*file  a loaded plugin's page module or highlighter grammar
@@ -722,6 +749,7 @@ lib/Review/Helper/Diff.pm            diff text -> hunks
 lib/Review/Helper/Kind.pm            the core kinds: images, binary content; text to lines
 lib/Review/Helper/Languages.pm       load the language plugins, combine the sets, pick each file's kind, report
 lib/Review/Helper/Languages/Plugin.pm one plugin read from its directory, with its load errors
+lib/Review/Helper/Languages/Render.pm runs a plugin's render command: the render protocol
 lib/Review/Helper/Util.pm            JSON, UUID, time, share dir, reviewer helpers
 lib/Review/Helper/Server.pm          PSGI app, routes
 lib/Review/Helper/Manual.pm          user manual (POD)
@@ -734,7 +762,8 @@ share/{ux,skills,standards,languages} symlinks to the shared parts
 Dependencies: Plack, Router::Simple, File::ShareDir, UUID, Path::Tiny,
 Cpanel::JSON::XS, Object::HashBase, Role::Tiny, Getopt::Yath, Capture::Tiny
 (the port command's output in `serve`). External: `git`. Vendored:
-highlight.js, in `ux/js/highlight/`, and marked (MIT), in `ux/js/marked/`.
+highlight.js, in `ux/js/highlight/`, marked (MIT), in `ux/js/marked/`, and
+DOMPurify (Apache-2.0 or MPL-2.0), in `ux/js/dompurify/`.
 
 ---
 

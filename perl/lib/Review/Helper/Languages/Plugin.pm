@@ -78,6 +78,14 @@ sub depends($self) { $self->{+MANIFEST}{depends} // [] }
 
 sub render($self) { $self->{+MANIFEST} ? $self->{+MANIFEST}{render} : undef }
 
+# Whether the backend renders a documentation format of its files: a docs
+# entry rendered_by backend (standards/PLUGINS.md, 5.6).
+sub renders_docs($self) {
+    my $docs = $self->{+MANIFEST} ? $self->{+MANIFEST}{docs} : undef;
+    return 0 unless ref($docs) eq 'ARRAY';
+    return (grep { ref($_) eq 'HASH' && ($_->{rendered_by} // '') eq 'backend' } @$docs) ? 1 : 0;
+}
+
 # The seconds one run of the render command may take.
 sub render_timeout($self) {
     my $timeout = ($self->render // {})->{timeout} // 10;
@@ -348,6 +356,11 @@ The names of the plugins it depends on.
 =item $render = $plugin->render()
 
 The manifest's C<render>, or undef.
+
+=item $bool = $plugin->renders_docs()
+
+True when the manifest's C<docs> has an entry C<rendered_by> C<backend>:
+the plugin's render command renders a documentation format of its files.
 
 =item $seconds = $plugin->render_timeout()
 

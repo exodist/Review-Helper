@@ -1,0 +1,5 @@
+=item greet
+
+Says hello.
+
+=cut

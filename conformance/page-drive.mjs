@@ -13,7 +13,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { TITLE, REVIEWER, AGENT, COMMITS, NOTE, COMMENT, GUIDE } from './fixtures.mjs';
+import { TITLE, REVIEWER, AGENT, COMMITS, NOTE, COMMENT, GUIDE, DIRTY_FILE, DIRTY_BLOCK } from './fixtures.mjs';
 
 const [url, shots = null] = process.argv.slice(2);
 if (!url) {
@@ -585,22 +585,22 @@ async function docLinks() {
     };
 
     await fresh();
-    await js(`${link('a[data-pod="Foo::Bar"]')}.click()`);
+    await js(`${link('a[data-ref="Foo::Bar"]')}.click()`);
     check(names[0], await waitFor(`${shownPath} === 'lib/Foo/Bar.pm'`), await hash());
     await fresh();
-    await js(`${link('a[data-pod="Foo::Bar"]')}.focus()`);
+    await js(`${link('a[data-ref="Foo::Bar"]')}.focus()`);
     await pressKey('Enter', 'Enter', 13);
     check(names[1], await waitFor(`${shownPath} === 'lib/Foo/Bar.pm'`), await hash());
     await fresh();
-    await js(`${link('a[data-pod="Basket"][data-section="sum"]')}.click()`);
+    await js(`${link('a[data-ref="Basket"][data-section="sum"]')}.click()`);
     check(names[2], await waitFor(`${shownPath} === 'lib/Basket.pm' && new URLSearchParams(location.hash.slice(1)).get('b') === 'sum'`), await hash());
 
     await fresh();
-    const where = link('a[data-pod="Some::Where"]');
+    const where = link('a[data-ref="Some::Where"]');
     const [prevented, stayed] = await clickWith(where, { button: 0 });
     check(names[3], await js(`(a => a.getAttribute('href') === 'https://metacpan.org/pod/Some::Where#Usage' && a.target === '_blank' && a.rel.split(' ').includes('noopener'))(${where})`)
         && !prevented && stayed && await js(`${shownPath} === 'lib/Foo.pm'`), [await js(`${where}.outerHTML`), prevented, stayed]);
-    await js(`${link('a[data-section="greet"]:not([data-pod])')}.click()`);
+    await js(`${link('a[data-section="greet"]:not([data-ref])')}.click()`);
     check(names[4], await waitFor(`${shownPath} === 'lib/Foo.pm' && new URLSearchParams(location.hash.slice(1)).get('b') === 'greet'`), await hash());
 
     await fresh();
@@ -608,17 +608,70 @@ async function docLinks() {
     check(names[6], await js(`(a => !!a && a.attributes.length === 0)([...document.querySelectorAll(${S(`${region('Description')} .rendered a`)})].find(a => a.textContent === 'x'))`)
         && !(await js(`!!${link('a[href^="javascript"]')}`)));
 
-    const bar = await js(`${link('a[data-pod="Foo::Bar"]')}.getAttribute('href')`);
-    await otherClicks('a link in rendered documentation', link('a[data-pod="Foo::Bar"]'));
+    const bar = await js(`${link('a[data-ref="Foo::Bar"]')}.getAttribute('href')`);
+    await otherClicks('a link in rendered documentation', link('a[data-ref="Foo::Bar"]'));
     check(names[7], bar === '#f=lib/Foo/Bar.pm' && await load(bar) && await waitFor(`${shownPath} === 'lib/Foo/Bar.pm'`), bar);
     await fresh();
-    const sum = 'a[data-pod="Basket"][data-section="sum"]';
+    const sum = 'a[data-ref="Basket"][data-section="sum"]';
     await waitFor(`${link(sum)}.getAttribute('href') === '#f=lib/Basket.pm&b=sum'`);
     const sumHref = await js(`${link(sum)}.getAttribute('href')`);
     check(names[8], sumHref === '#f=lib/Basket.pm&b=sum' && await load(sumHref)
         && await waitFor(`${shownPath} === 'lib/Basket.pm' && ${blockBtn('sum')}?.classList.contains('current')`), sumHref);
     await fresh();
-    check(names[9], await js(`${link('a[data-section="greet"]:not([data-pod])')}.getAttribute('href')`) === '#f=lib/Foo.pm&b=greet');
+    check(names[9], await js(`${link('a[data-section="greet"]:not([data-ref])')}.getAttribute('href')`) === '#f=lib/Foo.pm&b=greet');
+}
+
+// The page sanitizes all rendered documentation (API.md, `docs`;
+// PLUGINS.md, section 6.4): the backend sends what a plugin wrote as it
+// wrote it. The fixture's user plugin `dirty` (fixtures.mjs, CONFIG)
+// renders hostile markup; its scripts, event handlers and links that are
+// not allowed must not survive in the page, nor run, while ordinary
+// formatting stays and the link rules hold. Skipped when the server was
+// not started with the fixture's configuration directory. S<> in the
+// fixture's real POD keeps its nowrap span, skipped with the other checks
+// of rendered POD.
+async function hostileDocs() {
+    const nowrap = 'POD\'s S<> keeps its text on one line: its span\'s style survives';
+    if (await serverDocs()) {
+        const span = q(`${region('Description')} .rendered span[style]`);
+        check(nowrap, await load('#f=lib/Foo.pm') && await waitFor(`(s => !!s && s.textContent === 'one by one' && getComputedStyle(s).whiteSpace === 'nowrap')(${span})`),
+            await js(`${q(`${region('Description')} .rendered`)}?.innerHTML ?? null`));
+    }
+    else skip(nowrap, NO_DOCS);
+
+    const names = [
+        'a plugin\'s rendered docs reach the page as it wrote them, and nothing in them runs',
+        'scripts, frames, event handlers and javascript: actions are gone',
+        'a javascript: or data: link, in SVG too, is only its text',
+        'a web link keeps only its href, opening a new tab with no opener',
+        'a section link is the view\'s, never the plugin\'s href',
+        'ordinary formatting stays: a span\'s style, emphasis',
+        'a code example keeps only its language-X class, and is highlighted in it',
+    ];
+    const sent = await js(`fetch('api/review').then(r => r.json())
+        .then(r => fetch('api/file?rev=' + r.target.head + '&path=' + encodeURIComponent(${S(DIRTY_FILE)}))).then(r => r.json())
+        .then(f => f.docs?.[${S(DIRTY_BLOCK)}] ?? null)`);
+    if (!sent) {
+        for (const name of names) skip(name, `no rendered docs for ${DIRTY_FILE}: serve with XDG_CONFIG_HOME set to fixtures.mjs's CONFIG`);
+        return;
+    }
+    const box = `${region(DIRTY_BLOCK)} .rendered`;
+    const loaded = await load('#f=' + DIRTY_FILE) && await waitFor(`!!${q(box + ' a')}`);
+    // Mouse over and click everything the plugin wrote, as a reviewer might.
+    await js(`${qa(box + ' *')}.forEach(e => { for (const t of ['mouseover', 'click']) e.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true })) })`);
+    await sleep(300);
+    check(names[0], loaded && /onclick|<script/.test(sent) && await js('window.pwned === undefined'), await js('String(window.pwned)'));
+    const html = await js(`${q(box)}.innerHTML`);
+    check(names[1], !/<script|<iframe|\bon[a-z]+=|pwned|javascript/i.test(html) && await js(`(f => !!f && !f.hasAttribute('action'))(${q(box + ' form')})`), html);
+    const plain = await js(`${qa(box + ' a')}.filter(a => ['js', 'data', 'svg'].includes(a.textContent)).map(a => [a.textContent, a.attributes.length])`);
+    check(names[2], S(plain) === S([['js', 0], ['data', 0], ['svg', 0]]) && !(await js(`${qa(box + ' [href^="javascript" i], ' + box + ' [href^="data" i], ' + box + ' [*|href^="javascript" i]')}.length`)), plain);
+    const web = await js(`(a => a && [...a.attributes].map(x => x.name + '=' + x.value).sort())(${qa(box + ' a')}.find(a => a.textContent === 'web'))`);
+    check(names[3], S(web) === S(['href=https://example.com/h', 'rel=noopener noreferrer', 'target=_blank']), web);
+    const section = await js(`(a => a && [a.getAttribute('href'), a.className, a.getAttributeNames().sort()])(${qa(box + ' a')}.find(a => a.textContent === 'section'))`);
+    check(names[4], section?.[0] === '#f=' + DIRTY_FILE + '&b=' + DIRTY_BLOCK && section[1] === 'doc-link' && S(section[2]) === S(['class', 'data-section', 'href']), section);
+    check(names[5], await js(`(s => !!s && getComputedStyle(s).whiteSpace === 'nowrap' && s.textContent === 'on one line')(${q(box + ' span[style]')}) && !!${q(box + ' em')} && !!${q(box + ' h2')}`), html);
+    const code = await js(`(c => c && [c.className, c.getAttributeNames().sort(), !!c.querySelector('.hljs-keyword, .hljs-variable')])(${q(box + ' pre code')})`);
+    check(names[6], code?.[0] === 'language-perl hljs' && S(code[1]) === S(['class']) && code[2], code);
 }
 
 // Links to views of the page (files, blocks, the summary, docs pointers,
@@ -886,7 +939,7 @@ try {
 
     await send('Page.navigate', { url });
     check('the printed URL opens the page', await waitFor(drawn, 5000) && await js('location.pathname') === '/', await js('location.href'));
-    for (const part of [header, summary, tree, viewed, walk, guide, fileView, stepper, docs, docLinks, viewLinks, codeLinks, flags, comments, commits, restore, otherFiles]) {
+    for (const part of [header, summary, tree, viewed, walk, guide, fileView, stepper, docs, docLinks, hostileDocs, viewLinks, codeLinks, flags, comments, commits, restore, otherFiles]) {
         try {
             await part();
         }

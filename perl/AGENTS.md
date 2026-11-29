@@ -21,7 +21,9 @@ Run every command below from `perl/`.
   `standards/` and `languages/` (the shipped language plugins). A checkout runs with no extra lookup logic: `Util::share_dir`
   finds `share/` beside `lib/`. `dist.ini` gathers with `follow_symlinks`,
   so the distribution ships the real files and an installed copy finds them
-  through `File::ShareDir`.
+  through `File::ShareDir`. A plugin's render command
+  (`languages/perl/render`) must keep its executable bit in git: the
+  backend runs it from there.
 - `AI_AND_LLM_POLICY.md` is a symlink to the top-level copy, gathered back
   into the distribution by name.
 
@@ -43,12 +45,19 @@ configuration with `GIT_CONFIG_GLOBAL` and create repositories with
   (`conformance/cli/`) against this checkout's `review-helper-perl`, through
   the dispatcher; it skips without `node`, and outside a checkout.
 - `t/integration/page-drive.t` builds the page drive's fixture
-  (`conformance/fixtures.mjs`), serves it with this checkout's
+  (`conformance/fixtures.mjs`, with its configuration directory holding
+  the user plugin whose HTML is hostile), serves it with this checkout's
   `review-helper-perl` and runs `conformance/page-drive.mjs` against it; it
   skips without node 22 or later, without Chrome or Chromium, and outside a
   checkout. `REVIEW_HELPER_E2E_TIMEOUT` sets its time limit.
 - `t/integration/dispatcher.t` tests `scripts/review-helper` with fake
   implementations on `PATH`.
+- `t/integration/perl-plugin.t` runs the shipped Perl plugin's render
+  command (`share/languages/perl/render`, POD through Pod::Simple::XHTML)
+  through the render protocol; it skips when the command's `check` fails.
+  `t/unit/Languages/Render.t` tests the protocol itself with scratch
+  plugins. Rendered HTML is sent as the command wrote it: the backend
+  parses and filters no HTML, and the page sanitizes it.
 
 ---
 

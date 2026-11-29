@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 	"sync"
 
@@ -15,17 +16,21 @@ import (
 // Set is where a plugin comes from (standards/PLUGINS.md, section 7.1).
 type Set string
 
-// The sets built so far.
+// The sets.
 const (
-	User    Set = "user"
-	Shipped Set = "shipped"
+	User       Set = "user"
+	Repository Set = "repository"
+	Shipped    Set = "shipped"
 )
 
 // rank orders the sets as the listing shows them; a user plugin is used
 // over a shipped one.
 func (s Set) rank() int {
-	if s == User {
+	switch s {
+	case User:
 		return 0
+	case Repository:
+		return 1
 	}
 	return 2
 }
@@ -91,14 +96,39 @@ type Plugin struct {
 	Conflicts []Conflict
 	AlsoIn    []string
 	Replaces  *Plugin
+	// Against is the plugins of the other side it conflicts with: for a
+	// repository plugin the installed ones, for an installed plugin the
+	// repository ones (standards/PLUGINS.md, 7.3.4).
+	Against []Against
+	// Choice is a repository plugin's state in a conflict with installed
+	// plugins: "" (none), Pending, or the human's answer.
+	Choice Choice
 
-	fsys    fs.FS                  // the plugin's directory
-	disk    func() (string, error) // the plugin's directory on disk
-	title   string
-	depends []string
-	render  *render
-	page    string
-	grammar string
+	// Hash is the content hash: a repository plugin's at the trusted
+	// revision ("" when it holds a symbolic link or a submodule), an
+	// installed one's once ContentHash computed it.
+	Hash string
+	// HasRunnable is whether a repository plugin's manifest names runnable
+	// parts (standards/PLUGINS.md, 7.3.2).
+	HasRunnable bool
+	// Trusted is whether the trust record trusts a repository plugin at
+	// its hash.
+	Trusted bool
+	// Runnable is whether a repository plugin was read with its runnable
+	// parts: --repo-languages was given, and it is trusted.
+	Runnable bool
+	// Runs is whether its runnable parts load: Runnable, and it is used.
+	Runs bool
+
+	fsys       fs.FS                  // the plugin's directory
+	disk       func() (string, error) // the plugin's directory on disk
+	executable func(name string) bool // whether a file of it is executable, when its fsys cannot say
+	hashOnce   sync.Once
+	title      string
+	depends    []string
+	render     *render
+	page       string
+	grammar    string
 	// backendDocs is whether a docs entry is rendered_by backend.
 	backendDocs bool
 	renderOnce  sync.Once
@@ -111,6 +141,41 @@ type render struct {
 	requires []string
 	timeout  int
 }
+
+// Against is a plugin of the other side a plugin conflicts with, and what
+// they share.
+type Against struct {
+	Plugin *Plugin
+	Name   bool    // they have the same name
+	Shared []Claim // the claims they share, as the repository plugin lists them
+}
+
+// What is what they share, for people: "name", or the claims.
+func (a Against) What() string {
+	if a.Name {
+		return "name"
+	}
+	claims := make([]string, len(a.Shared))
+	for i, c := range a.Shared {
+		claims[i] = c.String()
+	}
+	return strings.Join(claims, " ")
+}
+
+// Choice is a repository plugin's state in a conflict.
+type Choice string
+
+// The states: pending until the human answers, then the answer.
+const (
+	Pending         Choice = "pending"
+	ChoseRepository Choice = Choice(UseRepository)
+	ChoseInstalled  Choice = Choice(UseInstalled)
+)
+
+// runnableFields are the manifest fields naming runnable parts, left out
+// of a repository plugin read as data only; a highlighter whose grammar
+// is a module is one too.
+var runnableFields = []string{"render", "page", "drafter", "breakdowns"}
 
 // Loadable reports whether the plugin has no load error.
 func (p *Plugin) Loadable() bool { return len(p.Errors) == 0 }
@@ -163,7 +228,14 @@ const formats = "1"
 // error (standards/PLUGINS.md, 7.4). hljs holds the highlight.js languages
 // the page ships.
 func readPlugin(name string, set Set, dir string, fsys fs.FS, disk func() (string, error), hljs map[string]bool) *Plugin {
-	p := &Plugin{Name: name, Set: set, Dir: dir, fsys: fsys, disk: disk}
+	return readPluginAs(&Plugin{Name: name, Set: set, Dir: dir, fsys: fsys, disk: disk}, false, hljs)
+}
+
+// readPluginAs reads and checks the plugin p names; dataOnly reads it
+// without the manifest fields naming runnable parts (standards/PLUGINS.md,
+// 7.3.2), noting whether it has any.
+func readPluginAs(p *Plugin, dataOnly bool, hljs map[string]bool) *Plugin {
+	name := p.Name
 	switch {
 	case name == kind.Image || name == kind.Text:
 		p.addError("'%s' is a core kind", name)
@@ -171,6 +243,12 @@ func readPlugin(name string, set Set, dir string, fsys fs.FS, disk func() (strin
 		p.addError("'%s' is not a plugin name", name)
 	}
 	manifest := p.object("language.json")
+	if manifest != nil && p.Set == Repository {
+		p.HasRunnable = hasRunnable(manifest)
+		if dataOnly {
+			p.dataOnly(manifest)
+		}
+	}
 	files := p.object("files.json")
 	if manifest != nil {
 		p.checkManifest(manifest, hljs)
@@ -179,6 +257,38 @@ func readPlugin(name string, set Set, dir string, fsys fs.FS, disk func() (strin
 		p.checkFiles(files)
 	}
 	return p
+}
+
+// hasRunnable reports whether a manifest names runnable parts.
+func hasRunnable(m map[string]json.RawMessage) bool {
+	for _, field := range runnableFields {
+		if _, ok := m[field]; ok {
+			return true
+		}
+	}
+	return grammarModule(m)
+}
+
+// grammarModule reports whether a manifest's highlighter grammar is a
+// module (a .js file).
+func grammarModule(m map[string]json.RawMessage) bool {
+	var h struct {
+		Grammar *string `json:"grammar"`
+	}
+	return json.Unmarshal(m["highlighter"], &h) == nil && h.Grammar != nil && strings.HasSuffix(*h.Grammar, ".js")
+}
+
+// dataOnly leaves out the manifest fields naming runnable parts, from
+// what is checked and from the manifest as written.
+func (p *Plugin) dataOnly(m map[string]json.RawMessage) {
+	fields := runnableFields
+	if grammarModule(m) {
+		fields = append(slices.Clone(fields), "highlighter")
+	}
+	for _, field := range fields {
+		delete(m, field)
+		delete(p.Manifest, field)
+	}
 }
 
 // validName reports whether name is a plugin name: lowercase ASCII

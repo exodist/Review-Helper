@@ -75,9 +75,9 @@ or extended on its own:
 |---|---|---|
 | **The page** (`ux/`) | The web app the reviewer uses. One for every backend: it needs only the HTTP API (`standards/API.md`) and names no backend. | One |
 | **Backends** | Each is a pair from one code base: the server hosting the page and the HTTP API, and the `review-helper` command line (`standards/CLI.md`) the skills use. Both read and write a review's files (`standards/FORMAT.md`) and the repository. `bin/review-helper` is a dispatcher that runs one installed backend (`review-helper-<impl>`). | Perl (`perl/`, the reference) and Go (`go/`) |
-| **Language plugins** | Everything one reviewed language needs, in one place: which files are in it (extensions, names, `#!` interpreters), how the page highlights them, renders and links their documentation and links names in their code, how a backend renders their documentation with installed tools, and how an agent breaks a file into units (the drafter and its guidance). Language-neutral data and commands, so every backend and the page load the same plugin. | Specified and approved (`standards/PLUGINS.md`), being built: the shipped set (`languages/`, one plugin per kind), the user set, and every file's kind come from plugins in both backends, and backends render documentation only through a plugin's render command (the Perl plugin's, for POD), sent as written and sanitized by the page; the page takes everything per kind from the plugins it loads (`GET /api/languages`): highlighter, page-rendered documentation, code links, name to file and registry; plugins carry agents' breakdown guidance and the example drafter |
+| **Language plugins** | Everything one reviewed language needs, in one place: which files are in it (extensions, names, `#!` interpreters), how the page highlights them, renders and links their documentation and links names in their code, how a backend renders their documentation with installed tools, and how an agent breaks a file into units (the drafter and its guidance). Language-neutral data and commands, so every backend and the page load the same plugin. | Built (`standards/PLUGINS.md`): the shipped set (`languages/`, one plugin per kind), the user set (with the directories `REVIEW_HELPER_LANGUAGES` lists) and the reviewed repository's own set, read from the trusted revision, its runnable parts behind an opt-in and the human's trust; every file's kind comes from plugins in both backends, and backends render documentation only through a plugin's render command (the Perl plugin's, for POD), sent as written and sanitized by the page; the page takes everything per kind from the plugins it loads (`GET /api/languages`): highlighter, page-rendered documentation, code links, name to file and registry; plugins carry agents' breakdown guidance and the example drafter |
 | **Skills** (`skills/`) | Teach an agent to keep a review, bring it up to date, review a project, and act on the discussion, using only the command line; for a language's breakdowns they defer to its plugin. | Four (section 8) |
-| **The standard** (`standards/`) | The contract between the components: a review's files, the command line, the HTTP API, and (once approved) the plugin format. | Version 2 |
+| **The standard** (`standards/`) | The contract between the components: a review's files, the command line, the HTTP API, and the plugin format. | Version 2 |
 | **Conformance** (`conformance/`) | The checks every backend passes: the command line and API (`cli/`), and the page driven in a browser (`page-drive.mjs`) over a fixture review. | Run against both backends |
 
 Most additions are expected to be language plugins; a backend in another
@@ -638,8 +638,10 @@ selects text, and the line number still opens the comment box.
   page shows the POD's source. No backend carries a renderer of its own.
 - **File kinds come from language plugins** (`standards/PLUGINS.md`).
   Each command that needs kinds loads the shipped set (`languages/`, carried
-  in the distribution) and the user set
-  (`$XDG_CONFIG_HOME/review-helper/languages`) once, when it starts; a user
+  in the distribution), the user set
+  (`$XDG_CONFIG_HOME/review-helper/languages`, then the directories
+  `REVIEW_HELPER_LANGUAGES` lists) and, for a review with a base, the
+  repository set once, when it starts; a user
   plugin replaces a shipped one of its name and takes the claims it shares
   with others, and a claim two plugins of one set share is dropped from
   both. A file's kind is `image` by extension (core), else the plugin
@@ -648,8 +650,29 @@ selects text, and the line number still opens the comment box.
   `GET /api/tree` sends every file's kind, reading the `#!` lines it needs
   in one `git cat-file --batch`. Load errors and conflicts go to standard
   error when `serve` starts, and to `GET /api/languages`'s `problems`.
-  `review-helper languages` lists them. The repository set and the page
-  modules are not built yet (`PLANNED_TODO.md`).
+  `review-helper languages` lists them.
+- **The repository set** (`standards/PLUGINS.md` section 7.3) is read
+  through the VCS from the trusted revision (where the review starts on
+  its base, or `--repo-languages-rev`), never from the working tree or the
+  reviewed head. Each plugin's files are hashed (its content hash) and
+  written to a cache directory of the backend's, named by the plugin's
+  name and hash (`review-helper-perl/repository/` or
+  `review-helper-go/repository/` under `$XDG_CACHE_HOME`), and read and
+  run from there; a symbolic link or submodule in one is a load error. Its
+  data parts are always used; its runnable parts (render command, page
+  module, grammar module, drafter, breakdown guidance) only with
+  `--repo-languages` and an entry in the trust record
+  (`$XDG_CONFIG_HOME/review-helper/trusted.json`) naming the repository
+  (its root commits), the plugin and its hash. Without them the manifest
+  fields naming them are left out, so nothing serves or runs them. A
+  repository plugin sharing a name or a claim with an installed plugin is
+  pending, the installed plugin used, until the human's choice is
+  recorded (`languages choose`, a `choices` entry naming both sides'
+  hashes); a change on either side makes it pending again. `languages
+  trust` and `languages choose` rewrite the record keeping what they do
+  not know, renamed into place. `serve` beyond loopback with runnable
+  repository plugins warns that their page modules run in every
+  reviewer's browser.
 - Command errors are for people: they go to standard error with a non-zero
   exit, and name no place in the code (`at FILE line N.` is stripped).
 - Git reads run through list-form pipes, never a shell.
@@ -685,6 +708,7 @@ with Getopt::Yath.
 
 ```
 review-helper <review> [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open]
+    [--reviewer NAME] [--repo-languages] [--repo-languages-rev <r>]
                                            serve (shorthand for `serve`)
 review-helper serve <review> ...
 review-helper note <review> [--flag yellow|red] [--kind <kind>] [--path <p> [--rev <r>] [--lines 3-5,9]]
@@ -695,8 +719,15 @@ review-helper unflag <review> <note> --reason <text> [--author <name>]
                                            resolve a flag into the journal, archiving its threads
 review-helper check <review>               check the review's files
 review-helper skills path                  print the shipped skills directory
-review-helper languages                    list the language plugins found, their claims and problems
-review-helper languages path <name>        print a loaded plugin's directory
+review-helper languages [<review>] [--repo-languages-rev <r>] [--repo-languages]
+                                           list the language plugins found: claims, conflicts, problems,
+                                           a repository plugin's hash, trust and choice
+review-helper languages path <name> [<review>] [--repo-languages-rev <r>] [--repo-languages]
+                                           print a loaded plugin's directory
+review-helper languages trust <name> --hash <h> [<review>] [--repo-languages-rev <r>]
+                                           record the human's trust in a repository plugin
+review-helper languages choose <name> --use repository|installed --hash <h> [<review>] [--repo-languages-rev <r>]
+                                           record the human's choice in a conflict
 review-helper version                      print the standard and implementation versions
 review-helper --which                      (the dispatcher) name the implementation it runs
 ```
@@ -779,6 +810,8 @@ lib/Review/Helper/Kind.pm            the core kinds: images, binary content; tex
 lib/Review/Helper/Languages.pm       load the language plugins, combine the sets, pick each file's kind, report
 lib/Review/Helper/Languages/Plugin.pm one plugin read from its directory, with its load errors
 lib/Review/Helper/Languages/Render.pm runs a plugin's render command: the render protocol
+lib/Review/Helper/Languages/Repository.pm the repository set: read from the trusted revision, hashed, written out
+lib/Review/Helper/Languages/Trust.pm  the trust record: trusted plugins and choices in conflicts
 lib/Review/Helper/Util.pm            JSON, UUID, time, share dir, reviewer helpers
 lib/Review/Helper/Server.pm          PSGI app, routes
 lib/Review/Helper/Manual.pm          user manual (POD)

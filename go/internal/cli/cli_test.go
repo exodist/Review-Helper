@@ -316,12 +316,93 @@ func TestLanguages(t *testing.T) {
 		want string
 	}{
 		{[]string{"languages", "path", "nope"}, "review-helper languages: no language plugin 'nope' is loaded\n"},
-		{[]string{"languages", "path"}, "review-helper languages: usage: review-helper languages | review-helper languages path NAME\n"},
-		{[]string{"languages", "review"}, "review-helper languages: usage: review-helper languages | review-helper languages path NAME\n"},
+		{[]string{"languages", "path"}, "review-helper languages: usage: " + (&languagesCmd{}).usage() + "\n"},
+		{[]string{"languages", "a", "b"}, "review-helper languages: usage: " + (&languagesCmd{}).usage() + "\n"},
+		{[]string{"languages", "--hash", "h"}, "review-helper languages: --hash and --use are for languages trust and languages choose\n"},
+		{[]string{"languages", "trust", "x", "--use", "repository", "--hash", "h"}, "review-helper languages: --use is for languages choose\n"},
+		{[]string{"languages", "trust", "x"}, "review-helper languages: --hash is required\n"},
+		{[]string{"languages", "trust", "x", "--hash", "h", "--repo-languages"}, "review-helper languages: --repo-languages is not for languages trust and languages choose\n"},
+		{[]string{"languages", "choose", "x", "--hash", "h", "--use", "mine"}, "review-helper languages: --use must be repository or installed\n"},
+		{[]string{"languages", "trust", "x", "--hash", "h"}, "review-helper languages: no trusted revision to read the repository's plugins from: give a REVIEW that has a base, or --repo-languages-rev R\n"},
 	}
 	for _, tt := range tests {
 		if code, out, stderr := run(t, tt.args...); code != 1 || out != "" || stderr != tt.want {
 			t.Errorf("%q: %d %q %q, want %q", tt.args, code, out, stderr, tt.want)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(config, "review-helper", "trusted.json")); err == nil {
+		t.Error("an error wrote the trust record")
+	}
+
+	// REVIEW_HELPER_LANGUAGES: more directories of the user set.
+	team := t.TempDir()
+	testrepo.Write(t, team, "team/files.json", `{"extensions":[".team"]}`)
+	testrepo.Write(t, team, "team/language.json", `{"format":1,"name":"team","title":"Team"}`)
+	t.Setenv("REVIEW_HELPER_LANGUAGES", ":"+team+":")
+	if code, out, _ := run(t, "languages"); code != 0 || !strings.Contains(out, "team user Team\n  claims: .team\n") {
+		t.Errorf("languages with REVIEW_HELPER_LANGUAGES: %d %q", code, out)
+	}
+}
+
+// TestRepositoryLanguages runs languages, trust and choose on a
+// repository whose base carries plugins, as section 9.2 says.
+func TestRepositoryLanguages(t *testing.T) {
+	config := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", config)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	dir := testrepo.New(t)
+	testrepo.Commit(t, dir, "base", map[string]*string{
+		".review-helper/languages/rx/language.json": testrepo.Text(`{"format":1,"name":"rx","title":"Rx","page":"page.js"}`),
+		".review-helper/languages/rx/files.json":    testrepo.Text(`{"extensions":[".rx",".sh"]}`),
+		".review-helper/languages/rx/page.js":       testrepo.Text("export const pageApi = 1;\n"),
+	})
+	testrepo.Git(t, dir, "checkout", "-q", "-b", "topic")
+	testrepo.Commit(t, dir, "topic", map[string]*string{"a.rx": testrepo.Text("x\n")})
+	testrepo.Review(t, dir, "r", `{"title":"R","base":"main","head":"topic"}`)
+	t.Chdir(dir)
+
+	_, out, stderr := run(t, "languages", "r")
+	block := regexp.MustCompile(`(?m)^rx repository Rx\n((?:  .*\n)*)`).FindStringSubmatch(out)
+	if block == nil {
+		t.Fatalf("no rx in %q (%s)", out, stderr)
+	}
+	hash := regexp.MustCompile(`hash: (\S+)`).FindStringSubmatch(block[1])[1]
+	if want := "  hash: " + hash + "\n  trust: untrusted\n  runs: no\n  against: shell shipped "; !strings.HasPrefix(block[1], want) || !strings.HasSuffix(block[1], " .sh\n  choice: pending\n") {
+		t.Errorf("rx: %q", block[1])
+	}
+
+	tests := []struct {
+		args       []string
+		code       int
+		out, error string
+	}{
+		{[]string{"languages", "trust", "rx", "--hash", "sha256:0", "r"}, 1, "", "has content hash " + hash},
+		{[]string{"languages", "trust", "nope", "--hash", hash, "r"}, 1, "", "no repository plugin 'nope'"},
+		{[]string{"languages", "path", "rx", "r", "--repo-languages"}, 1, "", "no language plugin 'rx' is loaded"}, // pending
+		{[]string{"languages", "trust", "rx", "--hash", hash, "r"}, 0, "trusted rx " + hash + "\n", ""},
+		{[]string{"languages", "choose", "rx", "--use", "repository", "--hash", hash, "r"}, 0, "chose repository for rx " + hash + "\n", ""},
+		{[]string{"languages", "choose", "rx", "--use", "installed", "--hash", hash, "--repo-languages-rev", "main"}, 0, "chose installed for rx " + hash + "\n", ""},
+	}
+	for _, tt := range tests {
+		code, out, stderr := run(t, tt.args...)
+		if code != tt.code || out != tt.out || !strings.Contains(stderr, tt.error) {
+			t.Errorf("%q: %d %q %q", tt.args, code, out, stderr)
+		}
+	}
+	_, out, _ = run(t, "languages", "r", "--repo-languages")
+	if !strings.Contains(out, "rx repository Rx\n  hash: "+hash+"\n  trust: trusted\n  runs: no\n") || !strings.Contains(out, "  choice: installed\n") {
+		t.Errorf("chose installed: %q", out)
+	}
+	run(t, "languages", "choose", "rx", "--use", "repository", "--hash", hash, "r")
+	_, out, _ = run(t, "languages", "r", "--repo-languages")
+	if !strings.Contains(out, "rx repository Rx\n  claims: .rx .sh\n  hash: "+hash+"\n  trust: trusted\n  runs: yes\n") {
+		t.Errorf("chose repository, trusted: %q", out)
+	}
+	if code, out, _ := run(t, "languages", "path", "rx", "r", "--repo-languages"); code != 0 || !strings.HasSuffix(out, "/rx\n") {
+		t.Errorf("languages path rx: %d %q", code, out)
+	}
+	data, err := os.ReadFile(filepath.Join(config, "review-helper", "trusted.json"))
+	if err != nil || strings.Count(string(data), `"use"`) != 1 {
+		t.Errorf("one choice for the plugin and hash: %s %v", data, err)
 	}
 }

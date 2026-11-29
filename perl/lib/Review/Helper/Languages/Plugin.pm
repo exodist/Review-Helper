@@ -4,6 +4,7 @@ use v5.36;
 our $VERSION = '0.003';
 
 use Carp qw/croak/;
+use Digest::SHA();
 use File::Spec();
 use Scalar::Util qw/looks_like_number/;
 
@@ -23,6 +24,14 @@ use Object::HashBase qw{
     <conflicts
     <also_in
     +replaces
+    <data_only
+    +hash
+    <has_runnable
+    <trusted
+    <runnable
+    +runs
+    +against
+    +choice
 };
 
 # The plugin format versions this backend loads (standards/PLUGINS.md, 8).
@@ -37,6 +46,11 @@ my %CORE = map { ($_ => 1) } qw/image text/;
 # The manifest fields that name a file in the plugin.
 my @NAMED = qw/page drafter breakdowns/;
 
+# The manifest fields naming runnable parts (standards/PLUGINS.md, 7.3.2),
+# left out of a repository plugin read as data only; a highlighter whose
+# grammar is a module is one too.
+my @RUNNABLE = qw/render page drafter breakdowns/;
+
 sub init($self) {
     croak "'$_' is a required attribute" for grep { !defined $self->{$_} } NAME(), SET(), DIR();
 
@@ -46,6 +60,7 @@ sub init($self) {
     $self->{+KEPT}      //= [];
     $self->{+CONFLICTS} //= [];
     $self->{+ALSO_IN}   //= [];
+    $self->{+AGAINST}   //= [];
 }
 
 # Read the plugin in $dir, named by the directory's name. Every load error
@@ -60,7 +75,12 @@ sub read($class, %args) {
     elsif ($name !~ m/\A[a-z][a-z0-9-]*\z/) { $error->("'$name' is not a plugin name") }
 
     my $manifest = $self->{+MANIFEST} = $self->_json('language.json');
-    my $files    = $self->{+FILES}    = $self->_json('files.json');
+    if ($manifest && $self->{+SET} eq 'repository') {
+        my $module = $self->_grammar_module($manifest);
+        $self->{+HAS_RUNNABLE} = ($module || grep { defined $manifest->{$_} } @RUNNABLE) ? 1 : 0;
+        delete @{$manifest}{@RUNNABLE, $module ? 'highlighter' : ()} if $self->{+DATA_ONLY};
+    }
+    my $files = $self->{+FILES} = $self->_json('files.json');
     $self->_check_manifest($manifest, $hljs) if $manifest;
     $self->_check_files($files)              if $files;
 
@@ -68,6 +88,70 @@ sub read($class, %args) {
 }
 
 sub loadable($self) { @{$self->{+ERRORS}} ? 0 : 1 }
+
+# Whether a manifest's highlighter grammar is a module (a .js file).
+sub _grammar_module($self, $manifest) {
+    my $highlighter = $manifest->{highlighter};
+    return 0 unless ref($highlighter) eq 'HASH';
+    my $grammar = $highlighter->{grammar};
+    return defined($grammar) && !ref($grammar) && $grammar =~ m/\.js\z/ ? 1 : 0;
+}
+
+sub hash($self) { $self->{+HASH} }
+
+sub runs($self) { $self->{+RUNS} }
+
+sub set_runs($self, $runs) { $self->{+RUNS} = $runs }
+
+sub against($self) { $self->{+AGAINST} }
+
+sub set_against($self, $against) { $self->{+AGAINST} = $against }
+
+sub choice($self) { $self->{+CHOICE} }
+
+sub set_choice($self, $choice) { $self->{+CHOICE} = $choice }
+
+# The content hash (standards/PLUGINS.md, 7.3.3): a repository plugin's at
+# the trusted revision, given when it was made; an installed plugin's over
+# its directory, computed once. Undef when it cannot be read.
+sub content_hash($self) {
+    return $self->{+HASH} if exists($self->{+HASH}) || $self->{+SET} eq 'repository';
+    my @files;
+    my $ok = eval { $self->_hash_files($self->{+DIR}, '', \@files); 1 };
+    return $self->{+HASH} = $ok ? $self->hash_files(\@files) : undef;
+}
+
+# Every file under a directory, for its hash. A symbolic link to a file
+# counts as that file; one to a directory is not followed.
+sub _hash_files($self, $dir, $rel, $files) {
+    opendir(my $dh, $dir) or die "Cannot read $dir: $!";
+    for my $name (sort grep { $_ ne '.' && $_ ne '..' } readdir $dh) {
+        my $path = File::Spec->catfile($dir, $name);
+        my $file = length($rel) ? "$rel/$name" : $name;
+        if (-d $path) {
+            $self->_hash_files($path, $file, $files) unless -l $path;
+            next;
+        }
+        next unless -f $path;
+        open(my $fh, '<:raw', $path) or die "Cannot read $path: $!";
+        my $content = do { local $/; <$fh> }
+            // '';
+        push @$files => {path => $file, executable => ((stat $path)[2] & 0111) ? 1 : 0, content => $content};
+    }
+    return;
+}
+
+# The hash of a plugin's files ({path, executable, content}, paths and
+# contents as bytes): "sha256:" and the SHA-256, in lowercase hex, of each
+# file in code-point order of its path: the path, NUL, 755 or 644, NUL,
+# the content's length in bytes, NUL, then the content.
+sub hash_files($class, $files) {
+    my $sha = Digest::SHA->new(256);
+    for my $file (sort { $a->{path} cmp $b->{path} } @$files) {
+        $sha->add(join("\0" => $file->{path}, $file->{executable} ? '755' : '644', length($file->{content})) . "\0", $file->{content});
+    }
+    return 'sha256:' . $sha->hexdigest;
+}
 
 sub title($self) {
     my $title = $self->{+MANIFEST} ? $self->{+MANIFEST}{title} : undef;
@@ -97,6 +181,8 @@ sub add_error($self, $msg) { push @{$self->{+ERRORS}} => $msg }
 sub add_problem($self, $msg) { push @{$self->{+PROBLEMS}} => $msg }
 
 sub add_conflict($self, $claim, $other) { push @{$self->{+CONFLICTS}} => [$claim, $other] }
+
+sub set_conflicts($self, $conflicts) { $self->{+CONFLICTS} = $conflicts }
 
 sub add_also_in($self, $dir) { push @{$self->{+ALSO_IN}} => $dir }
 
@@ -290,11 +376,38 @@ The plugin's name: its directory's name.
 
 =item $set = $plugin->set()
 
-The set it came from: C<user> or C<shipped>.
+The set it came from: C<user>, C<repository> or C<shipped>.
 
 =item $dir = $plugin->dir()
 
-Its directory on disk.
+Its directory on disk: for a repository plugin, the copy written out of
+the trusted revision (L<Review::Helper::Languages::Repository>), or, for
+one not read (a symbolic link in it), its path in the repository.
+
+=item $bool = $plugin->data_only()
+
+Given true when reading a repository plugin without its runnable parts:
+the manifest fields naming them (C<render>, C<page>, C<drafter>,
+C<breakdowns>, and C<highlighter> when its grammar is a module) are left
+out of C<manifest> and not checked.
+
+=item $hash = $plugin->hash()
+
+A repository plugin's content hash at the trusted revision; undef for one
+not read. See C<content_hash> for any plugin's.
+
+=item $bool = $plugin->has_runnable()
+
+For a repository plugin, true when its manifest names runnable parts.
+
+=item $bool = $plugin->trusted()
+
+For a repository plugin, true when the trust record trusts it at its hash.
+
+=item $bool = $plugin->runnable()
+
+For a repository plugin, true when it was read with its runnable parts
+(C<--repo-languages>, and trusted).
 
 =item $manifest = $plugin->manifest()
 
@@ -329,6 +442,24 @@ Each claim it lost to another plugin of its set: C<[$claim, $other_name]>.
 =item $dirs = $plugin->also_in()
 
 For a name found twice in the user set, the other directories holding it.
+
+=item $against = $plugin->against()
+
+The plugins of the other side it conflicts with (F<standards/PLUGINS.md>,
+section 7.3.4): for a repository plugin the installed ones, for an
+installed one the repository ones. Each a hashref C<< {plugin, name,
+shared} >>: the other plugin, whether they have the same name, and the
+claims they share.
+
+=item $choice = $plugin->choice()
+
+A repository plugin's state in a conflict: C<pending>, C<repository> or
+C<installed>; undef when it conflicts with none.
+
+=item $bool = $plugin->runs()
+
+For a repository plugin, true when its runnable parts load: C<runnable>,
+and it is used.
 
 =back
 
@@ -377,6 +508,14 @@ absent, 60 at most.
 
 =item $plugin->set_kept(\@claims)
 
+=item $plugin->set_conflicts(\@conflicts)
+
+=item $plugin->set_against(\@against)
+
+=item $plugin->set_choice($choice)
+
+=item $plugin->set_runs($bool)
+
 =item $plugin->set_replaces($other)
 
 Record what combining the sets found.
@@ -393,6 +532,22 @@ The kept claims in the shape of F<files.json>, with only the types it has.
 
 The content type C<GET /languages/NAME/FILE> sends C<$file> with, when it is
 the plugin's page module or highlighter grammar file; else undef.
+
+=item $hash = $plugin->content_hash()
+
+Its content hash (F<standards/PLUGINS.md>, section 7.3.3): a repository
+plugin's C<hash>; an installed plugin's over every file under its
+directory (a symbolic link to a file counting as the file, one to a
+directory not followed), each file executable or not by its mode,
+computed once. Undef when it cannot be read.
+
+=item $hash = Review::Helper::Languages::Plugin->hash_files(\@files)
+
+The content hash of files given as C<< {path, executable, content} >>
+(path relative to the plugin's directory with C</> separators, and
+content, as bytes): C<sha256:> and the lowercase hex SHA-256 of each file,
+in code-point order of its path: the path, a NUL, C<755> or C<644>, a
+NUL, the content's length in bytes, a NUL, then the content.
 
 =item $text = Review::Helper::Languages::Plugin->claim_text($claim)
 

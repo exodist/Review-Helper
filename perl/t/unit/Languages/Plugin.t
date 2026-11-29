@@ -99,4 +99,45 @@ subtest kept => sub {
     is($plugin->kept_files, {interpreters => ['a']}, 'kept claims in the shape of files.json, with only the types it has');
 };
 
+subtest content_hash => sub {
+    my $root = tempdir(CLEANUP => 1);
+    write_file($root, 'x/language.json', '{"format":1,"name":"x","title":"X"}');
+    write_file($root, 'x/files.json',    '{}');
+    write_file($root, 'x/bin/run',       'hi');
+    chmod(0755, "$root/x/bin/run")             or die $!;
+    symlink('files.json', "$root/x/link.json") or die $!;
+    mkdir("$root/elsewhere")                   or die $!;
+    symlink('../elsewhere', "$root/x/dir")     or die $!;
+    my $plugin = Review::Helper::Languages::Plugin->read(name => 'x', set => 'user', dir => "$root/x");
+    my $want   = Review::Helper::Languages::Plugin->hash_files([
+        {path => 'language.json', executable => 0, content => '{"format":1,"name":"x","title":"X"}'},
+        {path => 'files.json',    executable => 0, content => '{}'},
+        {path => 'bin/run',       executable => 1, content => 'hi'},
+        {path => 'link.json',     executable => 0, content => '{}'},                                    # a link to a file counts as the file
+    ]);
+    is($plugin->content_hash, $want, 'every file under its directory, its mode from the file system; a link to a directory not followed');
+
+    my $repo = Review::Helper::Languages::Plugin->new(name => 'r', set => 'repository', dir => "$root/x");
+    is($repo->content_hash, undef, 'a repository plugin\'s is the one it was made with');
+};
+
+subtest data_only => sub {
+    my $root = tempdir(CLEANUP => 1);
+    write_file($root, 'r/language.json', '{"format":1,"name":"r","title":"R","page":"missing.js","render":{"command":["./nope"]},"drafter":"d","breakdowns":"b.md","highlighter":{"grammar":"g.js"}}');
+    write_file($root, 'r/files.json',    '{}');
+    my $data = Review::Helper::Languages::Plugin->read(name => 'r', set => 'repository', dir => "$root/r", data_only => 1);
+    is($data->errors,                  [],                      'the runnable parts are not checked');
+    is([sort keys %{$data->manifest}], [qw/format name title/], 'nor kept');
+    ok($data->has_runnable, 'it has runnable parts');
+    my $full = Review::Helper::Languages::Plugin->read(name => 'r', set => 'repository', dir => "$root/r");
+    ok(scalar(@{$full->errors}) > 0, 'read with them, they are checked');
+
+    write_file($root, 'j/language.json', '{"format":1,"name":"j","title":"J","highlighter":{"grammar":"g.json"}}');
+    write_file($root, 'j/files.json',    '{}');
+    write_file($root, 'j/g.json',        '{}');
+    my $json = Review::Helper::Languages::Plugin->read(name => 'j', set => 'repository', dir => "$root/j", data_only => 1);
+    is($json->manifest->{highlighter}, {grammar => 'g.json'}, 'a JSON grammar is a data part');
+    ok(!$json->has_runnable, 'and no runnable part');
+};
+
 done_testing;

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/exodist/Review-Helper/go/internal/check"
+	"github.com/exodist/Review-Helper/go/internal/git"
 	"github.com/exodist/Review-Helper/go/internal/languages"
 	"github.com/exodist/Review-Helper/go/internal/share"
 	"github.com/exodist/Review-Helper/go/internal/store"
@@ -268,27 +269,118 @@ func (c *skillsCmd) run(_ context.Context, out output, args []string) error {
 	return err
 }
 
-// languagesCmd lists the language plugins found, or prints where a loaded
-// one is. The repository set, and the options that read it, are not built
-// yet.
-type languagesCmd struct{}
+// languagesCmd lists the language plugins found, prints where a loaded one
+// is, and records the human's trust in a repository plugin and their
+// choices in its conflicts (standards/PLUGINS.md, 9.2).
+type languagesCmd struct {
+	repoLanguages toggle
+	repoRev, hash text
+	use           text
+}
 
 func (c *languagesCmd) usage() string {
-	return "review-helper languages | review-helper languages path NAME"
+	return "review-helper languages [REVIEW] [--repo-languages-rev R] [--repo-languages]" +
+		" | review-helper languages path NAME [REVIEW] [--repo-languages-rev R] [--repo-languages]" +
+		" | review-helper languages trust NAME --hash H [REVIEW] [--repo-languages-rev R]" +
+		" | review-helper languages choose NAME --use repository|installed --hash H [REVIEW] [--repo-languages-rev R]"
 }
-func (c *languagesCmd) options() []option { return nil }
+
+func (c *languagesCmd) options() []option {
+	return []option{
+		{name: "repo-languages", value: &c.repoLanguages, usage: "Load the runnable parts of the repository's trusted plugins, as serve --repo-languages would."},
+		{name: "repo-languages-rev", value: &c.repoRev, usage: "Read the repository's plugins from this revision. Default: where REVIEW starts on its base."},
+		{name: "hash", value: &c.hash, usage: "trust and choose: the repository plugin's content hash, as languages prints it."},
+		{name: "use", value: &c.use, usage: "choose: repository or installed, the plugin the human chose."},
+	}
+}
 
 func (c *languagesCmd) run(_ context.Context, out output, args []string) error {
-	switch {
-	case len(args) == 0:
-		_, err := fmt.Fprint(out.stdout, languages.LoadInstalled().Listing())
-		return err
-	case len(args) != 2 || args[0] != "path":
+	sub := ""
+	if len(args) > 0 && (args[0] == "path" || args[0] == "trust" || args[0] == "choose") {
+		sub = args[0]
+		if len(args) < 2 || len(args) > 3 {
+			return &usageError{c.usage()}
+		}
+	} else if len(args) > 1 {
 		return &usageError{c.usage()}
 	}
-	p := languages.LoadInstalled().Lookup(args[1])
+	switch {
+	case (c.hash.set || c.use.set) && sub != "trust" && sub != "choose":
+		return errors.New("--hash and --use are for languages trust and languages choose")
+	case c.use.set && sub != "choose":
+		return errors.New("--use is for languages choose")
+	case bool(c.repoLanguages) && (sub == "trust" || sub == "choose"):
+		return errors.New("--repo-languages is not for languages trust and languages choose")
+	case (sub == "trust" || sub == "choose") && !given(c.hash):
+		return errors.New("--hash is required")
+	case sub == "choose" && c.use.value != string(languages.UseRepository) && c.use.value != string(languages.UseInstalled):
+		return errors.New("--use must be repository or installed")
+	}
+
+	review := ""
+	switch {
+	case sub != "" && len(args) == 3:
+		review = args[2]
+	case sub == "" && len(args) == 1:
+		review = args[0]
+	}
+	var s *store.Store
+	if review != "" {
+		var err error
+		if s, err = openReview(review); err != nil {
+			return err
+		}
+	}
+	set, err := repositorySet(s, c.repoRev, bool(c.repoLanguages))
+	if err != nil {
+		return err
+	}
+	l, err := languages.LoadAll(set)
+	if err != nil {
+		return err
+	}
+
+	switch sub {
+	case "":
+		_, err := fmt.Fprint(out.stdout, l.Listing())
+		return err
+	case "path":
+		return c.path(out, l, args[1])
+	}
+	if set == nil {
+		return errors.New("no trusted revision to read the repository's plugins from: give a REVIEW that has a base, or --repo-languages-rev R")
+	}
+	p, err := repositoryPlugin(l, set, args[1], c.hash.value)
+	if err != nil {
+		return err
+	}
+	if sub == "trust" {
+		if err := set.Record.AddTrust(set.Identity, p.Name, p.Hash); err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(out.stdout, "trusted %s %s\n", p.Name, p.Hash)
+		return err
+	}
+	if len(p.Against) == 0 {
+		return fmt.Errorf("repository plugin '%s' conflicts with no installed plugin: there is no choice to make", p.Name)
+	}
+	use := languages.Use(c.use.value)
+	if err := set.Record.AddChoice(set.Identity, p.Name, p.Hash, languages.InstalledRefs(p.Against), use); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out.stdout, "chose %s for %s %s\n", use, p.Name, p.Hash)
+	return err
+}
+
+// path prints the directory of the loaded plugin name; a repository
+// plugin's only when its runnable parts load.
+func (c *languagesCmd) path(out output, l *languages.Languages, name string) error {
+	p := l.Lookup(name)
 	if p == nil {
-		return fmt.Errorf("no language plugin '%s' is loaded", args[1])
+		return fmt.Errorf("no language plugin '%s' is loaded", name)
+	}
+	if p.Set == languages.Repository && !p.Runs {
+		return fmt.Errorf("the runnable parts of repository plugin '%s' do not load: that needs --repo-languages and the human's trust (languages trust)", name)
 	}
 	dir, err := p.DiskDir()
 	if err != nil {
@@ -296,6 +388,73 @@ func (c *languagesCmd) run(_ context.Context, out output, args []string) error {
 	}
 	_, err = fmt.Fprintln(out.stdout, dir)
 	return err
+}
+
+// repositoryPlugin is the repository set's plugin name, whose content hash
+// must be hash.
+func repositoryPlugin(l *languages.Languages, set *languages.RepositorySet, name, hash string) (*languages.Plugin, error) {
+	for _, p := range l.Found() {
+		if p.Set != languages.Repository || p.Name != name {
+			continue
+		}
+		if p.Hash == "" {
+			return nil, fmt.Errorf("repository plugin '%s' has no content hash: %s", name, strings.Join(p.Errors, "; "))
+		}
+		if p.Hash != hash {
+			return nil, fmt.Errorf("repository plugin '%s' has content hash %s at %s, not %s", name, p.Hash, set.Rev, hash)
+		}
+		return p, nil
+	}
+	return nil, fmt.Errorf("no repository plugin '%s' at %s", name, set.Rev)
+}
+
+// repositorySet is how a command reads the repository set
+// (standards/PLUGINS.md, 7.3.1): from rev when it is given, else from
+// where the review s starts on its base. nil when there is no trusted
+// revision: no rev and no review, a review with no base, or one whose
+// start is the empty revision.
+func repositorySet(s *store.Store, rev text, runnable bool) (*languages.RepositorySet, error) {
+	var repo *git.Repo
+	if s != nil {
+		repo = s.Repo()
+	}
+	trusted := ""
+	switch {
+	case rev.set:
+		if repo == nil {
+			var err error
+			if repo, err = currentRepo(); err != nil {
+				return nil, err
+			}
+		}
+		var err error
+		if trusted, err = repo.Resolve(rev.value); err != nil {
+			return nil, err
+		}
+	case s != nil:
+		review, err := s.Review()
+		if err != nil {
+			return nil, err
+		}
+		if review.Base == nil {
+			return nil, nil
+		}
+		target, err := s.Target()
+		if err != nil {
+			return nil, err
+		}
+		empty, err := repo.EmptyRevision()
+		if err != nil {
+			return nil, err
+		}
+		if target.Start == empty {
+			return nil, nil
+		}
+		trusted = target.Start
+	default:
+		return nil, nil
+	}
+	return languages.NewRepositorySet(repo, trusted, runnable)
 }
 
 // versionCmd prints the standard and implementation versions.

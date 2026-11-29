@@ -158,6 +158,27 @@ sub files($self, $sha) {
     return [sort { $a->{path} cmp $b->{path} } @files];
 }
 
+# The root commits reachable from a revision, in code-point order.
+sub roots($self, $sha) {
+    return [sort split ' ' => $self->_git(qw/rev-list --max-parents=0 --end-of-options/, $sha)];
+}
+
+# Every entry under a directory at a revision, recursively: files,
+# symbolic links and submodules, with their modes; none when nothing is
+# there.
+sub tree($self, $sha, $dir) {
+    my $prefix = ($dir =~ s{/\z}{}r) . '/';
+    my @items;
+    for my $entry (split /\0/ => $self->_git(qw/ls-tree -r -z --full-tree --end-of-options/, $sha, '--', $dir)) {
+        my ($info, $path) = split /\t/ => $entry, 2;
+        next unless defined $path;
+        my ($mode, undef, $id) = split / / => $info;
+        $path = decode('UTF-8', $path);
+        push @items => {path => $path, mode => $mode, id => $id} if index($path, $prefix) == 0;
+    }
+    return \@items;
+}
+
 sub has_blob($self, $id) {
     return 0 unless defined($id) && $id =~ m/\A[0-9a-f]{4,64}\z/;
     my ($type, $exit) = $self->_run($self->{+ROOT}, qw/cat-file -t/, $id);

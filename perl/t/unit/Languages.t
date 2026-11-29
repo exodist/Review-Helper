@@ -3,6 +3,7 @@ use v5.36;
 use Test2::V0;
 use lib 't/lib';
 
+use File::Spec();
 use File::Temp qw/tempdir/;
 use TestRepo qw/write_file/;
 
@@ -235,6 +236,12 @@ subtest shipped_set => sub {
     is($shipped->problems,               [],                         'the shipped set has no conflicts or problems');
     is(scalar(keys %{$shipped->loaded}), scalar(@{$shipped->found}), 'every shipped plugin loads');
     ok($CLASS->shipped_hljs->{perl} && !$CLASS->shipped_hljs->{core}, 'the highlight.js languages the page ships');
+};
+
+subtest default_user_dirs => sub {
+    local $ENV{XDG_CONFIG_HOME}         = '/config';
+    local $ENV{REVIEW_HELPER_LANGUAGES} = '/team::rel:';
+    is(Review::Helper::Languages->default_user_dirs, ['/config/review-helper/languages', '/team', File::Spec->rel2abs('rel')], 'the user set\'s directories');
 };
 
 done_testing;

@@ -71,7 +71,7 @@ behavior out of it, and change it only deliberately (it is versioned).
 
 | Directory | Holds | Its own instructions |
 |---|---|---|
-| `standards/` | The standard: `FORMAT.md` (a review's files), `CLI.md` (the commands the skills use, and the dispatcher), `API.md` (the HTTP API the page uses), and `PLUGINS.md` (language plugins, approved, being built) | — |
+| `standards/` | The standard: `FORMAT.md` (a review's files), `CLI.md` (the commands the skills use, and the dispatcher), `API.md` (the HTTP API the page uses), and `PLUGINS.md` (language plugins) | — |
 | `ux/` | The page every backend serves, and its unit tests | `ux/AGENTS.md` |
 | `skills/` | The agent skills; they use only the commands in `standards/CLI.md` | — |
 | `languages/` | The shipped language plugins (`standards/PLUGINS.md`), one directory each; the backends take every file's kind from them | — |

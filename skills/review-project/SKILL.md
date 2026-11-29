@@ -81,6 +81,7 @@ sound" says.
 
 ## Check and serve
 
-As the review-build skill's last step: `review-helper check <name>`, then
-serve it and give the user its URL, with how many red and yellow flags and
-journal entries it has.
+As the review-build skill's last two steps: its questions about the
+repository's own language plugins, which only the human answers, then
+`review-helper check <name>`; serve it and give the user its URL, with how
+many red and yellow flags and journal entries it has.

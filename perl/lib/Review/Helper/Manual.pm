@@ -343,9 +343,9 @@ C<COMMAND --help>, prints one command's usage and options.
 
 =over 4
 
-=item review-helper REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]
+=item review-helper REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME] [--repo-languages] [--repo-languages-rev REV]
 
-=item review-helper serve REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]
+=item review-helper serve REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME] [--repo-languages] [--repo-languages-rev REV]
 
 Serve the review page for C<REVIEW> (a review's name, or its directory) on
 127.0.0.1 and print its URL. C<--port> fixes the
@@ -360,6 +360,9 @@ C<REVIEW_HELPER_ALLOW_HOSTS> set them every time, the names adding to those
 of C<--allow-host>). C<--open> also opens your
 browser on Linux and macOS, on the loopback URL when there is one.
 C<--reviewer> names who is reviewing (see L</Who is reviewing>).
+C<--repo-languages> loads the parts that run of the reviewed repository's
+own language plugins you trust, and C<--repo-languages-rev> reads those
+plugins from another revision (see L</LANGUAGE PLUGINS>).
 
 =item review-helper note REVIEW [--flag COLOR] [--kind KIND] [--path PATH [--rev REV] [--lines LINES]] --sentence TEXT [--detail TEXT]
 
@@ -391,21 +394,30 @@ yet); or list every problem and fail.
 
 Print the directory the shipped skills are in.
 
-=item review-helper languages
+=item review-helper languages [REVIEW] [--repo-languages-rev REV] [--repo-languages]
 
 List the language plugins found, loaded or not, each with the files it
 claims (extensions, names, C<#!> interpreters), what it replaces, and any
-conflict or problem. A file's kind, which picks how the page highlights it,
-comes from these plugins. Your own go in
-F<~/.config/review-helper/languages> (under C<$XDG_CONFIG_HOME> when it is
-set), one directory each, as F<standards/PLUGINS.md> describes; one with the
-name of a shipped plugin replaces it. Install only plugins you trust: the
-HTML a plugin's render command writes reaches the page as it is, and the
-page's sanitizer is the only guard against it.
+conflict or problem. With C<REVIEW>, the reviewed repository's own plugins
+are listed too, each with its content hash, whether you trust it, whether
+its parts that run load, and any choice it waits on (see
+L</LANGUAGE PLUGINS>).
 
-=item review-helper languages path NAME
+=item review-helper languages path NAME [REVIEW] [--repo-languages-rev REV] [--repo-languages]
 
-Print the directory of the loaded plugin C<NAME>.
+Print the directory of the loaded plugin C<NAME>; a repository plugin's only
+when its parts that run load.
+
+=item review-helper languages trust NAME --hash HASH [REVIEW] [--repo-languages-rev REV]
+
+Record that you trust the repository plugin C<NAME> at content hash
+C<HASH>, as C<review-helper languages REVIEW> printed it, and print
+C<trusted NAME HASH>.
+
+=item review-helper languages choose NAME --use repository|installed --hash HASH [REVIEW] [--repo-languages-rev REV]
+
+Record which plugin you choose where the repository plugin C<NAME> overlaps
+plugins you have installed, and print C<chose USE for NAME HASH>.
 
 =item review-helper version
 
@@ -415,6 +427,65 @@ C<standard>, then the tool's own version on a line starting
 C<implementation>.
 
 =back
+
+=head1 LANGUAGE PLUGINS
+
+A file's kind, which picks how the page highlights it, renders its
+documentation and links names in it, comes from language plugins, as
+F<standards/PLUGINS.md> in the share directory describes. Three sets are
+loaded:
+
+=over 4
+
+=item The shipped plugins
+
+One per language this distribution knows, in its share directory.
+
+=item Your own
+
+One directory each in F<~/.config/review-helper/languages> (under
+C<$XDG_CONFIG_HOME> when it is set), and in each directory
+C<REVIEW_HELPER_LANGUAGES> lists (colon-separated), for a team sharing
+plugins. One with the name of a shipped plugin replaces it. Install only
+plugins you trust: the HTML a plugin's render command writes reaches the
+page as it is, and the page's sanitizer is the only guard against it.
+
+=item The reviewed repository's
+
+A project may keep plugins for its own files in
+F<.review-helper/languages/>. They are read from the revision the review
+starts from on its base, never from the branch under review or your working
+tree, so a plugin the branch adds or changes is reviewed as code and never
+runs. A review with no base has none. Their data (the files they claim, a
+grammar written as JSON) is always used. Their parts that run (a render
+command, which runs on your machine; a page module or grammar module, which
+runs in the review page; guidance and a drafter for agents) load only when
+you start the server with C<--repo-languages> I<and> you have trusted that
+plugin's exact content:
+
+    review-helper languages REVIEW         # shows each one's hash: and trust:
+    review-helper languages trust NAME --hash HASH REVIEW
+
+Trust is recorded in F<~/.config/review-helper/trusted.json> (under
+C<$XDG_CONFIG_HOME> when it is set) for this repository, the plugin and its
+content: any change to the plugin needs your trust again. Trusting one means
+accepting that the HTML it renders reaches the page with only the page's
+sanitizer between it and the page, and that its commands run on your
+machine.
+
+A repository plugin with the name of one you have installed (or a shipped
+one), or claiming the same files, waits on your choice: until you make it,
+the installed plugin is used. C<review-helper languages REVIEW> shows
+C<choice: pending> and what the two share;
+C<review-helper languages choose NAME --use repository|installed --hash HASH REVIEW>
+records your answer, which is asked again when either plugin changes.
+
+=back
+
+An agent following the shipped skills asks you these questions the first
+time and whenever a plugin changes; only your answer counts. A server
+listening beyond this machine with a repository plugin's parts that run
+loaded warns that its page module runs in every reviewer's browser.
 
 =head1 THE REVIEW FORMAT
 

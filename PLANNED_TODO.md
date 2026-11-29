@@ -3,27 +3,17 @@
 Features and changes the owner has asked for but deferred. Each entry says
 when it is wanted. Remove an entry once it is built; git keeps the history.
 
-## Implement language plugins (`standards/PLUGINS.md`)
+## Language plugins: per-plugin fixture checks, and later work
 
-Owner, 2026-11-27: the specification is approved (`RULINGS.md`, "Language
-plugins" and the rulings after it). Built so far: the shipped set
-(`languages/`) and the user set, combined, with claim conflicts, `depends`
-and load errors; kinds from plugins in `GET /api/file` and `GET /api/tree`;
-`GET /api/languages`, `GET /languages/NAME/FILE`, `review-helper languages`
-and `languages path`; the render protocol, the page's sanitizer
-(DOMPurify), `data-ref` and the Perl plugin's render command; the page
-taking everything per kind from the plugins (highlighter, page modules,
-components, registry), the shipped page modules, the Perl drafter and the
-plugins' breakdown guidance (the status table in `standards/PLUGINS.md`).
-Still to build, from the specification's section 10:
+Owner, 2026-11-27: the plugin specification is approved and built
+(`standards/PLUGINS.md`, its status table). Not built yet:
 
-- The repository set read from the trusted revision, with
-  `--repo-languages`, the trust record, `review-helper languages trust`
-  and `languages choose`, and `REVIEW` and the repository options of
-  `languages`.
-- The rest of section 11's conformance checks (each plugin's `fixtures/`
-  but `render/`: `recognize.json`, `files/`, `page.json`, `links.json`).
-- After the core loading: `REVIEW_HELPER_LANGUAGES`.
+- The rest of section 11's conformance checks: each plugin's `fixtures/`
+  other than `render/` (`recognize.json`, `files/`, `page.json`,
+  `links.json`), run generically for every plugin a backend loads.
+- Section 13, possible later work the owner noted, not specified:
+  claims settled by a file's content (C and C++ sharing `.h`), and a
+  manifest naming a command per platform for a native Windows version.
 
 ## `git rh`
 

@@ -14,6 +14,7 @@ use Review::Helper::Util qw/share_dir/;
 use Object::HashBase qw{
     <shipped_dir
     <user_dirs
+    <repository
     <hljs
     <found
     <loaded
@@ -26,7 +27,7 @@ my %SET_RANK = (user => 0, repository => 1, shipped => 2);
 
 sub init($self) {
     $self->{+SHIPPED_DIR} //= File::Spec->catdir(share_dir(), 'languages');
-    $self->{+USER_DIRS}   //= [grep { defined } $self->user_dir];
+    $self->{+USER_DIRS}   //= $self->default_user_dirs;
     $self->{+HLJS}        //= $self->shipped_hljs;
     $self->_load;
 }
@@ -44,6 +45,14 @@ sub user_dir($class) {
     return File::Spec->catdir($config, 'review-helper', 'languages');
 }
 
+# The user set's directories: user_dir, then each directory
+# REVIEW_HELPER_LANGUAGES lists (colon-separated, empty entries skipped),
+# made absolute.
+sub default_user_dirs($class) {
+    my @extra = map { File::Spec->rel2abs($_) } grep { length } split m/:/ => $ENV{REVIEW_HELPER_LANGUAGES} // '';
+    return [grep({ defined } $class->user_dir), @extra];
+}
+
 # The highlight.js languages the page ships: its grammar modules.
 sub shipped_hljs($class) {
     my $dir = File::Spec->catdir(share_dir(), 'ux', 'js', 'highlight');
@@ -56,13 +65,13 @@ sub shipped_hljs($class) {
 sub _load($self) {
     my @found = (
         $self->_read_set(shipped => $self->{+SHIPPED_DIR}),
-        map { $self->_read_set(user => $_) } @{$self->{+USER_DIRS}},
+        (map { $self->_read_set(user => $_) } @{$self->{+USER_DIRS}}),
+        ($self->{+REPOSITORY} ? $self->{+REPOSITORY}->plugins($self->{+HLJS}) : ()),
     );
     $self->{+FOUND} = [sort { $a->name cmp $b->name || $SET_RANK{$a->set} <=> $SET_RANK{$b->set} || $a->dir cmp $b->dir } @found];
 
     $self->_same_names;
-    my $loaded = $self->_choose;
-    $self->_claims($loaded);
+    $self->_combine;
     return;
 }
 
@@ -86,59 +95,125 @@ sub _same_names($self) {
     return;
 }
 
-# The plugin used for each name: the user's over the shipped one, of those
-# that can load. One whose dependency is not loaded is refused, and so in
-# turn any that depends on it; a refused user plugin leaves the shipped one
-# of its name in use.
-sub _choose($self) {
+# The plugins used and the claims each keeps (standards/PLUGINS.md, 7.2 and
+# 7.3.4). One whose dependency is not loaded is refused, and so in turn any
+# that depends on it, so the sets are combined again until every
+# dependency is loaded.
+sub _combine($self) {
     while (1) {
-        my %loaded;
-        for my $plugin (grep { $_->loadable && !@{$_->also_in} } @{$self->{+FOUND}}) {
-            my $have = $loaded{$plugin->name};
-            $loaded{$plugin->name} = $plugin if !$have || $SET_RANK{$plugin->set} < $SET_RANK{$have->set};
-        }
-
+        my $c       = $self->_combination;
         my $refused = 0;
-        for my $plugin (values %loaded) {
-            for my $depends (grep { !$loaded{$_} } @{$plugin->depends}) {
+        for my $plugin (sort { $a->name cmp $b->name } values %{$c->{loaded}}) {
+            for my $depends (grep { !$c->{loaded}{$_} } @{$plugin->depends}) {
                 $plugin->add_error("depends on '$depends', which is not loaded");
                 $refused++;
             }
         }
         next if $refused;
-
-        for my $plugin (grep { $_->set eq 'user' } values %loaded) {
-            my ($shipped) = grep { $_->set eq 'shipped' && $_->name eq $plugin->name } @{$self->{+FOUND}};
-            $plugin->set_replaces($shipped) if $shipped;
-        }
-        return $self->{+LOADED} = \%loaded;
+        return $self->_apply($c);
     }
 }
 
-# The claims each loaded plugin keeps: one two plugins of a set share is
-# dropped from both (4.2), and one a user plugin makes is taken from the
-# shipped set (7.2). Then the index the kinds come from.
-sub _claims($self, $loaded) {
-    my @plugins = sort { $a->name cmp $b->name } values %$loaded;
+# The sets combined, as the plugins that can load are now: the plugins
+# used, the claims each keeps, and the repository plugins' conflicts, by
+# plugin (refaddr).
+sub _combination($self) {
+    my %c = map { ($_ => {}) } qw/loaded kept conflicts against choice replaces/;
 
+    # The installed plugins: the user's over the shipped one of its name.
+    my (%installed, @repository);
+    for my $plugin (grep { $_->loadable && !@{$_->also_in} } @{$self->{+FOUND}}) {
+        if ($plugin->set eq 'repository') {
+            push @repository => $plugin;
+            next;
+        }
+        my $have = $installed{$plugin->name};
+        $installed{$plugin->name} = $plugin if !$have || $SET_RANK{$plugin->set} < $SET_RANK{$have->set};
+    }
+    for my $plugin (grep { $_->set eq 'user' } values %installed) {
+        my ($shipped) = grep { $_->set eq 'shipped' && $_->name eq $plugin->name } @{$self->{+FOUND}};
+        $c{replaces}{$plugin} = $shipped if $shipped;
+    }
+
+    # A claim two plugins of a set share is dropped from both (4.2); one a
+    # user plugin makes is taken from the shipped set (7.2).
+    my @installed = sort { $a->name cmp $b->name } values %installed;
     my %by_set;
-    for my $plugin (@plugins) {
+    for my $plugin (@installed, @repository) {
         push @{$by_set{$plugin->set}{$_->{key}}} => $plugin for @{$plugin->claims};
     }
-    my %user = %{$by_set{user} // {}};
-
-    my %index;
-    for my $plugin (@plugins) {
+    for my $plugin (@installed, @repository) {
         my $share = $by_set{$plugin->set};
-        my @kept;
         for my $claim (@{$plugin->claims}) {
             my @others = grep { $_ != $plugin } @{$share->{$claim->{key}}};
-            $plugin->add_conflict($claim, $_->name) for @others;
-            next if @others || ($plugin->set ne 'user' && $user{$claim->{key}});
-            push @kept => $claim;
-            $index{$claim->{key}} = $plugin->name;
+            push @{$c{conflicts}{$plugin}} => map { [$claim, $_->name] } @others;
+            next if @others || ($plugin->set eq 'shipped' && $by_set{user}{$claim->{key}});
+            push @{$c{kept}{$plugin}} => $claim;
         }
-        $plugin->set_kept(\@kept);
+    }
+
+    # A repository plugin sharing a name or a claim with installed plugins
+    # is used only when the human chose it (7.3.4).
+    $c{loaded}{$_->name} = $_ for @installed;
+    my %taken;
+    for my $repo (@repository) {
+        my @against;
+        for my $plugin (@installed) {
+            my %has    = map { ($_->{key} => 1) } @{$c{kept}{$plugin} // []};
+            my $name   = $plugin->name eq $repo->name ? 1 : 0;
+            my @shared = grep { $has{$_->{key}} } @{$c{kept}{$repo} // []};
+            push @against => {plugin => $plugin, name => $name, shared => \@shared} if $name || @shared;
+        }
+        unless (@against) {
+            $c{loaded}{$repo->name} = $repo;
+            next;
+        }
+        $c{against}{$repo} = \@against;
+        push @{$c{against}{$_->{plugin}}} => {%$_, plugin => $repo} for @against;
+
+        my $choice = $self->_recorded_choice($repo, \@against) // 'pending';
+        $c{choice}{$repo} = $choice;
+        next unless $choice eq 'repository';
+        $c{replaces}{$repo}     = $installed{$repo->name} if $installed{$repo->name};
+        $c{loaded}{$repo->name} = $repo;
+        $taken{$_->{key}}       = 1 for @{$c{kept}{$repo} // []};
+    }
+    for my $plugin (@installed, @repository) {
+        if (($c{loaded}{$plugin->name} // 0) != $plugin) {
+            delete $c{kept}{$plugin};
+            next;
+        }
+        $c{kept}{$plugin} = [grep { !$taken{$_->{key}} } @{$c{kept}{$plugin} // []}] if $plugin->set ne 'repository';
+    }
+    return \%c;
+}
+
+# The human's answer recorded for a repository plugin against these
+# installed plugins, or undef.
+sub _recorded_choice($self, $repo, $against) {
+    my $repository = $self->{+REPOSITORY} // return undef;
+    return $repository->trust->choice($repository->identity, $repo->name, $repo->hash, $self->installed_refs($against));
+}
+
+# The installed plugins of a repository plugin's conflicts as a choice
+# names them: {plugin, set, hash}, by name.
+sub installed_refs($class, $against) {
+    return [map { +{plugin => $_->{plugin}->name, set => $_->{plugin}->set, hash => $_->{plugin}->content_hash} } sort { $a->{plugin}->name cmp $b->{plugin}->name } @$against];
+}
+
+# Record a combination on the plugins, and index the claims kept.
+sub _apply($self, $c) {
+    my $loaded = $self->{+LOADED} = $c->{loaded};
+    my %index;
+    for my $plugin (@{$self->{+FOUND}}) {
+        my $used = ($loaded->{$plugin->name} // 0) == $plugin;
+        $plugin->set_kept($c->{kept}{$plugin}           // []);
+        $plugin->set_conflicts($c->{conflicts}{$plugin} // []);
+        $plugin->set_against($c->{against}{$plugin}     // []);
+        $plugin->set_choice($c->{choice}{$plugin});
+        $plugin->set_replaces($used                                                  ? $c->{replaces}{$plugin} : undef);
+        $plugin->set_runs($plugin->set eq 'repository' && $plugin->runnable && $used ? 1                       : 0);
+        $index{$_->{key}} = $plugin->name for @{$plugin->kept};
     }
     $self->{_index} = \%index;
     return;
@@ -216,11 +291,30 @@ sub listing($self) {
         $out .= join(' ' => $plugin->name, $plugin->set, $plugin->title // ()) . "\n";
         $out .= "  claims: " . join(' ' => map { $PLUGIN->claim_text($_) } @{$plugin->kept}) . "\n" if @{$plugin->kept};
         $out .= "  replaces: " . $plugin->replaces->name . ' ' . $plugin->replaces->set . "\n"      if $plugin->replaces;
-        $out .= "  conflict: " . $PLUGIN->claim_text($_->[0]) . " also claimed by $_->[1]\n" for @{$plugin->conflicts};
-        $out .= "  conflict: also in $_\n"                                                   for @{$plugin->also_in};
-        $out .= "  problem: $_\n"                                                            for @{$plugin->errors}, @{$plugin->problems};
+        if ($plugin->set eq 'repository' && defined $plugin->hash) {
+            $out .= "  hash: " . $plugin->hash . "\n";
+            $out .= "  trust: " . ($plugin->trusted ? 'trusted' : 'untrusted') . "\n  runs: " . ($plugin->runs ? 'yes' : 'no') . "\n" if $plugin->has_runnable;
+        }
+        $out .= "  conflict: " . $PLUGIN->claim_text($_->[0]) . " also claimed by $_->[1]\n"                                                         for @{$plugin->conflicts};
+        $out .= "  conflict: also in $_\n"                                                                                                           for @{$plugin->also_in};
+        $out .= "  against: " . join(' ' => $_->{plugin}->name, $_->{plugin}->set, $_->{plugin}->content_hash // '', $self->against_what($_)) . "\n" for @{$plugin->against};
+        $out .= "  choice: " . $plugin->choice . "\n" if defined $plugin->choice;
+        $out .= "  problem: $_\n" for @{$plugin->errors}, @{$plugin->problems};
     }
     return $out;
+}
+
+# What a plugin shares with one of the other side it conflicts with, for
+# people: "name", or the claims.
+sub against_what($class, $against) {
+    return 'name' if $against->{name};
+    return join ' ' => map { $PLUGIN->claim_text($_) } @{$against->{shared}};
+}
+
+# The repository plugins whose runnable parts load, by name: serve warns
+# of them in shared mode (standards/PLUGINS.md, 7.3.6).
+sub runnable_repository($self) {
+    return [map { $_->name } grep { $_->runs } sort { $a->name cmp $b->name } values %{$self->{+LOADED}}];
 }
 
 # Each load error, conflict and problem, for people: what GET
@@ -232,6 +326,8 @@ sub problems($self) {
         push @problems => map { "$who: $_" } @{$plugin->errors};
         push @problems => map { "$who: claims " . $PLUGIN->claim_text($_->[0]) . ", which $_->[1] claims too" } grep { $plugin->name lt $_->[1] } @{$plugin->conflicts};
         push @problems => map { "$who: also in $_" } @{$plugin->also_in};
+        push @problems => "$who: conflicts with " . join(', ' => map { $_->{plugin}->name . ' (' . $_->{plugin}->set . ')' } @{$plugin->against}) . "; a choice is pending (review-helper languages choose), so it is not used"
+            if ($plugin->choice // '') eq 'pending';
         push @problems => map { "$who: $_" } @{$plugin->problems};
     }
     return \@problems;
@@ -247,7 +343,7 @@ sub api($self) {
             files     => $_->kept_files,
             manifest  => $_->manifest,
             render    => $self->render_status($_),
-            data_only => Cpanel::JSON::XS::false(),
+            data_only => $_->set eq 'repository' && $_->has_runnable && !$_->runnable ? Cpanel::JSON::XS::true() : Cpanel::JSON::XS::false(),
         }
     } sort { $a->name cmp $b->name } values %{$self->{+LOADED}};
     return {format => 1, languages => \@languages, problems => $self->problems};
@@ -309,11 +405,14 @@ Review::Helper::Languages - The language plugins a command uses, and the kinds t
 =head1 DESCRIPTION
 
 Loads the language plugins (F<standards/PLUGINS.md>) of the shipped set (the
-distribution's F<languages/>) and the user set
-(F<$XDG_CONFIG_HOME/review-helper/languages>), combines them as section 7.2
-says, and picks each file's kind from what the loaded plugins claim
-(section 4.1). It reports what it found for C<review-helper languages>,
-C<GET /api/languages> and the server's standard error.
+distribution's F<languages/>), the user set
+(F<$XDG_CONFIG_HOME/review-helper/languages> and the directories
+C<REVIEW_HELPER_LANGUAGES> lists) and, when given one, the repository set
+(L<Review::Helper::Languages::Repository>); combines them as sections 7.2
+and 7.3.4 say, and picks each file's kind from what the loaded plugins
+claim (section 4.1). It reports what it found for
+C<review-helper languages>, C<GET /api/languages> and the server's
+standard error.
 
 A user plugin replaces a shipped one of its name whole, and takes any claim
 it shares with a shipped plugin of another name. A claim two plugins of one
@@ -321,6 +420,13 @@ set share is dropped from both. A name found twice in the user set loads
 neither, the shipped one of that name being used. A plugin with a load error,
 or whose dependency is not loaded, is not loaded; a user plugin not loaded
 leaves the shipped one of its name in use.
+
+A repository plugin with an installed plugin's name, or sharing a claim
+with one, is a conflict: until the trust record holds the human's choice
+for it (against those installed plugins, with their content hashes), it
+is pending and not used; chosen, it replaces an installed plugin of its
+name whole and takes the claims it shares; not chosen, it is not used. A
+repository plugin in conflict with none is used.
 
 Loading reads every plugin's two JSON files once, when the object is made.
 
@@ -342,7 +448,12 @@ The shipped set's directory. Default: F<languages> in the share directory.
 
 =item $dirs = $languages->user_dirs()
 
-The user set's directories. Default: C<user_dir>, when there is one.
+The user set's directories. Default: C<default_user_dirs>.
+
+=item $repository = $languages->repository()
+
+The repository set to load, a L<Review::Helper::Languages::Repository>;
+undef (the default) loads none.
 
 =item $names = $languages->hljs()
 
@@ -373,6 +484,11 @@ Load the plugins.
 The user set's directory: F<$XDG_CONFIG_HOME/review-helper/languages>, else
 F<$HOME/.config/review-helper/languages>; undef with neither. A relative
 C<XDG_CONFIG_HOME> counts as unset.
+
+=item $dirs = Review::Helper::Languages->default_user_dirs()
+
+C<user_dir>, when there is one, then each directory C<REVIEW_HELPER_LANGUAGES>
+lists (colon-separated, empty entries skipped), made absolute.
 
 =item $names = Review::Helper::Languages->shipped_hljs()
 
@@ -411,12 +527,29 @@ plugin's page module or highlighter grammar file. Empty for anything else.
 =item $text = $languages->listing()
 
 What C<review-helper languages> prints: each plugin found, then its claims,
-what it replaces, its conflicts and its problems.
+what it replaces, a repository plugin's hash, trust and whether it runs,
+its conflicts, the plugins of the other side it conflicts with, its choice
+and its problems.
+
+=item $refs = Review::Helper::Languages->installed_refs($against)
+
+The installed plugins of a repository plugin's conflicts (its C<against>)
+as a choice in the trust record names them: C<< [{plugin, set, hash}] >>,
+by name.
+
+=item $text = Review::Helper::Languages->against_what($against)
+
+What a plugin shares with one it conflicts with, for people: C<name>, or
+the claims.
+
+=item $names = $languages->runnable_repository()
+
+The names of the repository plugins whose runnable parts load.
 
 =item $problems = $languages->problems()
 
-Each load error, conflict and problem, for people, naming the plugin and
-its set.
+Each load error, conflict, pending choice and problem, for people, naming
+the plugin and its set.
 
 =item $data = $languages->api()
 

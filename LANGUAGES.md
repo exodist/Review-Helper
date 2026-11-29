@@ -9,7 +9,7 @@ Where this file and either disagree, they win: flag it. Owner decisions are
 in `RULINGS.md`. What is not decided is listed under "Open questions", not
 decided here.
 
-`standards/PLUGINS.md` (approved by the owner on 2026-11-27, being
+`standards/PLUGINS.md` (approved by the owner on 2026-11-27, and
 implemented; its status table says what is built) specifies how each
 language becomes a self-contained plugin providing these features. Every
 kind below is a plugin in `languages/`: both backends take file kinds and
@@ -71,8 +71,12 @@ on, and the concept names to use for every language.
   them: an image first (core), then a claimed file name, then the longest
   claimed extension, then the `#!` line, else `text`. A reviewer may add or
   replace plugins in their user set
-  (`$XDG_CONFIG_HOME/review-helper/languages`); `review-helper languages`
-  lists what is loaded.
+  (`$XDG_CONFIG_HOME/review-helper/languages`, and the directories
+  `REVIEW_HELPER_LANGUAGES` lists), and a project may keep plugins for its
+  own files in `.review-helper/languages/` (the repository set, read from
+  the review's trusted revision; their parts that run load only with
+  `--repo-languages` and the human's trust, `standards/PLUGINS.md`
+  section 7.3); `review-helper languages` lists what is loaded.
 - **Contract:** `standards/API.md`, "File kinds", `kind` in `GET /api/file`
   and `GET /api/tree`. The standard says how a kind is picked, not the list
   of kinds; the page depends on the names (section 6).
@@ -434,8 +438,8 @@ plugin, `languages/<kind>/` (`standards/PLUGINS.md`).
 ## 6. Open questions
 
 For the owner. An item marked **Settled** is decided for language
-plugins (`standards/PLUGINS.md`, approved 2026-11-27) and waits on them
-being built; the rest is not decided. The numbers stay as they are, since
+plugins (`standards/PLUGINS.md`, approved 2026-11-27, and built); the
+rest is not decided. The numbers stay as they are, since
 `standards/PLUGINS.md` section 12 cites them.
 
 1. **Links by name for other languages. Settled:** `data-ref` replaces

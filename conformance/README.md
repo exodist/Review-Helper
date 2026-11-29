@@ -49,6 +49,23 @@ answers ([API.md](../standards/API.md)):
   plugin's `breakdowns.md` among them, a path with `..`, an unknown plugin
   or one not loaded); `languages path perl` giving the Perl plugin's
   `drafter` and `breakdowns.md`.
+- `repository`: the repository set (`.review-helper/languages/`): its data
+  parts used with no opt-in (kinds, a JSON grammar served, the manifest
+  without the fields naming runnable parts, `data_only`); its runnable
+  parts (page module, render command, `languages path`) loaded only with
+  `--repo-languages` and a trust entry, from the trusted revision, not the
+  reviewed branch or the working tree; trust lost when the plugin changes
+  at the trusted revision; `--repo-languages-rev`; no repository set for a
+  review with no base; a symbolic link or a submodule a load error;
+  conflicts with installed plugins (by name and by a claim) pending, the
+  installed plugins used and the server reporting it; `languages choose`
+  recording each answer, honored, replaced, and pending again when either
+  side changes; `languages trust` and `languages choose` refusing what
+  does not fit and writing nothing, keeping what they do not know; the
+  trust record's shape; each content hash as `PLUGINS.md` section 7.3.3
+  computes it (so every backend prints the same); `serve` beyond loopback
+  warning of runnable repository plugins; and `REVIEW_HELPER_LANGUAGES`
+  adding directories to the user set.
 - `docs`: rendered documentation through language plugins: each shipped
   plugin's `fixtures/render/` cases (the Perl plugin's), served as a file
   with that block, give the expected `docs` (compared as parsed
@@ -84,8 +101,10 @@ out when the implementation is the first the dispatcher finds. The checks run
 git with a configuration of their own, in scratch directories outside any
 repository, and clear the `REVIEW_HELPER_*` settings but `REVIEW_HELPER_IMPL`,
 so the caller's setup does not leak in; `XDG_CONFIG_HOME` names an empty
-directory of their own, so the caller's language plugins stay out, unless a
-check sets up a user set there. The `serve` checks serve a review on
+directory of their own, so the caller's language plugins and trust record
+stay out, unless a check sets up a user set or a trust record there, and
+`XDG_CACHE_HOME` a scratch directory, where a backend writes out what it
+caches. The `serve` checks serve a review on
 loopback with `REVIEW_HELPER_REVIEWER` set, as the local access layer allows
 ([API.md](../standards/API.md), "The local access layer"); each server runs in
 a process group of its own and is stopped with it. Each check has a time

@@ -1,12 +1,9 @@
 # Language plugins
 
 Status: approved by the owner on 2026-11-27 (`RULINGS.md`, "Language
-plugins"); being implemented (`PLANNED_TODO.md`). This is the
-specification of the work. What is built is in the table below, and the
-parts of section 9 that are built are folded into [API.md](API.md) and
-[CLI.md](CLI.md), which describe what exists; the rest of the review
-format, the command line and the HTTP API stay as they are until it is
-built. What the owner left to later is in section 13.
+plugins"), and implemented by both backends. Section 9's changes are
+folded into [API.md](API.md) and [CLI.md](CLI.md), which describe what
+exists. What the owner left to later is in section 13.
 
 | Section | Status |
 |---|---|
@@ -19,15 +16,15 @@ built. What the owner left to later is in section 13.
 | 6.5 `page.js` | Built: the page reads `GET /api/languages` at start, beside the review, and loads each plugin's `page` and `highlighter.grammar` from `GET /languages/NAME/FILE`; it holds no language's knowledge of its own. Page modules: Perl (`findRefs`, `refHint`), JavaScript (`renderDocs` for JSDoc, `findRefs` and `refHint` for imports, `resolve`, `registryUrl`), TypeScript (JavaScript's, re-exported) and Markdown (`renderDocs`). The details the page pins down are in section 6.5.1 |
 | 6.7 `drafter`, `breakdowns` | Built: the Perl plugin's `drafter` (the example drafter, which drafts Markdown too) and `breakdowns.md` for Perl, JavaScript, TypeScript and Markdown; the `review-build` skill finds them with `review-helper languages path NAME` |
 | 6.6 renderers | Built for the shipped set: the Perl plugin configures Pod::Simple::XHTML |
-| 7.1 the sets | The shipped set and the user set's own directory built; `REVIEW_HELPER_LANGUAGES` and the repository set not yet |
-| 7.2 combining | Built for the user and shipped sets |
-| 7.3 the repository set | Not yet |
-| 7.4 load errors | Built (all but the repository set's) |
+| 7.1 the sets | Built: the shipped set, the user set (its own directory and those `REVIEW_HELPER_LANGUAGES` lists) and the repository set |
+| 7.2 combining | Built |
+| 7.3 the repository set | Built: read from the trusted revision through git (each plugin's files written to a cache directory of the backend's, named by plugin and content hash, and read and run from there); data parts always used; runnable parts with `--repo-languages` and a trust entry; the trust record, its choices, and `languages trust` and `languages choose`; conflicts pending until chosen; the shared-mode warning (`serve` beyond loopback); the `review-build` skill asks the human (7.3.5) |
+| 7.4 load errors | Built, a symbolic link or submodule in a repository plugin among them |
 | 8. versions | Built: format 1 loads, any other is a load error |
-| 9.1 HTTP API | `kind` in `GET /api/file` and `GET /api/tree`, `GET /api/languages` (without the repository set), `GET /languages/NAME/FILE` and the `docs` markup built |
-| 9.2 command line | `languages` and `languages path NAME`, without `REVIEW` and the repository options, built; `languages trust`, `languages choose` and the other `serve` options not yet |
+| 9.1 HTTP API | Built and folded into [API.md](API.md) |
+| 9.2 command line | Built and folded into [CLI.md](CLI.md) |
 | 10. migration | Done: the kind tables moved to `files.json`; POD rendering moved to `languages/perl/render`, each backend keeping only the runner; the page's language tables, JSDoc and Markdown rendering, Perl's name to file rule, registry and code links moved to the plugins' manifests and page modules; the example drafter and the skill's Perl text moved to the plugins |
-| 11. conformance | The shipped set free of conflicts, kinds, the user set overriding the shipped one, conflicts and load errors reported, `GET /api/languages` and `GET /languages/NAME/FILE` checked; each plugin's `fixtures/render/` (the Perl plugin's), docs from a plugin's render command (sent as written), the render timeout, and the page neutralizing a plugin's hostile HTML checked; `GET /languages/NAME/FILE` serving the shipped page modules and a grammar module as JavaScript, and `languages path` giving the Perl plugin's `drafter` and `breakdowns.md`; the shipped page modules and the page's generic name to file and registry rules unit-tested in `ux/t/`, and the page drive checking code links from Perl, JavaScript and TypeScript and a minimal plugin's file highlighted; the plugins' `fixtures/` other than `render/` (`page.json`, `links.json`, `recognize.json`, `files/`) not yet |
+| 11. conformance | The shipped set free of conflicts, kinds, the user set overriding the shipped one, conflicts and load errors reported, `GET /api/languages` and `GET /languages/NAME/FILE` checked; each plugin's `fixtures/render/` (the Perl plugin's), docs from a plugin's render command (sent as written), the render timeout, and the page neutralizing a plugin's hostile HTML checked; `GET /languages/NAME/FILE` serving the shipped page modules and a grammar module as JavaScript, and `languages path` giving the Perl plugin's `drafter` and `breakdowns.md`; the repository set (`conformance/cli/repository.test.mjs`: data parts with no opt-in, runnable parts only with `--repo-languages` and trust, read from the trusted revision and not the branch or the working tree, trust lost when the plugin changes, a symbolic link or submodule a load error, conflicts pending, chosen and asked again, `trust` and `choose` errors writing nothing, the content hash as section 7.3.3 gives it) and `REVIEW_HELPER_LANGUAGES`; the shipped page modules and the page's generic name to file and registry rules unit-tested in `ux/t/`, and the page drive checking code links from Perl, JavaScript and TypeScript and a minimal plugin's file highlighted; the plugins' `fixtures/` other than `render/` (`page.json`, `links.json`, `recognize.json`, `files/`) not yet |
 
 A **language plugin** is everything Review Helper knows about one language
 of reviewed code, in one directory, in a form every backend and the page
@@ -675,9 +672,9 @@ says so plainly.
    (`~/.config/review-helper/languages/` when `XDG_CONFIG_HOME` is unset),
    then each directory `REVIEW_HELPER_LANGUAGES` lists (colon-separated,
    empty entries skipped), for a team sharing plugins. Together these
-   directories are one set; none ranks above another (section 7.2).
-   `REVIEW_HELPER_LANGUAGES` is specified now and built after the other
-   sets.
+   directories are one set; none ranks above another (section 7.2). A
+   relative directory in `REVIEW_HELPER_LANGUAGES` is taken from the
+   directory the command runs in.
 2. **The repository set**: `.review-helper/languages/` at the top of the
    reviewed repository, read from a trusted revision (section 7.3).
 3. **The shipped set**, from the backend's distribution: Perl through a
@@ -863,7 +860,7 @@ repository's plugin of the same name is another question.
 
 #### 7.3.5 Asking the human
 
-The skills (when this is built) tell an agent: before starting a server
+The skills tell an agent (the `review-build` skill, section 5): before starting a server
 with `--repo-languages`, or running `review-helper languages trust`, ask
 the human whether they trust the repository's plugins, naming each plugin
 and what it would run, and saying plainly that the HTML a trusted
@@ -893,9 +890,9 @@ threat whoever records the trust.
 
 #### 7.3.6 Shared mode
 
-A server started with `--listen` (`serve --listen`, [CLI.md](CLI.md)) that
-loads runnable repository plugins prints a clear warning on standard error
-when it starts: their page modules run in the browser of every reviewer of
+A server listening beyond this machine (`serve --listen` with an address
+other than loopback, [CLI.md](CLI.md)) that loads runnable repository
+plugins prints a clear warning on standard error when it starts: their page modules run in the browser of every reviewer of
 that server, and their render commands on the server's machine.
 
 ### 7.4 Load errors
@@ -937,7 +934,7 @@ rendering off.
 
 ## 9. Changes to the standard
 
-To be made in `API.md` and `CLI.md` when this is implemented.
+Made in `API.md` and `CLI.md`, which now describe them.
 
 ### 9.1 HTTP API
 
@@ -968,8 +965,9 @@ To be made in `API.md` and `CLI.md` when this is implemented.
   `set` is `user`, `repository` or `shipped`; no path on disk is sent.
   `files` is the claims the plugin keeps after sections 4.2, 7.2 and
   7.3.4. `render` is `available`, `unavailable` or `null` (none).
-  `data_only` is `true` for a repository plugin loaded without its
-  runnable parts, whose `manifest` then leaves out the fields naming them.
+  `data_only` is `true` for a repository plugin loaded without the
+  runnable parts its manifest names, whose `manifest` then leaves out the
+  fields naming them.
   `problems` are the load errors, conflicts, pending choices and unknown
   highlighter names, for people.
 - **`GET /languages/NAME/FILE`**: a loaded plugin's `page` file or

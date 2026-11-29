@@ -52,6 +52,11 @@ fs.writeFileSync(GIT_CONFIG, [
 export const NO_CONFIG = path.join(ROOT, 'config');
 fs.mkdirSync(NO_CONFIG);
 
+// What a backend caches (the repository plugins it writes out, say) stays
+// in the scratch directory too.
+const CACHE = path.join(ROOT, 'cache');
+fs.mkdirSync(CACHE);
+
 // The environment every command runs in. Every REVIEW_HELPER_ setting but
 // REVIEW_HELPER_IMPL is cleared, so the checks set up their own conditions;
 // extra adds to it.
@@ -65,7 +70,7 @@ export function env(extra = {}) {
         GIT_CONFIG_GLOBAL: GIT_CONFIG, GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: ROOT,
         GIT_AUTHOR_NAME: 'Conformance', GIT_AUTHOR_EMAIL: 'conformance@example.com',
         GIT_COMMITTER_NAME: 'Conformance', GIT_COMMITTER_EMAIL: 'conformance@example.com',
-        XDG_CONFIG_HOME: NO_CONFIG,
+        XDG_CONFIG_HOME: NO_CONFIG, XDG_CACHE_HOME: CACHE,
         ...extra,
     };
 }

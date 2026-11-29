@@ -66,3 +66,48 @@ func TestBlobHeads(t *testing.T) {
 		t.Errorf("none asked: %q %v", heads, err)
 	}
 }
+
+func TestRootsAndTree(t *testing.T) {
+	dir := testrepo.New(t)
+	first := testrepo.Commit(t, dir, "One", map[string]*string{"d/a": testrepo.Text("a"), "d/sub/b": testrepo.Text("b"), "dx": testrepo.Text("x")})
+	testrepo.Git(t, dir, "checkout", "-q", "--orphan", "other")
+	second := testrepo.Commit(t, dir, "Two", map[string]*string{"e": testrepo.Text("e")})
+	testrepo.Git(t, dir, "merge", "-q", "--allow-unrelated-histories", "-m", "Merge", "main")
+	testrepo.Git(t, dir, "update-index", "--chmod=+x", "d/a")
+	testrepo.Git(t, dir, "commit", "-q", "-m", "Exec")
+	r, err := Find(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots, err := r.Roots("HEAD")
+	want := []string{first, second}
+	if second < first {
+		want = []string{second, first}
+	}
+	if err != nil || !reflect.DeepEqual(roots, want) {
+		t.Errorf("Roots = %v %v, want %v", roots, err, want)
+	}
+	if roots, _ := r.Roots("main"); !reflect.DeepEqual(roots, []string{first}) {
+		t.Errorf("Roots(main) = %v", roots)
+	}
+
+	tests := []struct {
+		dir  string
+		want []string
+	}{
+		{"d", []string{"d/a 100755", "d/sub/b 100644"}},
+		{"d/", []string{"d/a 100755", "d/sub/b 100644"}},
+		{"none", nil},
+		{"dx", nil}, // a file is no directory
+	}
+	for _, tt := range tests {
+		items, err := r.Tree("HEAD", tt.dir)
+		var got []string
+		for _, i := range items {
+			got = append(got, i.Path+" "+i.Mode)
+		}
+		if err != nil || !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("Tree(%s) = %v %v, want %v", tt.dir, got, err, tt.want)
+		}
+	}
+}

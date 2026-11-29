@@ -252,6 +252,25 @@ subtest parents => sub {
     is($repo->parents($root),   [],      'a root commit has none');
 };
 
+subtest roots_and_tree => sub {
+    my $rdir  = make_repo();
+    my $first = commit_file($rdir, 'One', 'd/a' => 'a', 'd/sub/b' => 'b', 'dx' => 'x');
+    run_git($rdir, qw/checkout -q --orphan other/);
+    my $second = commit_file($rdir, 'Two', e => 'e');
+    run_git($rdir, qw/merge -q --allow-unrelated-histories -m Merge main/);
+    run_git($rdir, qw/update-index --chmod=+x d\/a/);
+    run_git($rdir, qw/commit -q -m Exec/);
+    my $r = Review::Helper::VCS->detect($rdir);
+
+    is($r->roots('HEAD'), [sort $first, $second], 'the root revisions, in code-point order');
+    is($r->roots('main'), [$first],               'those reachable from the revision');
+
+    is([map { "$_->{path} $_->{mode}" } @{$r->tree('HEAD', 'd')}],  ['d/a 100755', 'd/sub/b 100644'], 'every entry under a directory, with its mode');
+    is([map { "$_->{path} $_->{mode}" } @{$r->tree('HEAD', 'd/')}], ['d/a 100755', 'd/sub/b 100644'], 'a trailing slash');
+    is($r->tree('HEAD', 'none'),                                    [],                               'nothing there');
+    is($r->tree('HEAD', 'dx'),                                      [],                               'a file is no directory');
+};
+
 subtest running_git => sub {
     my $rdir     = make_repo();
     my $bytes    = "\xff\xfe\0caf\xc3\xa9\n";

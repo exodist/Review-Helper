@@ -56,7 +56,11 @@ configuration with `GIT_CONFIG_GLOBAL` and create repositories with
   command (`share/languages/perl/render`, POD through Pod::Simple::XHTML)
   through the render protocol; it skips when the command's `check` fails.
   `t/unit/Languages/Render.t` tests the protocol itself with scratch
-  plugins. Rendered HTML is sent as the command wrote it: the backend
+  plugins; `t/unit/Languages/Repository.t` and `t/unit/Languages/Trust.t`
+  the repository set and the trust record with scratch repositories. Tests
+  that read a repository set set `XDG_CACHE_HOME` to a scratch directory,
+  where its plugins are written out, and `XDG_CONFIG_HOME` where the trust
+  record is. Rendered HTML is sent as the command wrote it: the backend
   parses and filters no HTML, and the page sanitizes it.
 
 ---

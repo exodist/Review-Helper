@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -396,6 +397,53 @@ func (r *Repo) BlobHeads(ids []string, n int) (map[string][]byte, error) {
 		out = out[size+1:]
 	}
 	return heads, nil
+}
+
+// Roots are the root commits (commits with no parent) reachable from rev,
+// as full ids in code-point order.
+func (r *Repo) Roots(rev string) ([]string, error) {
+	out, err := r.git("rev-list", "--max-parents=0", "--end-of-options", rev)
+	if err != nil {
+		return nil, err
+	}
+	roots := strings.Fields(out)
+	slices.Sort(roots)
+	return roots, nil
+}
+
+// TreeItem is one entry of a tree listed recursively: a file, a symbolic
+// link or a submodule.
+type TreeItem struct {
+	Path string
+	Mode string // 100644, 100755, 120000 (a symbolic link) or 160000 (a submodule)
+	ID   string
+}
+
+// Executable reports whether the item is an executable file.
+func (i TreeItem) Executable() bool { return i.Mode == "100755" }
+
+// Symlink reports whether the item is a symbolic link.
+func (i TreeItem) Symlink() bool { return i.Mode == "120000" }
+
+// Submodule reports whether the item is a submodule's entry.
+func (i TreeItem) Submodule() bool { return i.Mode == "160000" }
+
+// Tree lists every entry under the directory dir at rev, recursively, in
+// git's order; none when nothing is there.
+func (r *Repo) Tree(rev, dir string) ([]TreeItem, error) {
+	out, err := r.gitBytes("ls-tree", "-r", "-z", "--full-tree", "--end-of-options", rev, "--", dir)
+	if err != nil {
+		return nil, err
+	}
+	var items []TreeItem
+	prefix := strings.TrimSuffix(dir, "/") + "/"
+	for entry := range strings.SplitSeq(string(out), "\x00") {
+		info, path, ok := strings.Cut(entry, "\t")
+		if f := strings.Fields(info); ok && len(f) == 3 && strings.HasPrefix(path, prefix) {
+			items = append(items, TreeItem{Path: path, Mode: f[0], ID: f[2]})
+		}
+	}
+	return items, nil
 }
 
 // File is the content of the file at path in a revision, nil when no file

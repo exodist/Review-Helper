@@ -28,13 +28,13 @@ import (
 
 // serveCmd serves a review's page and API until stopped.
 type serveCmd struct {
-	port, portCommand, listen, reviewer text
-	allowHosts                          texts
-	open                                toggle
+	port, portCommand, listen, reviewer, repoRev text
+	allowHosts                                   texts
+	open, repoLanguages                          toggle
 }
 
 func (c *serveCmd) usage() string {
-	return "review-helper serve REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]"
+	return "review-helper serve REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME] [--repo-languages] [--repo-languages-rev R]"
 }
 
 func (c *serveCmd) options() []option {
@@ -45,6 +45,8 @@ func (c *serveCmd) options() []option {
 		{name: "listen", value: &c.listen, usage: "The address to listen on: an IPv4 or IPv6 address or a host name; 0.0.0.0 or :: listens on every interface. Default: $REVIEW_HELPER_LISTEN, else 127.0.0.1."},
 		{name: "allow-host", value: &c.allowHosts, usage: "Also accept requests addressed to this host name, such as a DNS alias. Repeatable; $REVIEW_HELPER_ALLOW_HOSTS adds a comma-separated list."},
 		{name: "reviewer", value: &c.reviewer, usage: "Who is reviewing, as recorded on comments and seen marks. Default: $REVIEW_HELPER_REVIEWER, else git's user.name and user.email, else the login name, else 'unknown'."},
+		{name: "repo-languages", value: &c.repoLanguages, usage: "Load the runnable parts of the repository's plugins the human trusts (review-helper languages trust)."},
+		{name: "repo-languages-rev", value: &c.repoRev, usage: "Read the repository's plugins from this revision. Default: where the review starts on its base."},
 	}
 }
 
@@ -64,6 +66,14 @@ func (c *serveCmd) run(ctx context.Context, out output, args []string) error {
 		listen = "127.0.0.1"
 	}
 	s, err := openReview(args[0])
+	if err != nil {
+		return err
+	}
+	set, err := repositorySet(s, c.repoRev, bool(c.repoLanguages))
+	if err != nil {
+		return err
+	}
+	langs, err := languages.LoadAll(set)
 	if err != nil {
 		return err
 	}
@@ -92,7 +102,6 @@ func (c *serveCmd) run(ctx context.Context, out output, args []string) error {
 	// The server's log: what it could not do, and the review's files it
 	// left out because they do not parse.
 	s.Log = log.New(out.stderr, "review-helper serve: ", 0)
-	langs := languages.LoadInstalled()
 	srv := &http.Server{
 		Handler: server.New(server.Config{
 			Store:      s,
@@ -115,6 +124,9 @@ func (c *serveCmd) run(ctx context.Context, out output, args []string) error {
 	}
 	if !local {
 		fmt.Fprintf(out.stderr, "review-helper: listening on %s, beyond this machine: anyone with the token URL above can read this review and post comments, and anyone on this machine can without it; keep the URL private.\n", listen)
+	}
+	if names := langs.RunnableRepository(); !local && len(names) > 0 {
+		fmt.Fprintf(out.stderr, "review-helper: WARNING: shared mode with runnable repository plugins (%s): their page modules run in the browser of every reviewer of this server, and their render commands on this machine.\n", strings.Join(names, ", "))
 	}
 	// Whether each render command can run is checked now, so serve
 	// reports those that cannot with the plugins' other problems.

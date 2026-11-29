@@ -268,21 +268,29 @@ page:
 - `format` is the plugin format version ([PLUGINS.md](PLUGINS.md), section
   8).
 - `languages` holds each loaded plugin, sorted by name: `name`; `set`, where
-  it came from (`user` or `shipped`; no path on disk is sent); `files`, the
-  claims it keeps once the sets are combined, in the shape of its
-  `files.json`, with only the fields it has claims in; `manifest`, its
-  `language.json` as written; `render`, `available` or `unavailable` when
-  the manifest has a render command (whether it can run where the server
-  runs, [PLUGINS.md](PLUGINS.md) section 6.3), else null; `data_only`,
-  `false`.
-- `problems` are the load errors, claim conflicts, unknown highlighter
-  names and render commands that cannot run, for people; their wording may
-  differ between backends.
+  it came from (`user`, `repository` or `shipped`; no path on disk is
+  sent); `files`, the claims it keeps once the sets are combined, in the
+  shape of its `files.json`, with only the fields it has claims in;
+  `manifest`, its `language.json` as written, less the fields naming
+  runnable parts for a repository plugin loaded without them
+  ([PLUGINS.md](PLUGINS.md), section 7.3.2); `render`, `available` or
+  `unavailable` when the manifest has a render command (whether it can run
+  where the server runs, [PLUGINS.md](PLUGINS.md) section 6.3), else null;
+  `data_only`, `true` for a repository plugin whose manifest names
+  runnable parts that did not load (the server was started without
+  `--repo-languages`, or the trust record does not trust it), else
+  `false`. A repository plugin whose choice is pending, or the human
+  answered `installed`, is not loaded.
+- `problems` are the load errors, claim conflicts, pending choices,
+  unknown highlighter names and render commands that cannot run, for
+  people; their wording may differ between backends.
 
 ### `GET /languages/NAME/FILE`
 
 A file of the loaded plugin `NAME`: its manifest's `page` module, or its
-`highlighter.grammar` file, `FILE` being the path the manifest names. Sent
+`highlighter.grammar` file, `FILE` being the path the manifest names (for
+a repository plugin loaded without its runnable parts, only a grammar
+ending `.json`). Sent
 as `text/javascript; charset=utf-8`, a grammar ending `.json` as
 `application/json; charset=utf-8`. Any other file, a plugin not loaded, and
 a path as `/static` refuses, are 404.

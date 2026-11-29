@@ -8,6 +8,7 @@ package languages
 
 import (
 	"cmp"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -24,6 +25,8 @@ type Languages struct {
 	found  []*Plugin
 	loaded map[string]*Plugin
 	index  map[string]string // claim key to the plugin keeping it
+	// repository is how the repository set was read, nil when it was not.
+	repository *RepositorySet
 }
 
 // Source is one directory of plugins: one subdirectory each.
@@ -34,16 +37,29 @@ type Source struct {
 	Dir string
 	// Disk is where a plugin of it is on disk, by name.
 	Disk func(name string) (string, error)
+	// Executable, when set, says whether a file of it ("<plugin>/<path>")
+	// is executable, for files whose modes FS does not keep.
+	Executable func(name string) bool
+}
+
+// InstalledSources are the shipped set and the user set's directories
+// (UserDirs).
+func InstalledSources() []Source {
+	sources := []Source{ShippedSource()}
+	for _, dir := range UserDirs() {
+		sources = append(sources, DirSource(User, dir))
+	}
+	return sources
 }
 
 // LoadInstalled loads the shipped set and the user set, as a command does once
 // when it starts.
-func LoadInstalled() *Languages {
-	sources := []Source{ShippedSource()}
-	if dir := UserDir(); dir != "" {
-		sources = append(sources, DirSource(User, dir))
-	}
-	return Load(sources, ShippedHljs())
+func LoadInstalled() *Languages { return Load(InstalledSources(), ShippedHljs()) }
+
+// LoadAll loads the installed plugins and, when repo is not nil, the
+// repository set.
+func LoadAll(repo *RepositorySet) (*Languages, error) {
+	return LoadWith(InstalledSources(), repo, ShippedHljs())
 }
 
 // LoadShipped loads the shipped set alone.
@@ -62,7 +78,7 @@ func ShippedSource() Source {
 			return "", err
 		}
 		return filepath.Join(dir, name), nil
-	}}
+	}, Executable: func(name string) bool { return share.Executable("languages/" + name) }}
 }
 
 // DirSource is the plugins in dir, on disk.
@@ -76,15 +92,46 @@ func DirSource(set Set, dir string) Source {
 // else $HOME/.config/review-helper/languages; "" with neither. A relative
 // XDG_CONFIG_HOME counts as unset, as the XDG base directory rules say.
 func UserDir() string {
-	config := os.Getenv("XDG_CONFIG_HOME")
-	if !filepath.IsAbs(config) {
-		home := os.Getenv("HOME")
-		if home == "" {
-			return ""
-		}
-		config = filepath.Join(home, ".config")
+	config := configDir()
+	if config == "" {
+		return ""
 	}
 	return filepath.Join(config, "review-helper", "languages")
+}
+
+// configDir is $XDG_CONFIG_HOME, else $HOME/.config; "" with neither. A
+// relative XDG_CONFIG_HOME counts as unset, as the XDG base directory
+// rules say.
+func configDir() string {
+	config := os.Getenv("XDG_CONFIG_HOME")
+	if filepath.IsAbs(config) {
+		return config
+	}
+	home := os.Getenv("HOME")
+	if home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".config")
+}
+
+// UserDirs are the user set's directories: UserDir, then each directory
+// $REVIEW_HELPER_LANGUAGES lists (colon-separated, empty entries skipped),
+// made absolute.
+func UserDirs() []string {
+	var dirs []string
+	if dir := UserDir(); dir != "" {
+		dirs = append(dirs, dir)
+	}
+	for dir := range strings.SplitSeq(os.Getenv("REVIEW_HELPER_LANGUAGES"), ":") {
+		if dir == "" {
+			continue
+		}
+		if abs, err := filepath.Abs(dir); err == nil {
+			dir = abs
+		}
+		dirs = append(dirs, dir)
+	}
+	return dirs
 }
 
 // ShippedHljs is the highlight.js languages the page ships: its grammar
@@ -103,17 +150,30 @@ func ShippedHljs() map[string]bool {
 // Load reads every plugin of the sources and combines them. A source whose
 // directory is missing is an empty set.
 func Load(sources []Source, hljs map[string]bool) *Languages {
-	l := &Languages{}
+	l, _ := LoadWith(sources, nil, hljs) // only reading the repository set fails
+	return l
+}
+
+// LoadWith reads every plugin of the sources and, when repo is not nil, of
+// the repository set, and combines them (standards/PLUGINS.md, 7.2).
+func LoadWith(sources []Source, repo *RepositorySet, hljs map[string]bool) (*Languages, error) {
+	l := &Languages{repository: repo}
 	for _, src := range sources {
 		l.found = append(l.found, readSet(src, hljs)...)
+	}
+	if repo != nil {
+		plugins, err := repo.read(hljs)
+		if err != nil {
+			return nil, fmt.Errorf("the repository set at %s: %w", repo.Rev, err)
+		}
+		l.found = append(l.found, plugins...)
 	}
 	slices.SortStableFunc(l.found, func(a, b *Plugin) int {
 		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Set.rank(), b.Set.rank()), cmp.Compare(a.Dir, b.Dir))
 	})
 	l.sameNames()
-	l.choose()
-	l.claims()
-	return l
+	l.combine()
+	return l, nil
 }
 
 // readSet reads each plugin directory of a source; directories starting
@@ -137,7 +197,11 @@ func readSet(src Source, hljs map[string]bool) []*Plugin {
 			continue
 		}
 		disk := func() (string, error) { return src.Disk(name) }
-		plugins = append(plugins, readPlugin(name, src.Set, path.Join(src.Dir, name), sub, disk, hljs))
+		p := readPlugin(name, src.Set, path.Join(src.Dir, name), sub, disk, hljs)
+		if src.Executable != nil {
+			p.executable = func(file string) bool { return src.Executable(name + "/" + file) }
+		}
+		plugins = append(plugins, p)
 	}
 	return plugins
 }
@@ -165,54 +229,152 @@ func (l *Languages) sameNames() {
 	}
 }
 
-// choose picks the plugin used for each name: the user's over the shipped
-// one, of those that can load. One whose dependency is not loaded is
-// refused, and so in turn any that depends on it; a refused user plugin
-// leaves the shipped one of its name in use.
-func (l *Languages) choose() {
+// combination is one way of combining the sets: the plugins used, the
+// claims each keeps, and the repository plugins' conflicts.
+type combination struct {
+	loaded    map[string]*Plugin
+	kept      map[*Plugin][]Claim
+	conflicts map[*Plugin][]Conflict
+	against   map[*Plugin][]Against
+	choice    map[*Plugin]Choice
+	replaces  map[*Plugin]*Plugin
+}
+
+// combine picks the plugins used and the claims each keeps
+// (standards/PLUGINS.md, 7.2 and 7.3.4). One whose dependency is not
+// loaded is refused, and so in turn any that depends on it, so it is
+// combined again until every dependency is loaded.
+func (l *Languages) combine() {
 	for {
-		loaded := map[string]*Plugin{}
-		for _, p := range l.found {
-			if !p.Loadable() || len(p.AlsoIn) > 0 {
-				continue
-			}
-			if have, ok := loaded[p.Name]; !ok || p.Set.rank() < have.Set.rank() {
-				loaded[p.Name] = p
-			}
-		}
+		c := l.combination()
 		refused := false
-		for _, p := range sortedPlugins(loaded) {
+		for _, p := range sortedPlugins(c.loaded) {
 			for _, d := range p.depends {
-				if _, ok := loaded[d]; !ok {
+				if _, ok := c.loaded[d]; !ok {
 					p.addError("depends on '%s', which is not loaded", d)
 					refused = true
 				}
 			}
 		}
-		if refused {
-			continue
+		if !refused {
+			l.apply(c)
+			return
 		}
-		for _, p := range loaded {
-			if p.Set != User {
-				continue
-			}
-			for _, other := range l.found {
-				if other.Set == Shipped && other.Name == p.Name {
-					p.Replaces = other
-					break
-				}
-			}
-		}
-		l.loaded = loaded
-		return
 	}
 }
 
-// claims works out the claims each loaded plugin keeps: one two plugins of
-// a set share is dropped from both (4.2), and one a user plugin makes is
-// taken from the shipped set (7.2). Then the index kinds come from.
-func (l *Languages) claims() {
-	plugins := sortedPlugins(l.loaded)
+// combination combines the plugins that can load, as they are now.
+func (l *Languages) combination() combination {
+	c := combination{
+		loaded: map[string]*Plugin{}, kept: map[*Plugin][]Claim{}, conflicts: map[*Plugin][]Conflict{},
+		against: map[*Plugin][]Against{}, choice: map[*Plugin]Choice{}, replaces: map[*Plugin]*Plugin{},
+	}
+
+	// The installed plugins: the user's over the shipped one of its name.
+	installed := map[string]*Plugin{}
+	var repository []*Plugin
+	for _, p := range l.found {
+		switch {
+		case !p.Loadable() || len(p.AlsoIn) > 0:
+		case p.Set == Repository:
+			repository = append(repository, p)
+		default:
+			if have, ok := installed[p.Name]; !ok || p.Set.rank() < have.Set.rank() {
+				installed[p.Name] = p
+			}
+		}
+	}
+	for _, p := range installed {
+		if p.Set != User {
+			continue
+		}
+		for _, other := range l.found {
+			if other.Set == Shipped && other.Name == p.Name {
+				c.replaces[p] = other
+				break
+			}
+		}
+	}
+
+	// A claim two plugins of a set share is dropped from both (4.2); one a
+	// user plugin makes is taken from the shipped set (7.2).
+	plugins := sortedPlugins(installed)
+	bySet := claimsBySet(append(slices.Clone(plugins), repository...))
+	for _, p := range append(slices.Clone(plugins), repository...) {
+		for _, claim := range p.Claims {
+			lost := false
+			for _, other := range bySet[p.Set][claim.key()] {
+				if other != p {
+					c.conflicts[p] = append(c.conflicts[p], Conflict{Claim: claim, Other: other.Name})
+					lost = true
+				}
+			}
+			if !lost && (p.Set != Shipped || len(bySet[User][claim.key()]) == 0) {
+				c.kept[p] = append(c.kept[p], claim)
+			}
+		}
+	}
+
+	// A repository plugin sharing a name or a claim with installed plugins
+	// is used only when the human chose it (7.3.4).
+	for name, p := range installed {
+		c.loaded[name] = p
+	}
+	taken := map[string]bool{}
+	for _, r := range repository {
+		var against []Against
+		for _, p := range plugins {
+			a := Against{Plugin: p, Name: p.Name == r.Name}
+			for _, claim := range c.kept[r] {
+				if slices.ContainsFunc(c.kept[p], func(k Claim) bool { return k.key() == claim.key() }) {
+					a.Shared = append(a.Shared, claim)
+				}
+			}
+			if a.Name || len(a.Shared) > 0 {
+				against = append(against, a)
+			}
+		}
+		if len(against) == 0 {
+			c.loaded[r.Name] = r
+			continue
+		}
+		c.against[r] = against
+		for _, a := range against {
+			c.against[a.Plugin] = append(c.against[a.Plugin], Against{Plugin: r, Name: a.Name, Shared: a.Shared})
+		}
+		choice := Pending
+		if use := l.recordedChoice(r, against); use != "" {
+			choice = Choice(use)
+		}
+		c.choice[r] = choice
+		if choice != ChoseRepository {
+			continue
+		}
+		if p, ok := installed[r.Name]; ok {
+			c.replaces[r] = p
+		}
+		c.loaded[r.Name] = r
+		for _, claim := range c.kept[r] {
+			taken[claim.key()] = true
+		}
+	}
+	for _, p := range plugins {
+		if c.loaded[p.Name] != p {
+			delete(c.kept, p)
+			continue
+		}
+		c.kept[p] = slices.DeleteFunc(c.kept[p], func(k Claim) bool { return taken[k.key()] })
+	}
+	for _, r := range repository {
+		if c.loaded[r.Name] != r {
+			delete(c.kept, r)
+		}
+	}
+	return c
+}
+
+// claimsBySet indexes the plugins by set and claim key.
+func claimsBySet(plugins []*Plugin) map[Set]map[string][]*Plugin {
 	bySet := map[Set]map[string][]*Plugin{}
 	for _, p := range plugins {
 		if bySet[p.Set] == nil {
@@ -222,22 +384,45 @@ func (l *Languages) claims() {
 			bySet[p.Set][c.key()] = append(bySet[p.Set][c.key()], p)
 		}
 	}
+	return bySet
+}
+
+// recordedChoice is the human's answer recorded for the repository plugin
+// against these installed plugins, "" for none.
+func (l *Languages) recordedChoice(r *Plugin, against []Against) Use {
+	if l.repository == nil {
+		return ""
+	}
+	return l.repository.Record.Choice(l.repository.Identity, r.Name, r.Hash, InstalledRefs(against))
+}
+
+// InstalledRefs are the installed plugins of a repository plugin's
+// conflicts as a choice names them, in code-point order of their names.
+func InstalledRefs(against []Against) []InstalledRef {
+	refs := make([]InstalledRef, 0, len(against))
+	for _, a := range against {
+		refs = append(refs, InstalledRef{Plugin: a.Plugin.Name, Set: a.Plugin.Set, Hash: a.Plugin.ContentHash()})
+	}
+	slices.SortFunc(refs, func(a, b InstalledRef) int { return cmp.Compare(a.Plugin, b.Plugin) })
+	return refs
+}
+
+// apply records a combination on the plugins, and indexes the claims kept.
+func (l *Languages) apply(c combination) {
+	l.loaded = c.loaded
 	l.index = map[string]string{}
-	for _, p := range plugins {
-		p.Kept = nil
-		for _, c := range p.Claims {
-			lost := false
-			for _, other := range bySet[p.Set][c.key()] {
-				if other != p {
-					p.Conflicts = append(p.Conflicts, Conflict{Claim: c, Other: other.Name})
-					lost = true
-				}
-			}
-			if lost || (p.Set != User && len(bySet[User][c.key()]) > 0) {
-				continue
-			}
-			p.Kept = append(p.Kept, c)
-			l.index[c.key()] = p.Name
+	for _, p := range l.found {
+		p.Kept = c.kept[p]
+		p.Conflicts = c.conflicts[p]
+		p.Against = c.against[p]
+		p.Choice = c.choice[p]
+		p.Replaces = c.replaces[p]
+		if l.loaded[p.Name] != p {
+			p.Replaces = nil
+		}
+		p.Runs = p.Set == Repository && p.Runnable && l.loaded[p.Name] == p
+		for _, claim := range p.Kept {
+			l.index[claim.key()] = p.Name
 		}
 	}
 }

@@ -1,17 +1,19 @@
-// Documentation rendered in the page: Markdown, and JSDoc through Markdown.
-// The server sends what a language plugin's render command wrote (POD
-// through the Perl plugin) as it was written. Reviewed text is untrusted,
-// so in what the page renders itself raw HTML shows as text and images as
-// their alt text. Whoever rendered it, rendered documentation passes
-// DOMPurify (safeDocs), the only guard between a plugin's HTML and the
-// page, and its links follow one rule: a web link only to http or https,
-// opening a new tab; a link to a component by name (data-ref) or to a
-// section (data-section) for the view to follow; any other link only its
-// text.
+// Documentation rendered in the page, and the guard on all of it. The
+// server sends what a language plugin's render command wrote (POD through
+// the Perl plugin) as it was written; a plugin's page module renders other
+// formats (JSDoc, Markdown) through the page's own Markdown renderer
+// (markdown, below), in which reviewed text runs nothing: raw HTML shows as
+// text and images as their alt text. Whoever rendered it, rendered
+// documentation passes DOMPurify (safeDocs), the only guard between a
+// plugin's HTML and the page, and its links follow one rule: a web link
+// only to http or https, opening a new tab; a link to a component by name
+// (data-ref) or to a section (data-section) for the view to follow; any
+// other link only its text.
 import { Marked } from './marked/marked.esm.js';
 import DOMPurify from './dompurify/purify.es.js';
 import hljs from './languages.js';
-import { codeClass, docLink, escapeHtml, jsdocToMarkdown, langForKind, webLink } from './logic.js';
+import { codeClass, docLink, escapeHtml, webLink } from './logic.js';
+import { exampleLanguageOf, pageDocs } from './plugins.js';
 
 const marked = new Marked({
     gfm: true,
@@ -25,14 +27,19 @@ const marked = new Marked({
     },
 });
 
-const JSDOC_KINDS = new Set(['javascript', 'typescript']);
+// The page's Markdown renderer, given to page modules as context.markdown
+// (standards/PLUGINS.md, section 6.5): GFM, raw HTML as text, images as
+// their alt text, links only to http and https.
+export function markdown(text) {
+    return marked.parse(String(text ?? ''));
+}
 
-// HTML for a block's documentation text, or null when the page cannot render
-// documentation of this kind (the server renders POD).
-export function renderDocs(kind, text) {
-    if (kind === 'markdown') return marked.parse(text);
-    if (JSDOC_KINDS.has(kind) && /^\s*\/\*\*/.test(text)) return marked.parse(jsdocToMarkdown(text));
-    return null;
+// HTML for a block's documentation text by the page module of the file's
+// plugin, or null when it renders none (no module, no renderDocs, or not
+// documentation it renders). where: { path, block }, the file's path and
+// the block's name.
+export function renderDocs(kind, text, where = {}) {
+    return pageDocs(kind, text, { kind, path: where.path ?? null, block: where.block ?? null, markdown, escapeHtml });
 }
 
 // Rendered documentation made safe to show (standards/API.md, docs):
@@ -87,15 +94,16 @@ export function safeDocs(html, kind, target = null) {
 }
 
 // Highlight each code example (<pre>) in rendered documentation: in the
-// language a Markdown fence names, else in the file's own language (POD's
-// examples are Perl, JSDoc's JavaScript). An unnamed fence in Markdown, or
-// a language the page does not know, stays plain. The example's text is
+// language its code element names (language-X), else in the example
+// language of the file's plugin (exampleLanguageOf: POD's examples are
+// Perl, JSDoc's JavaScript, Markdown's none). An unnamed example with no
+// example language, or a language the page does not know, stays plain. The example's text is
 // highlighted afresh, so nothing of the HTML it came in survives.
 function highlightExamples(root, kind) {
     for (const pre of root.querySelectorAll('pre')) {
         const code = pre.querySelector('code') ?? pre;
         const named = /\blanguage-([\w+#.-]+)/.exec(code.getAttribute('class') ?? '')?.[1];
-        const lang = named ? (hljs.getLanguage(named) ? named : null) : kind === 'markdown' ? null : langForKind(kind);
+        const lang = named ? (hljs.getLanguage(named) ? named : null) : exampleLanguageOf(kind);
         if (!lang) continue;
         code.innerHTML = hljs.highlight(code.textContent, { language: lang, ignoreIllegals: true }).value;
         code.classList.add('hljs');

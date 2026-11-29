@@ -269,7 +269,7 @@ async function summary() {
 }
 
 async function tree() {
-    check('the tree lists files and directories A-Z', S(await entries(rootList)) === S(['data.bin', 'docs/', 'gone.txt', 'js/', 'lib/', 'README.md', 't/']), await entries(rootList));
+    check('the tree lists files and directories A-Z', S(await entries(rootList)) === S(['data.bin', 'docs/', 'gone.txt', 'js/', 'lib/', 'README.md', 't/', 'ts/']), await entries(rootList));
     check('a file sits just above the directory of its name', S(await entries(dirList('lib'))) === S(['Basket.pm', 'Foo.pm', 'Foo/', 'New.pm', 'Util.pm']), await entries(dirList('lib')));
     check('a directory holding a change starts open', await js(`${dirBtn('lib')}.getAttribute('aria-expanded')`) === 'true' && await js(`${dirBtn('lib')}.classList.contains('changed')`));
     check('a directory with no change starts closed', await js(`${dirBtn('t')}.getAttribute('aria-expanded')`) === 'false' && !(await js(`${dirBtn('t')}.classList.contains('changed')`)));
@@ -718,8 +718,11 @@ async function viewLinks() {
     await otherClicks('a place in the summary', q('#view a.link.where'));
 }
 
-// Module names in Perl code are links: one in the review to its file, one
-// a use names that is not to metacpan; pragmas, comments and strings not.
+// Code links, from each plugin's page module: module names in Perl code,
+// one in the review to its file, one a use names that is not to metacpan,
+// pragmas, comments and strings not; JavaScript and TypeScript import
+// specifiers, to a file of the review, npm or Node's documentation; none
+// in a file of a minimal plugin, which is still highlighted.
 async function codeLinks() {
     await load('#f=lib/Foo.pm');
     const line = t => `${qa('#view table.code tr.line')}.find(r => r.querySelector('td.src').textContent === ${S(t)})`;
@@ -744,8 +747,30 @@ async function codeLinks() {
     await js(`${line('use Foo::Bar;')}.querySelector('td.num').click()`);
     check('the line number still opens the comment box', await waitFor(`!!${q('#view tr.note-row .write-box')}`));
     await clickText('#view tr.note-row .write-box button', 'Cancel');
-    await openFile('js/util.js');
-    check('only Perl code has module links', !(await js(`!!${q('#view a.code-link')}`)));
+
+    // JavaScript: import specifiers, through the JavaScript plugin's page
+    // module.
+    await load('#f=js/util.js');
+    const relative = await links("import { pad } from '../ts/pad';");
+    check('a relative import links to its file in the review, its extension found', S(relative) === S([['../ts/pad', '#f=ts/pad.ts', '', '', 'code-link']]), relative);
+    const pkg = await links("import chalk from 'chalk';");
+    check('a package import links to npm, in a new tab, with no opener',
+        S(pkg) === S([['chalk', 'https://www.npmjs.com/package/chalk', '_blank', 'noopener noreferrer', 'code-link']]), pkg);
+    const builtin = await links("import { readFileSync } from 'node:fs';");
+    check('a Node built-in links to Node\'s documentation, in a new tab',
+        S(builtin) === S([['node:fs', 'https://nodejs.org/api/fs.html', '_blank', 'noopener noreferrer', 'code-link']]), builtin);
+    check('nothing else in the file is linked', await js(`${qa('#view a.code-link')}.length`) === 3, await js(`${qa('#view a.code-link')}.map(a => a.textContent)`));
+    await js(`${line("import { pad } from '../ts/pad';")}.querySelector('a.code-link').click()`);
+    check('a plain click on an import opens its file here', await waitFor(`${shownPath} === 'ts/pad.ts'`), await hash());
+    const back = await links("import { join } from '../js/util.js';");
+    check('TypeScript links its imports through the JavaScript plugin\'s page module', S(back) === S([['../js/util.js', '#f=js/util.js', '', '', 'code-link']]), back);
+    check('and renders its JSDoc', await waitFor(`${q(region('pad') + ' .rendered')}?.textContent.includes('Pad a word on the left to a width.')`));
+
+    // A minimal plugin: highlighted, no more.
+    await load('#f=docs/style.css');
+    const css = line('body { color: black; }');
+    check('a file of a minimal plugin is highlighted, with no links',
+        await waitFor(`!!${css}?.querySelector('td.src span[class^="hljs-"]')`) && !(await js(`!!${q('#view a.code-link')}`)), await js(`${css}?.innerHTML ?? null`));
     await load('#f=lib/Foo.pm');
 }
 

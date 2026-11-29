@@ -198,12 +198,37 @@ sub hello () { 'hello' }
 1;
 `;
 
-const UTIL_JS = `/**
+// util.js imports a file of the review (by a relative specifier with no
+// extension: ts/pad.ts), an npm package and a Node built-in; import
+// specifiers are links (the page drive). pad.ts, a TypeScript file the
+// review does not change, imports util.js back, so TypeScript's code links
+// (the JavaScript plugin's page module) are checked too, and its JSDoc
+// renders.
+const UTIL_JS = `import { readFileSync } from 'node:fs';
+import chalk from 'chalk';
+import { pad } from '../ts/pad';
+
+/**
  * Join words with a separator.
  */
 export function join(words, sep = ' ') {
     return words.join(sep);
 }
+`;
+
+const PAD_TS = `import { join } from '../js/util.js';
+
+/**
+ * Pad a word on the left to a width.
+ */
+export function pad(word: string, width: number): string {
+    return join([' '.repeat(Math.max(0, width - word.length)), word], '');
+}
+`;
+
+// A file of a minimal plugin (css: recognized and highlighted, no more).
+const STYLE_CSS = `body { color: black; }
+.box { margin: 0 auto; }
 `;
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
@@ -409,6 +434,8 @@ export function buildFixture(dir, config = null) {
         'gone.txt': 'Soon gone.\n',
         'data.bin': BYTES_1,
         't/basic.t': 'use Test2::V0;\nok(1);\ndone_testing;\n',
+        'ts/pad.ts': PAD_TS,
+        'docs/style.css': STYLE_CSS,
         [DIRTY_FILE]: DIRTY_TEXT,
     });
     git(dir, 'checkout', '-q', '-b', 'feature');
@@ -446,7 +473,9 @@ export function buildFixture(dir, config = null) {
     bd(blob(c2, 'lib/Basket.pm'), [block(BASKET, 'sum', 'sub sum (@items) {', '}', { renamed_from: 'total' })]);
     bd(blob(c1, 'lib/New.pm'), [{ name: 'hello', lines: [[4, 4]], first_line: "sub hello () { 'hello' }" }]);
     bd(blob(start, DIRTY_FILE), [{ name: DIRTY_BLOCK, doc_lines: [[1, 1]] }]);
-    bd(blob(c1, 'js/util.js'), [block(UTIL_JS, 'join', "export function join(words, sep = ' ') {", '}', { doc_lines: [[1, 3]] })]);
+    const jsdoc = text => [at(text, '/**'), at(text, ' */')];
+    bd(blob(c1, 'js/util.js'), [block(UTIL_JS, 'join', "export function join(words, sep = ' ') {", '}', { doc_lines: [jsdoc(UTIL_JS)] })]);
+    bd(blob(start, 'ts/pad.ts'), [block(PAD_TS, 'pad', 'export function pad(word: string, width: number): string {', '}', { doc_lines: [jsdoc(PAD_TS)] })]);
 
     const fooAt = line => at(FOO_2, line);
     const note = (n, fields) => writeJSON(path.join(rdir, 'notes', `${n.id}.json`), { sentence: n.sentence, ...fields });

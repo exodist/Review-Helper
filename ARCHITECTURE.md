@@ -75,7 +75,7 @@ or extended on its own:
 |---|---|---|
 | **The page** (`ux/`) | The web app the reviewer uses. One for every backend: it needs only the HTTP API (`standards/API.md`) and names no backend. | One |
 | **Backends** | Each is a pair from one code base: the server hosting the page and the HTTP API, and the `review-helper` command line (`standards/CLI.md`) the skills use. Both read and write a review's files (`standards/FORMAT.md`) and the repository. `bin/review-helper` is a dispatcher that runs one installed backend (`review-helper-<impl>`). | Perl (`perl/`, the reference) and Go (`go/`) |
-| **Language plugins** | Everything one reviewed language needs, in one place: which files are in it (extensions, names, `#!` interpreters), how the page highlights them, renders and links their documentation and links names in their code, how a backend renders their documentation with installed tools, and how an agent breaks a file into units (the drafter and its guidance). Language-neutral data and commands, so every backend and the page load the same plugin. | Specified and approved (`standards/PLUGINS.md`), being built: the shipped set (`languages/`, one plugin per kind), the user set, and every file's kind come from plugins in both backends, and backends render documentation only through a plugin's render command (the Perl plugin's, for POD), sent as written and sanitized by the page; the page still holds Perl, JavaScript and Markdown's page-side rules itself (`LANGUAGES.md`) |
+| **Language plugins** | Everything one reviewed language needs, in one place: which files are in it (extensions, names, `#!` interpreters), how the page highlights them, renders and links their documentation and links names in their code, how a backend renders their documentation with installed tools, and how an agent breaks a file into units (the drafter and its guidance). Language-neutral data and commands, so every backend and the page load the same plugin. | Specified and approved (`standards/PLUGINS.md`), being built: the shipped set (`languages/`, one plugin per kind), the user set, and every file's kind come from plugins in both backends, and backends render documentation only through a plugin's render command (the Perl plugin's, for POD), sent as written and sanitized by the page; the page takes everything per kind from the plugins it loads (`GET /api/languages`): highlighter, page-rendered documentation, code links, name to file and registry; plugins carry agents' breakdown guidance and the example drafter |
 | **Skills** (`skills/`) | Teach an agent to keep a review, bring it up to date, review a project, and act on the discussion, using only the command line; for a language's breakdowns they defer to its plugin. | Four (section 8) |
 | **The standard** (`standards/`) | The contract between the components: a review's files, the command line, the HTTP API, and (once approved) the plugin format. | Version 2 |
 | **Conformance** (`conformance/`) | The checks every backend passes: the command line and API (`cli/`), and the page driven in a browser (`page-drive.mjs`) over a fixture review. | Run against both backends |
@@ -322,8 +322,10 @@ change keeps the block where it is on screen):
   rendered.
 - **Form:** **rendered**, first, offered only where the documentation can
   be rendered (else the form is source): POD by the server (the Perl
-  plugin's render command), Markdown and JSDoc by the page (`docs.js`,
-  with marked), raw HTML shown as text and images as their alt text; **source**, its lines
+  plugin's render command), Markdown and JSDoc by the page, through the
+  Markdown and JavaScript plugins' page modules and the page's own marked
+  (`docs.js` `markdown`), raw HTML shown as text and images as their alt
+  text; **source**, its lines
   highlighted; or **diff**, from the file's hunks: its lines now, as context
   or added, with the lines removed from the old block's documentation (by
   name, or `renamed_from`) where they were, only with an old side to compare.
@@ -341,22 +343,25 @@ sanitizes, and trusting a plugin is an informed choice").
 
 Links in rendered documentation follow one rule, whoever rendered it
 (`docs.js` `safeDocs` keeps only the link markup of `standards/API.md`, `docs`):
-a link to a component by name (`data-ref`), resolved by the rules of the
-plugin of the file holding it (the page holds Perl's so far, for `perl`
-files; another plugin's names are not followed until the page loads page
-modules), opens the module's file when the review's
-tree at the revision shown has it (`logic.js` `podModulePath`: a path ending
-in `Foo/Bar.pm` or `Foo/Bar.pod` at the top of the repository or under a
-directory whose name does not start with a capital, such as `lib/`,
-`t/lib/` or `x/`, so `lib/Foo/Bar.pm` is `Foo::Bar` and not `Bar`; a `.pm`
-first, then one under `lib/`, then the shortest), at the block its
-`data-section` names (by name, then ignoring case, `sectionBlock`), else the
-file alone; a module not in the tree opens on metacpan in a new tab. A
+a link to a component by name (`data-ref`), resolved by the plugin of the
+file holding it (`plugins.js` `resolveName`: its page module's `resolve`,
+else its manifest's `components` rule, `logic.js` `componentIndex`, built
+once for the revisions shown; Perl's makes a path ending in `Foo/Bar.pm` or
+`Foo/Bar.pod` at the top of the repository or under a directory whose name
+does not start with a capital, such as `lib/`, `t/lib/` or `x/`, the file
+of `Foo::Bar` and not of `Bar`, a `.pm` first, then one under `lib/`, then
+the shortest), opens the component's file when the review's tree at the
+revision shown has it, at the block its `data-section` names (by name,
+then ignoring case, `sectionBlock`), else the file alone; one not in the
+tree opens at the plugin's registry in a new tab (`plugins.js`
+`registryUrlOf`: its page module's `registryUrl`, else its manifest's
+`registry`, `logic.js` `registryLink`; Perl's is metacpan), or is not
+followed when the plugin has none. A
 section link alone (`data-section`) goes to the block of that name in the
 file shown, or does nothing. The page gives each its `href` (`safeDocs`
 takes it from the view, never from the documentation): the view it opens,
-the module's section block added once that file's breakdown is in, or the
-metacpan page with `target="_blank"`; a section link to no block has none,
+the component's section block added once that file's breakdown is in, or
+the registry page with `target="_blank"`; a section link to no block has none,
 and is reached by Tab and followed by Enter all the same. A web link (an `http`
 or `https` `href`, the only kind kept) opens in a new tab with
 `rel="noopener noreferrer"`; any other link is only its text.
@@ -443,9 +448,10 @@ Code examples in rendered documentation are highlighted by the page
 (`docs.js`): in the language a Markdown fence names, or POD's `=for
 highlighter language=X` before it (the Perl plugin's render command sets
 Pod::Simple::XHTML up to mark it as `class="language-X"` and drop the
-paragraph), else in the
-file's own language (POD's examples as Perl, JSDoc's as JavaScript); an
-unnamed Markdown fence, or a language the page does not know, stays plain.
+paragraph), else in the example language of the file's plugin (its first
+`docs` entry's `examples`: POD's examples as Perl, JSDoc's as JavaScript,
+Markdown's none); an unnamed Markdown fence, or a language the page does
+not know, stays plain.
 
 ### Free-standing documentation and where documentation goes
 
@@ -505,30 +511,53 @@ block's docs is not one.
 - Diff rendering is ours: two table layouts (unified, side-by-side) over the
   server's hunk JSON.
 
-### Module names in code
+### Language plugins in the page
 
-In a Perl file (kind `perl`: `.pm`, `.pl`, `.t`, `.psgi` and the rest the
-server names so), module names are links, in the file and diff views, both
-layouts, and documentation shown as its source (`RULINGS.md`, "Page links
-are real links; Perl module names link"). They are found after
-highlighting, in each line's text, never in its tags (`logic.js`
-`linkPerlModules`, `perlModuleRefs`), and only on lines a quick test
-passes (`PERL_NAME_HINT`):
+The page holds no language's knowledge of its own (`standards/PLUGINS.md`
+section 6.5). At start, beside the review, `plugins.js` reads `GET
+/api/languages` and loads each plugin's highlighter grammar and page
+module from `GET /languages/NAME/FILE`; everything per kind comes from
+there: the highlight.js language (`highlighterOf`; the page still ships
+and registers the grammars in `ux/js/highlight/` that manifests name),
+the example language, documentation the backend did not render (the page
+module's `renderDocs`, given the page's Markdown renderer), code links (its
+`findRefs`), and where a name leads (`resolveName`, `registryUrlOf`). A
+plugin with no page module (a minimal plugin) is recognized and
+highlighted, no more; a kind with no plugin is plain.
 
-- A module a `use`, `no` or `require` loads, and each listed (quoted or in
-  `qw()`, options such as `-norequire` left out) after `use parent`,
-  `use base`, `extends` or `with`: to its file when the review's tree has
-  it (`podModulePath`'s rule, `moduleIndex`, built once for the revisions
-  shown), else to `https://metacpan.org/pod/Name` in a new tab. Pragmas and
+### Code links
+
+In a file whose plugin's page module has `findRefs`, component names are
+links, in the file and diff views, both layouts, and documentation shown
+as its source (`RULINGS.md`, "Page links are real links; Perl module names
+link"). They are found after highlighting, in each line's text, never in
+its tags (`logic.js` `linkRefs`, which gives `findRefs` the line's text
+and its zones: code, comment, string or other, from the highlighter's
+classes), and only on lines the module's `refHint` passes. A name with a
+file in the tree links to it (not the file it is in); one the code loads
+(`how` `use`) with no file links to its registry page in a new tab; any
+other is not linked.
+
+- **Perl** (`languages/perl/page.js`): a module a `use`, `no` or `require`
+  loads, and each listed (quoted or in `qw()`, options such as
+  `-norequire` left out) after `use parent`, `use base`, `extends` or
+  `with`: to its file (the `components` rule), else metacpan. Pragmas and
   versions are not links: nothing starting lowercase (`strict`, `lib`,
-  `parent` itself), `v5.36`, numbers.
-- Elsewhere in code, a qualified name (`Foo::Bar`, `Foo::Bar->new`, the
-  package of `Foo::Bar::f(...)`) or a class name before `->`
-  (`Basket->new`): only to its file in the review, never to metacpan; not
-  what `package` or `sub` declares, not a method after `->`, not the file
-  itself.
-- Nothing in a comment or a string (the highlighter's `hljs-comment` and
-  `hljs-string`) is a link, but those lists; nor in a variable.
+  `parent` itself), `v5.36`, numbers. Elsewhere in code, a qualified name
+  (`Foo::Bar`, `Foo::Bar->new`, the package of `Foo::Bar::f(...)`) or a
+  class name before `->` (`Basket->new`): only to its file in the review;
+  not what `package` or `sub` declares, not a method after `->`. Nothing
+  in a comment, a string (but those lists) or a variable.
+- **JavaScript and TypeScript** (`languages/javascript/page.js`, which
+  TypeScript's re-exports): the specifier of `import ... from`, `export
+  ... from`, `import 'x'`, `import('x')` and `require('x')`, in code and
+  one string on the line. A relative specifier links to its file in the
+  review (`resolve`: the path, a `.js`-family name's TypeScript source,
+  each extension added, an `index` file; `LANGUAGES.md` section 4.2), a
+  Node built-in to Node's documentation (`registryUrl`), an `http` or
+  `https` URL to itself, a package to npm (the manifest's `registry`,
+  `lodash/fp` by `lodash`); a relative specifier the tree does not have,
+  an absolute path, a `#` subpath import or another scheme is not linked.
 
 A link to a file in the review follows the rule above for links (a plain
 click opens the file here, at its top; another click, a new tab). The
@@ -721,7 +750,7 @@ The repository:
 standards/   the standard: FORMAT.md, API.md, CLI.md, and PLUGINS.md (language plugins)
 ux/          the page (html/, css/, js/) and its unit tests (t/)
 skills/      the agent skills, one directory each
-languages/   the shipped language plugins, one directory each (files.json, language.json)
+languages/   the shipped language plugins, one directory each (files.json, language.json; page.js, render, drafter, breakdowns.md where a plugin has them)
 conformance/ checks any backend runs: the CLI checks and the page drive
 bin/         review-helper, the dispatcher
 perl/        the Perl backend and its distribution (dist.ini, Changes)

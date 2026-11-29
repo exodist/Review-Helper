@@ -1,5 +1,7 @@
-// highlight.js with every language the page highlights registered: the
-// languages langForKind (logic.js) maps file kinds to.
+// highlight.js with every language the page ships registered: the names a
+// language plugin's manifest may give as its highlighter's hljs
+// (standards/PLUGINS.md, section 5.2). A plugin shipping a grammar of its
+// own has it registered under the plugin's name (plugins.js).
 import hljs from './highlight/core.min.js';
 import perl from './highlight/perl.min.js';
 import javascript from './highlight/javascript.min.js';

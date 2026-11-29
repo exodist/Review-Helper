@@ -76,6 +76,12 @@ test('languages path prints a loaded plugin\'s directory; an unknown name or oth
             assert.deepEqual(JSON.parse(fs.readFileSync(path.join(pdir, file), 'utf8')), readShipped(name, file), `${name}: its ${file}`);
         }
     }
+    // The agent-facing parts (PLUGINS.md, section 6.7) are there for the
+    // agent to read and copy.
+    const perl = rhOk(dir, ['languages', 'path', 'perl']).trim();
+    for (const file of ['drafter', 'breakdowns.md']) {
+        assert.equal(fs.readFileSync(path.join(perl, file), 'utf8'), fs.readFileSync(path.join(SHIPPED, 'perl', file), 'utf8'), `perl: its ${file}`);
+    }
     rhFails(assert, dir, ['languages', 'path', 'no-such-plugin'], 'a name no loaded plugin has');
     rhFails(assert, dir, ['languages', 'path'], 'path without a name');
     rhFails(assert, dir, ['languages', 'path', 'perl', 'more'], 'path with more arguments');
@@ -229,11 +235,32 @@ test('GET /api/languages: the loaded plugins, their kept claims and manifests, a
     }
 });
 
+// A user plugin whose grammar is a module.
+const GJS = {
+    files: { extensions: ['.gjs'] },
+    manifest: manifest('gjs', 'Grammar module', { highlighter: { grammar: 'grammar.js' } }),
+    extra: { 'grammar.js': 'export default function () { return { name: "G" } }\n' },
+};
+
 test('GET /languages/NAME/FILE: a loaded plugin\'s page module or grammar, and nothing else', { timeout: TIMEOUT }, async () => {
     const dir = makeRepo();
     makeReview(dir, 'r', { title: 'Languages', head: 'main' });
-    const server = await serve(dir, ['serve', 'r'], { REVIEW_HELPER_REVIEWER: REVIEWER, XDG_CONFIG_HOME: userSet(USER) });
+    const server = await serve(dir, ['serve', 'r'], { REVIEW_HELPER_REVIEWER: REVIEWER, XDG_CONFIG_HOME: userSet({ ...USER, gjs: GJS }) });
     try {
+        // The shipped page modules (TypeScript's imports JavaScript's by
+        // this route), as written, as JavaScript.
+        for (const name of shippedNames) {
+            const page = readShipped(name, 'language.json').page;
+            if (!page || name === 'perl') continue;
+            const res = await get(server.url, `languages/${name}/${page}`);
+            assert.equal(res.status, 200, `${name}: ${page}`);
+            assert.equal(res.headers['content-type'], 'text/javascript; charset=utf-8', `${name}: ${page}`);
+            assert.equal(res.text, fs.readFileSync(path.join(SHIPPED, name, page), 'utf8'), `${name}: ${page} as written`);
+        }
+        const gjs = await get(server.url, 'languages/gjs/grammar.js');
+        assert.equal(gjs.status, 200);
+        assert.equal(gjs.headers['content-type'], 'text/javascript; charset=utf-8', 'a grammar module is JavaScript');
+        assert.equal(gjs.text, GJS.extra['grammar.js']);
         const page = await get(server.url, 'languages/tool/js/page.js');
         assert.equal(page.status, 200);
         assert.equal(page.headers['content-type'], 'text/javascript; charset=utf-8');
@@ -245,6 +272,7 @@ test('GET /languages/NAME/FILE: a loaded plugin\'s page module or grammar, and n
             'languages/tool/notes.txt', 'languages/tool/language.json', 'languages/tool/files.json',
             'languages/tool/js/../js/page.js', 'languages/tool/%2e%2e/tool/js/page.js', 'languages/tool/js/',
             'languages/no-such-plugin/js/page.js', 'languages/later/js/page.js', 'languages/perl/language.json',
+            'languages/javascript/breakdowns.md', 'languages/markdown/files.json',
         ]) {
             assert.equal((await get(server.url, route)).status, 404, route);
         }

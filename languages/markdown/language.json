@@ -6,6 +6,8 @@
   "docs": [
     { "format": "markdown", "rendered_by": "page", "examples": null }
   ],
+  "page": "page.js",
+  "breakdowns": "breakdowns.md",
   "features": {
     "units": "provided",
     "qualified_names": { "omitted": "Markdown has no namespaces to qualify a heading by" },

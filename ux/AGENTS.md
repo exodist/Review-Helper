@@ -12,6 +12,17 @@ tests and these notes). Read the top-level `AGENTS.md` first.
   that needs a new route or field changes `standards/API.md` in the same
   commit, and every backend with it.
 - Nothing here names a backend: no language, paths or behavior of one.
+- Nothing here holds a reviewed language's knowledge either: `js/plugins.js`
+  reads `GET /api/languages` at start and loads each plugin's highlighter
+  grammar and page module (`standards/PLUGINS.md` sections 5.2 and 6.5,
+  how the page uses them in 6.5.1); the highlighter, the example language,
+  page-side rendering, code links and name to file and registry rules all
+  come from there. What stays here is generic: the shipped highlight.js
+  grammars (`js/languages.js`), the Markdown renderer page modules are
+  given (`docs.js` `markdown`), the sanitizer, the zones and linking of
+  code links (`logic.js` `linkRefs`), and the manifest-driven name to file
+  and registry rules (`logic.js` `componentIndex`, `registryLink`). A
+  language's own rules go in its plugin under `languages/`, not here.
 - Look and theme follow Test2-Harness-UI
   (`~/projects/Test2/Test2-Harness-UI/share/`); read its assets before
   writing new ones.
@@ -31,6 +42,9 @@ tests and these notes). Read the top-level `AGENTS.md` first.
   page's own, from the view, never the reviewed text.
 - Pure functions live in `js/logic.js` and are unit tested in
   `t/logic.test.mjs`: `node --test ux/t/` from the top of the repository.
+  `t/plugins.test.mjs` tests `js/plugins.js` against a stand-in
+  `document.baseURI` and `fetch`; `t/pages.test.mjs` tests the shipped
+  plugins' page modules (`languages/*/page.js`).
   `package.json` only tells node that `js/` holds ES modules; older node
   reads them as CommonJS without it.
   Interactions are checked by `conformance/page-drive.mjs` over the fixture

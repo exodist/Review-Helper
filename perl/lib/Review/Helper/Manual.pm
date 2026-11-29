@@ -112,8 +112,13 @@ C<extends> or C<with>, opens its file when the review has it, and
 otherwise its page on metacpan, in a new tab; pragmas such as C<strict> and
 versions are not links. Other module names in the code, such as
 C<< Foo::Bar->new >>, are links only to files in the review. Names in
-comments and strings are not links, but for those lists. Underlined only
-under the pointer, they open in a new tab with a middle click too.
+comments and strings are not links, but for those lists. In JavaScript and
+TypeScript code, what an C<import>, C<export ... from> or C<require> names
+is a link: a relative path (C<./util>) opens that file of the review, its
+extension or C<index> file found; a Node built-in (C<fs>, C<node:path>) its
+page of Node's documentation; and a package its page on npm, both in a new
+tab. Underlined only under the pointer, code links open in a new tab with a
+middle click too. Each language's plugin says what links in its code.
 
 =head2 Documentation
 

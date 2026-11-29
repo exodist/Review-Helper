@@ -12,11 +12,12 @@ built. What the owner left to later is in section 13.
 |---|---|
 | 1–3. Principles, terms, a plugin's files | Built: the shipped set in `languages/`, one plugin per kind the backends knew (Perl, JavaScript, TypeScript and Markdown with full manifests, the other kinds minimal) |
 | 4. `files.json`, 4.1 choosing a kind, 4.2 conflicts in a set | Built |
-| 5. `language.json` | Read and checked as section 7.4 says; `render`, `page`, `drafter` and `breakdowns` are checked when present; `render` and `docs` are used (section 6), and the Perl plugin has a render command; nothing loads `page`, `drafter` or `breakdowns` yet |
+| 5. `language.json` | Read and checked as section 7.4 says; `render`, `page`, `drafter` and `breakdowns` are checked when present; the backends use `render` and `docs` (section 6); the page uses `highlighter`, `components`, `registry`, `docs` (`examples`) and `page` (section 6.5); `drafter` and `breakdowns` are for agents, found with `languages path` (section 6.7) |
 | 6.1, 6.2 the render protocol | Built: one run per file side, the path and revision sent, the timeout (the command's process group stopped), per-block records; the Perl plugin's `render` (POD through Pod::Simple::XHTML) is the only renderer either backend has |
 | 6.3 availability | Built: `render` in `GET /api/languages` and `review-helper languages`; `serve` checks it when it starts and reports a command that cannot run |
-| 6.4 the `docs` markup, `data-ref` and the page's sanitizer | Built: backends send rendered HTML as written, the page sanitizes it with DOMPurify and the link rules, `data-ref` in place of `data-pod` everywhere; the page follows a `data-ref` by Perl's rules, in `perl` files only, until it resolves names by each plugin's (6.5, 5.4, 5.5) |
-| 6.5 `page.js`, 6.7 | Not yet |
+| 6.4 the `docs` markup, `data-ref` and the page's sanitizer | Built: backends send rendered HTML as written, the page sanitizes it with DOMPurify and the link rules, `data-ref` in place of `data-pod` everywhere; the page follows a `data-ref` by the plugin of the file holding it (its `resolve`, else `components`; its `registryUrl`, else `registry`) |
+| 6.5 `page.js` | Built: the page reads `GET /api/languages` at start, beside the review, and loads each plugin's `page` and `highlighter.grammar` from `GET /languages/NAME/FILE`; it holds no language's knowledge of its own. Page modules: Perl (`findRefs`, `refHint`), JavaScript (`renderDocs` for JSDoc, `findRefs` and `refHint` for imports, `resolve`, `registryUrl`), TypeScript (JavaScript's, re-exported) and Markdown (`renderDocs`). The details the page pins down are in section 6.5.1 |
+| 6.7 `drafter`, `breakdowns` | Built: the Perl plugin's `drafter` (the example drafter, which drafts Markdown too) and `breakdowns.md` for Perl, JavaScript, TypeScript and Markdown; the `review-build` skill finds them with `review-helper languages path NAME` |
 | 6.6 renderers | Built for the shipped set: the Perl plugin configures Pod::Simple::XHTML |
 | 7.1 the sets | The shipped set and the user set's own directory built; `REVIEW_HELPER_LANGUAGES` and the repository set not yet |
 | 7.2 combining | Built for the user and shipped sets |
@@ -25,8 +26,8 @@ built. What the owner left to later is in section 13.
 | 8. versions | Built: format 1 loads, any other is a load error |
 | 9.1 HTTP API | `kind` in `GET /api/file` and `GET /api/tree`, `GET /api/languages` (without the repository set), `GET /languages/NAME/FILE` and the `docs` markup built |
 | 9.2 command line | `languages` and `languages path NAME`, without `REVIEW` and the repository options, built; `languages trust`, `languages choose` and the other `serve` options not yet |
-| 10. migration | The kind tables moved to `files.json`; POD rendering moved to `languages/perl/render`, each backend keeping only the runner; the rest not yet |
-| 11. conformance | The shipped set free of conflicts, kinds, the user set overriding the shipped one, conflicts and load errors reported, `GET /api/languages` and `GET /languages/NAME/FILE` checked; each plugin's `fixtures/render/` (the Perl plugin's), docs from a plugin's render command (sent as written), the render timeout, and the page neutralizing a plugin's hostile HTML checked; the other fixtures not yet |
+| 10. migration | Done: the kind tables moved to `files.json`; POD rendering moved to `languages/perl/render`, each backend keeping only the runner; the page's language tables, JSDoc and Markdown rendering, Perl's name to file rule, registry and code links moved to the plugins' manifests and page modules; the example drafter and the skill's Perl text moved to the plugins |
+| 11. conformance | The shipped set free of conflicts, kinds, the user set overriding the shipped one, conflicts and load errors reported, `GET /api/languages` and `GET /languages/NAME/FILE` checked; each plugin's `fixtures/render/` (the Perl plugin's), docs from a plugin's render command (sent as written), the render timeout, and the page neutralizing a plugin's hostile HTML checked; `GET /languages/NAME/FILE` serving the shipped page modules and a grammar module as JavaScript, and `languages path` giving the Perl plugin's `drafter` and `breakdowns.md`; the shipped page modules and the page's generic name to file and registry rules unit-tested in `ux/t/`, and the page drive checking code links from Perl, JavaScript and TypeScript and a minimal plugin's file highlighted; the plugins' `fixtures/` other than `render/` (`page.json`, `links.json`, `recognize.json`, `files/`) not yet |
 
 A **language plugin** is everything Review Helper knows about one language
 of reviewed code, in one directory, in a form every backend and the page
@@ -297,8 +298,10 @@ the rule `logic.js` `podModulePath` and `moduleIndex` hold today for Perl.
   (`lib/...` or `.../lib/...`) ranks before one without.
 
 A path **answers to** a name when, with an extension of `extensions`
-removed, its segments from a root to the end, joined by `separator`, are
-the name. When several paths answer to one name they rank by: the
+removed (matched exactly, case and all, at the end of the path), its
+segments from a root to the end, joined by `separator`, are the name. A
+directory path in a `roots` list is compared without a leading or trailing
+`/`. When several paths answer to one name they rank by: the
 extension's place in `extensions`, then `prefer_under`, then the shorter
 path, then code-point order of the paths. The first is the name's file.
 
@@ -315,6 +318,11 @@ specifiers) leaves `components` out and resolves names in `page.js`
   percent-encoded the same way, without `keep`.
 - `keep`: characters left as they are in `{name}` (`:` for Perl's
   `Foo::Bar`).
+
+Percent-encoding is of the character's UTF-8 bytes, in uppercase hex
+(`é` is `%C3%A9`). A `url` that does not start with `https://` links
+nothing. A link naming a section when the registry has no `section` opens
+the component's page without it.
 
 A name the review's tree does not answer to opens at the registry in a new
 tab, unless the plugin's `page.js` `registryUrl` gives another URL for it
@@ -340,7 +348,9 @@ A list, one entry per documentation format the language's files hold:
 - `examples`: the **example language**, the highlighter name a code example
   in rendered documentation is highlighted in when the documentation names
   none; `null` for plain. Today: POD `perl`, JSDoc `javascript`, Markdown
-  `null`.
+  `null`. The page cannot tell which format a block is in, so it uses the
+  first entry's `examples` for every block of the plugin's files; a name
+  highlight.js does not have is plain.
 
 Which formats the shipped plugins render is the owner's ruling
 (`RULINGS.md`, "Rendered documentation: POD, Markdown, JSDoc"). For any
@@ -556,6 +566,62 @@ An ES module the page imports from `languages/<name>/<file>` (section
 - A page module that throws, or fails to load (an import that fails), is
   treated as returning nothing; the page logs it.
 
+#### 6.5.1 How the page uses page modules
+
+The page pins these details down; a page module may rely on them.
+
+- **Loading.** At start, beside `GET /api/review`, the page reads `GET
+  /api/languages`, then for each plugin loads its `highlighter.grammar`
+  and imports its `page`, from `languages/<name>/<file>` relative to the
+  page's URL (section 9.1), all before it draws. Only the files a manifest
+  names are served, so a page module is one file: it may import no file of
+  its own plugin, only another plugin's page module by that route
+  (`../javascript/page.js`, section 5.9). A module whose `pageApi` is not
+  `1` (or is missing) is not used. Whatever fails to load is left out, and
+  the page logs it to the browser console as a warning; the plugin's files
+  are then plain, or not linked, or shown as source, as the case may be.
+- **Grammars.** A `.json` grammar is registered with highlight.js as it is
+  written (highlight.js takes a regular expression as its source string,
+  and `"self"`); a `.js` grammar's default export, a function taking
+  highlight.js as its language modules do, is registered as it is. Either
+  is registered under the plugin's name. An `hljs` name the page does not
+  ship is plain.
+- **`renderDocs(text, context)`**: `text` is the block's documentation,
+  its `doc_lines` joined by LF (section 6.1). `context.kind` is the file
+  side's kind, `context.path` its path in the repository (for the old side
+  of a renamed file, its old path), `context.block` the block's name;
+  `context.markdown(text)` and `context.escapeHtml(text)` return strings.
+  A string returned is HTML; anything else is no rendering. The page may
+  call it more than once for the same block, so it should depend on
+  nothing but its arguments.
+- **`findRefs(text, zones)`**: `text` is one line of highlighted source as
+  text, its HTML entities decoded; `zones` has one character per character
+  of `text`, from the highlighter's classes: `c` for a comment (`hljs-comment`,
+  `hljs-doctag`, `hljs-quote`), `s` for a string (`hljs-string`,
+  `hljs-regexp`, `hljs-subst`), `o` for other text not to look into
+  (`hljs-variable`, `hljs-number`, `hljs-symbol`), a space for the rest.
+  When the module exports `refHint`, a `RegExp`, findRefs runs only for
+  lines whose highlighted HTML it matches; without one, for every line. A
+  ref is linked only when `start` to `end` lies within one stretch of text
+  between the highlighter's tags; one out of order, overlapping the one
+  before it or outside the text is left out. `name` need not be the text
+  linked (JavaScript links `lodash/fp` by the package name `lodash`).
+- **Following a name.** For a code link and for a `data-ref` link alike,
+  the page asks `resolve` (else the `components` rule) for a file of the
+  tree; `paths` is every path of the tree shown that has content, one
+  array object for each choice of commits, so a module may build what it
+  needs once per array. A path not among them is no file. A code link to
+  the file it is in is not drawn. A name with no file opens at
+  `registryUrl`'s URL, else the `registry`, for a `data-ref` link and a
+  code link of `how` `use`; a code link of `how` `name` with no file is not
+  drawn.
+- **`registryUrl(name, context)`**: `null` or `undefined` means "use the
+  manifest's `registry`"; an `http` or `https` URL is used; anything else
+  (`''`, say) means the name is not linked at all, the registry not tried
+  (JavaScript's relative specifiers the tree does not have).
+- **Exceptions.** A function that throws is taken as returning nothing
+  (no HTML, no refs, no path, the registry), and the page logs it.
+
 **Trust:** a page module runs in the page, with the page's rights (it
 could post comments as the reviewer). It is trusted as the page itself is,
 with no sandbox; a plugin from the repository set runs only as section
@@ -587,11 +653,11 @@ reviewed text, is not trusted.
   sections. The `review-build` skill points agents to it through
   `review-helper languages` (section 9.2), in place of language-specific
   text in the skill.
-- `drafter` is an example drafter, as
-  `skills/review-build/examples/draft-breakdowns.pl` is today: a starting
-  point an agent copies into the project's `reviews/drafters/` and adapts.
-  No backend runs it, so its usage is its own; today's example takes
-  `REVIEWS_DIR REV PATH...`.
+- `drafter` is an example drafter, as the Perl plugin's `drafter` is: a
+  starting point an agent copies into the project's `reviews/drafters/`
+  and adapts. No backend runs it or serves it to the page, so its usage is
+  its own; the Perl plugin's takes `REVIEWS_DIR REV PATH...`, and drafts
+  Markdown files too.
 
 ## 7. Where plugins load from
 
@@ -1013,7 +1079,7 @@ every other kind highlighted today becomes a minimal plugin.
 | `logic.js` `jsdocToMarkdown`; `docs.js` `renderDocs`'s JSDoc branch | `languages/javascript/page.js`; TypeScript's `page.js` imports it (`depends`, section 5.9) |
 | `docs.js` `renderDocs`'s Markdown branch | `languages/markdown/page.js`, through `context.markdown` |
 | `view.js` checks of `kind === 'perl'` | whether the file's plugin has `findRefs` |
-| `skills/review-build/examples/draft-breakdowns.pl` and the skill's Perl and Markdown text | `languages/perl/` and `languages/markdown/` `drafter` and `breakdowns.md` |
+| `skills/review-build/examples/draft-breakdowns.pl` and the skill's Perl and Markdown text | `languages/perl/` `drafter` (which drafts Markdown too), and `breakdowns.md` in the Perl, JavaScript, TypeScript and Markdown plugins |
 
 ### 10.2 What stays in the core
 
@@ -1091,7 +1157,7 @@ A plugin is tested generically, from its `fixtures/`:
 | `LANGUAGES.md` section 6 | Here |
 |---|---|
 | 1. Links by name for other languages | Settled: `data-ref`, resolved by the plugin of the file holding the link (section 6.4) |
-| 2. JavaScript registry and name to file | Registry settled: npm, Node built-ins to nodejs.org (section 5.5); mapping import specifiers is the JavaScript plugin's `resolve`, its rules still open |
+| 2. JavaScript registry and name to file | Registry settled: npm, Node built-ins to nodejs.org (section 5.5); mapping import specifiers is the JavaScript plugin's `resolve`: the shipped plugin's rule for relative specifiers is in `LANGUAGES.md` section 4.2, for the owner to confirm; package names in the review (a monorepo's) still open |
 | 3. Where to render | Each plugin chooses per format (`rendered_by`); shipped plugins use existing tools, a recommendation for other plugins (section 6.6); which of page and backend is preferred stays open |
 | 4. The list of kinds | Settled: kinds are plugin names plus the core `image` and `text`; `GET /api/languages` lists them; the standard needs no list |
 | 5. Markdown sections | Open; a matter for the Markdown plugin's `breakdowns.md` and `page.js` once decided (the render protocol now sends the path, section 6.2) |

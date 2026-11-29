@@ -11,22 +11,18 @@ plugins" and the rulings after it). Built so far: the shipped set
 and load errors; kinds from plugins in `GET /api/file` and `GET /api/tree`;
 `GET /api/languages`, `GET /languages/NAME/FILE`, `review-helper languages`
 and `languages path`; the render protocol, the page's sanitizer
-(DOMPurify), `data-ref` and the Perl plugin's render command (the status table
-in `standards/PLUGINS.md`). Still to build, from the specification's
-section 10:
+(DOMPurify), `data-ref` and the Perl plugin's render command; the page
+taking everything per kind from the plugins (highlighter, page modules,
+components, registry), the shipped page modules, the Perl drafter and the
+plugins' breakdown guidance (the status table in `standards/PLUGINS.md`).
+Still to build, from the specification's section 10:
 
 - The repository set read from the trusted revision, with
   `--repo-languages`, the trust record, `review-helper languages trust`
   and `languages choose`, and `REVIEW` and the repository options of
   `languages`.
-- The full plugins' runnable parts: Perl's drafter and breakdown
-  guidance; JavaScript's and TypeScript's page modules (TypeScript's importing JavaScript's; the npm
-  registry, Node built-ins to nodejs.org); Markdown's page module, drafter
-  and guidance.
-- The page's generic name to file, registry and code-link logic, loading
-  page modules (until then the page follows a `data-ref` by Perl's rules,
-  in `perl` files only); the rest of section 11's conformance checks (each
-  plugin's `fixtures/` but `render/`).
+- The rest of section 11's conformance checks (each plugin's `fixtures/`
+  but `render/`: `recognize.json`, `files/`, `page.json`, `links.json`).
 - After the core loading: `REVIEW_HELPER_LANGUAGES`.
 
 ## `git rh`

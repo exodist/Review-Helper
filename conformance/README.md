@@ -44,8 +44,11 @@ answers ([API.md](../standards/API.md)):
   with the shipped set and with a user set, and `serve` reporting the
   problems on standard error; `GET /api/languages` (the plugins loaded,
   their kept claims and manifests, the problems); `GET /languages/NAME/FILE`
-  (a page module and a grammar, and 404 for any other file, a path with
-  `..`, an unknown plugin or one not loaded).
+  (a page module, the shipped page modules as written, a grammar as JSON
+  and a grammar module as JavaScript, and 404 for any other file, a
+  plugin's `breakdowns.md` among them, a path with `..`, an unknown plugin
+  or one not loaded); `languages path perl` giving the Perl plugin's
+  `drafter` and `breakdowns.md`.
 - `docs`: rendered documentation through language plugins: each shipped
   plugin's `fixtures/render/` cases (the Perl plugin's), served as a file
   with that block, give the expected `docs` (compared as parsed
@@ -154,11 +157,16 @@ What it checks:
   commits and mode), directories stay buttons, a plain click or Enter is
   followed in place with no new tab (the file shown still folds), and a
   middle, Ctrl, Cmd or Shift click is left to the browser;
-- module names in Perl code: a module in the review a `use` names links to
-  its file, one not in it to metacpan in a new tab, a class name in code to
-  its file; pragmas, versions, comments and strings are not linked; the
-  links keep the code's color, a plain click opens the file with no comment
-  box, the line number still opens one, and JavaScript has none;
+- code links, from each plugin's page module: in Perl code, a module in
+  the review a `use` names links to its file, one not in it to metacpan in
+  a new tab, a class name in code to its file; pragmas, versions, comments
+  and strings are not linked; the links keep the code's color, a plain
+  click opens the file with no comment box, the line number still opens
+  one; in JavaScript, a relative import links to its file (its extension
+  found), a package to npm and a Node built-in to Node's documentation, in
+  a new tab, and nothing else in the file; in TypeScript, through the
+  JavaScript plugin's page module, an import links to its file and JSDoc
+  renders; a file of a minimal plugin (CSS) is highlighted, with no links;
 - one commit, a range and As is; the state in the URL fragment restored on
   load, back and forward;
 - no runtime errors, no failed writes, no stray `null` or `undefined`.
@@ -183,8 +191,13 @@ The review covers two commits on a branch: a Perl module gaining a sub
 (loading a module in the review, one not in it and a pragma, and naming a
 module in a comment, a string and code), with
 POD after `__END__` (documentation two subs share, and free-standing
-sections, one with links of every kind), a Markdown file gaining a section, added, deleted and renamed
-files (a renamed sub too), an image and a binary file. Its notes are flags of
+sections, one with links of every kind), a Markdown file gaining a section,
+a JavaScript file added (importing a TypeScript file of the review by a
+relative specifier with no extension, an npm package and a Node
+built-in, with JSDoc), added, deleted and renamed
+files (a renamed sub too), an image and a binary file. Unchanged by it: the
+TypeScript file (importing the JavaScript one back, with JSDoc) and a CSS
+file, of a minimal plugin. Its notes are flags of
 both colors (one already seen by the reviewer), a resolved flag and journal
 entries; its discussion has replies and archived threads; it has a guide and
 breakdowns for every content the drive opens.

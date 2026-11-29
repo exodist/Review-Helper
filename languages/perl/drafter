@@ -1,9 +1,12 @@
 #!/usr/bin/env perl
-# An example breakdown drafter: a starting point to copy into a project's
-# reviews/drafters/ and adapt, not a tool review-helper runs. It guesses;
-# read what it writes, correct it, and run `review-helper check`.
+# The Perl plugin's example breakdown drafter (standards/PLUGINS.md,
+# section 6.7): a starting point to copy into a project's reviews/drafters/
+# and adapt, not a tool review-helper runs. It guesses; read what it
+# writes, correct it, and run `review-helper check`. Find it with
+# `review-helper languages path perl`; breakdowns.md beside it says what a
+# Perl breakdown holds.
 #
-#   perl draft-breakdowns.pl REVIEWS_DIR REV PATH...
+#   perl drafter REVIEWS_DIR REV PATH...
 #
 # For each PATH at REV it writes REVIEWS_DIR/breakdowns/<blob>.json, unless
 # that file exists already. It knows:
@@ -25,7 +28,7 @@ for my $path (@paths) {
     chomp(my $blob = `git rev-parse '$rev:$path'`);
     my $out = "$reviews/breakdowns/$blob.json";
     next if -e $out;
-    my @lines = split /\n/, `git show $blob`;
+    my @lines  = split /\n/, `git show $blob`;
     my $blocks = $path =~ m/\.(?:md|markdown)\z/i ? markdown(\@lines) : perl(\@lines);
     next unless @$blocks;
     open(my $fh, '>', $out) or die "$out: $!";
@@ -35,17 +38,19 @@ for my $path (@paths) {
 
 sub markdown {
     my ($lines) = @_;
-    my $titles = grep { m/^# / } @$lines;
-    my $level  = $titles == 1 ? '##' : '#';
-    my @starts = grep { $lines->[$_] =~ m/^\Q$level\E\s/ } 0 .. $#$lines;
-    return [map {
-        my $end = $starts[$_ + 1] // @$lines;
-        +{name => $lines->[$starts[$_]] =~ s/^#+\s*//r, lines => [[$starts[$_] + 1, $end]], first_line => $lines->[$starts[$_]]};
-    } 0 .. $#starts];
+    my $titles  = grep { m/^# / } @$lines;
+    my $level   = $titles == 1 ? '##' : '#';
+    my @starts  = grep { $lines->[$_] =~ m/^\Q$level\E\s/ } 0 .. $#$lines;
+    return [
+        map {
+            my $end = $starts[$_ + 1] // @$lines;
+            +{name => $lines->[$starts[$_]] =~ s/^#+\s*//r, lines => [[$starts[$_] + 1, $end]], first_line => $lines->[$starts[$_]]};
+        } 0 .. $#starts
+    ];
 }
 
 sub perl {
-    my ($lines) = @_;
+    my ($lines)  = @_;
     my @packages = grep { m/^package\s+([\w:]+)/ } @$lines;
     my $qualify  = @packages > 1;
     my ($package, @blocks, %seen) = ('');
@@ -53,11 +58,11 @@ sub perl {
     for my $i (0 .. $#$lines) {
         $package = $1 if $lines->[$i] =~ m/^package\s+([\w:]+)/;
         my ($indent, $name);
-        if ($lines->[$i] =~ m/^(\s*)sub\s+(\w+)/) { ($indent, $name) = ($1, $2) }
+        if    ($lines->[$i] =~ m/^(\s*)sub\s+(\w+)/)                   { ($indent, $name) = ($1, $2) }
         elsif ($lines->[$i] =~ m/^(\s*)subtest\s+(['"]?)(.+?)\2\s*=>/) { ($indent, $name) = ($1, $3) }
         next unless defined $name;
         $name = "$package->$name" if $qualify && $lines->[$i] =~ m/^\s*sub\b/;
-        next if $seen{$name}++;
+        next                      if $seen{$name}++;
 
         my $end = $i;
         unless ($lines->[$i] =~ m/\}\s*;?\s*$/) {
@@ -69,8 +74,8 @@ sub perl {
     }
 
     # POD: a heading or item naming a sub documents it, up to the next one.
-    my @heads = grep { $lines->[$_] =~ m/^=(?:head\d|item)\b/ } 0 .. $#$lines;
-    my %by_short = map { (($_->{name} =~ s/.*->//r) => $_) } @blocks;
+    my @heads    = grep { $lines->[$_] =~ m/^=(?:head\d|item)\b/ } 0 .. $#$lines;
+    my %by_short = map  { (($_->{name} =~ s/.*->//r) => $_) } @blocks;
     my (@free, $chapter);
     for my $h (0 .. $#heads) {
         my $i    = $heads[$h];
@@ -87,7 +92,7 @@ sub perl {
         elsif ($chapter) {
             my $ranges = $chapter->{doc_lines};
             if ($ranges->[-1][1] >= $i) { $ranges->[-1][1] = $last + 1 }
-            else                         { push @$ranges => [$i + 1, $last + 1] }
+            else                        { push @$ranges => [$i + 1, $last + 1] }
         }
     }
     # Every POD line belongs to a block: what no item or chapter claimed
@@ -112,7 +117,7 @@ sub perl {
         my @merged;
         for my $r (sort { $a->[0] <=> $b->[0] } @{$block->{doc_lines}}) {
             if (@merged && $merged[-1][1] + 1 >= $r->[0]) { $merged[-1][1] = $r->[1] if $r->[1] > $merged[-1][1] }
-            else                                         { push @merged => [@$r] }
+            else                                          { push @merged => [@$r] }
         }
         $block->{doc_lines} = \@merged;
     }

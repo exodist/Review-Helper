@@ -35,21 +35,25 @@ a commit (`git rev-parse <commit>:<path>`). Breakdowns are shared by every
 review, so skip any that already exist. Their shape and naming rules are
 "`breakdowns/<blob>.json`" in FORMAT.md.
 
+- What a unit is, how names are qualified, and where documentation sits
+  differ by language; each language's plugin says so. `review-helper
+  languages` lists the plugins and the files each claims (its kind);
+  `review-helper languages path <kind>` prints a plugin's directory. Before
+  writing breakdowns of a kind's files, read the `breakdowns.md` there when
+  its `language.json` names one (`breakdowns`).
 - For more than a few files, draft them with a script, then correct what it
   got wrong; `check` catches offsets. Keep the script for this project in
-  `reviews/drafters/` and improve it as you go; `examples/` beside this
-  skill has one for Perl, POD and Markdown to start from. Read a content
-  with `git show <blob>`.
+  `reviews/drafters/` and improve it as you go. A plugin's `drafter` (named
+  in its `language.json`; the Perl plugin's drafts Perl, POD and Markdown)
+  is an example to copy there and start from. Read a content with
+  `git show <blob>`.
 - For a later content of a file, start from the previous breakdown and
   adjust it rather than starting over, so names stay steady.
-- Documentation that belongs to no sub (NAME, DESCRIPTION, SYNOPSIS, a
-  chapter of POD) gets blocks of its own, `doc_lines` and no `lines`, named
+- Documentation that belongs to no unit (a module's overview, a chapter of
+  documentation) gets blocks of its own, `doc_lines` and no `lines`, named
   for what each covers.
 - Every line of documentation belongs to a block, so none shows as stray
-  code between subs. In Perl, POD's own lines (`=pod`, `=over`, `=back`,
-  `=cut`, `=begin` and `=end`) and the blank lines between items go with the
-  item or chapter around them, and POD that documents no sub goes in the
-  free-standing section of its `=head1`.
+  code between units.
 - Files with no such parts, and generated or vendored files, get none.
 
 ## 3. Flags

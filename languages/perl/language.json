@@ -19,6 +19,9 @@
     { "format": "pod", "rendered_by": "backend", "examples": "perl" }
   ],
   "render": { "command": ["./render"], "requires": ["perl"] },
+  "page": "page.js",
+  "drafter": "drafter",
+  "breakdowns": "breakdowns.md",
   "features": {
     "units": "provided",
     "qualified_names": "provided",

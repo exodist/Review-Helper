@@ -4,9 +4,12 @@
   "title": "TypeScript",
   "highlighter": { "hljs": "typescript" },
   "units": { "qualifier": "." },
+  "registry": { "url": "https://www.npmjs.com/package/{name}", "keep": "@/" },
   "docs": [
     { "format": "jsdoc", "rendered_by": "page", "examples": "typescript" }
   ],
+  "page": "page.js",
+  "breakdowns": "breakdowns.md",
   "depends": ["javascript"],
   "features": {
     "units": "provided",
@@ -18,8 +21,8 @@
     "example_language": "not yet",
     "section_links": "not yet",
     "component_links": "not yet",
-    "registry": "not yet",
+    "registry": "provided",
     "web_links": "provided",
-    "code_links": "not yet"
+    "code_links": "provided"
   }
 }

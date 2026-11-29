@@ -1,23 +1,30 @@
 // Test origin: AI
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
 import hljs from '../js/highlight/core.min.js';
 import perl from '../js/highlight/perl.min.js';
 import javascript from '../js/highlight/javascript.min.js';
 import pageHljs from '../js/languages.js';
+import * as perlPage from '../../languages/perl/page.js';
 import {
-    splitHighlighted, highlightLines, langForKind, unifiedRows, splitRows, textBlocks, inlineCode, escapeHtml, orderVoices,
+    splitHighlighted, highlightLines, unifiedRows, splitRows, textBlocks, inlineCode, escapeHtml, orderVoices,
     identityLine, speechSentences, SPEECH_MAX,
     buildTree, treeEntries, statusClass, parentDirs, changeRuns, fileSegments, blockStatuses, blockAt, rangeOf,
     emptyState, encodeState, decodeState,
-    DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, jsdocToMarkdown, chunkRanges, highlightChunks, splitRuns, stepState, walkOrder, DOC_ORDERS, arrangeGroups, dropDocGaps, docStatus,
-    webLink, docLink, codeClass, podModulePath, sectionBlock, moduleUrl, viewedBlobs, shownBlob, fileViewed, unviewedPaths,
-    plainClick, moduleIndex, perlModuleRefs, linkPerlModules, PERL_NAME_HINT,
+    DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, chunkRanges, highlightChunks, splitRuns, stepState, walkOrder, DOC_ORDERS, arrangeGroups, dropDocGaps, docStatus,
+    webLink, docLink, codeClass, sectionBlock, viewedBlobs, shownBlob, fileViewed, unviewedPaths,
+    plainClick, componentIndex, componentPath, registryLink, linkRefs,
 } from '../js/logic.js';
 
 hljs.registerLanguage('perl', perl);
 hljs.registerLanguage('javascript', javascript);
+
+// The shipped plugins' manifests (languages/ at the top of the repository).
+const LANGUAGES = new URL('../../languages/', import.meta.url);
+const manifestOf = name => JSON.parse(fs.readFileSync(new URL(`${name}/language.json`, LANGUAGES), 'utf8'));
+const PERL = manifestOf('perl');
 
 const stripTags = s => s.replace(/<[^>]*>/g, '');
 const unescape = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&#39;/g, "'").replace(/&amp;/g, '&');
@@ -74,30 +81,25 @@ test('highlightLines over a JS template literal', () => {
     lines.forEach(l => assert.ok(balanced(l)));
 });
 
-test('highlightLines escapes unknown kinds', () => {
-    assert.deepEqual(highlightLines(hljs, '<a>\nb & c\n', 'text'), ['&lt;a&gt;', 'b &amp; c']);
+test('highlightLines escapes plain text: no language, or one highlight.js does not have', () => {
+    assert.deepEqual(highlightLines(hljs, '<a>\nb & c\n', null), ['&lt;a&gt;', 'b &amp; c']);
+    assert.deepEqual(highlightLines(hljs, '<a>\n', 'cobol'), ['&lt;a&gt;']);
     assert.equal(escapeHtml(`"'`), '&quot;&#39;');
 });
 
-test('langForKind maps every file kind to a language the page registers', () => {
-    const kinds = [
-        'perl', 'javascript', 'typescript', 'css', 'html', 'xml', 'markdown', 'shell', 'sql', 'json', 'yaml', 'ini', 'toml',
-        'python', 'ruby', 'go', 'rust', 'c', 'cpp', 'java', 'makefile', 'dockerfile', 'diff',
-    ];
-    for (const kind of kinds) {
-        const lang = langForKind(kind);
-        assert.ok(lang, `${kind} has a language`);
-        assert.ok(pageHljs.getLanguage(lang), `${kind}: ${lang} is registered`);
+test('every shipped plugin\'s hljs highlighter is a language the page registers', () => {
+    const names = fs.readdirSync(LANGUAGES).filter(n => !n.startsWith('.'));
+    assert.ok(names.length > 20, 'the shipped set');
+    for (const name of names) {
+        const lang = manifestOf(name).highlighter?.hljs;
+        assert.ok(lang, `${name} names an hljs language`);
+        assert.ok(pageHljs.getLanguage(lang), `${name}: ${lang} is registered`);
     }
-    assert.equal(langForKind('html'), 'xml');
-    assert.equal(langForKind('shell'), 'bash');
-    assert.equal(langForKind('toml'), 'ini');
-    for (const kind of ['text', 'image', 'binary', 'cobol', 'constructor', 'toString', undefined]) assert.equal(langForKind(kind), null, `${kind} is plain`);
 });
 
 test('highlightLines over a shell script', () => {
     const src = '#!/bin/sh\nset -e\nfor f in "$@"; do\n    echo "$f" # each\ndone\n';
-    const lines = highlightLines(pageHljs, src, 'shell');
+    const lines = highlightLines(pageHljs, src, 'bash');
     assert.equal(lines.length, 5);
     assert.match(lines[0], /hljs-meta/);
     assert.match(lines[2], /hljs-keyword">for</);
@@ -312,17 +314,13 @@ test('docDiffRows: a block\'s docs now, with what was removed from them', () => 
     assert.deepEqual(docDiffRows([], { doc_lines: [[2, 3]] }, null).map(r => r.type), [' ', ' '], 'unchanged docs are all context');
 });
 
-test('docText and jsdocToMarkdown', () => {
+test('docText', () => {
     assert.equal(docText(['a', 'b', 'c', 'd'], { doc_lines: [[2, 2], [4, 4]] }), 'b\nd');
-    assert.equal(
-        jsdocToMarkdown('/**\n * Adds two numbers.\n *\n * @param {number} a the first\n *   and more\n * @returns {number}\n */'),
-        'Adds two numbers.\n\n\n- **@param** {number} a the first and more\n- **@returns** {number}',
-    );
 });
 
-test('renderDocs: Markdown and JSDoc, with nothing of the reviewed text run, and links only to the web', async () => {
-    const { renderDocs } = await import('../js/docs.js');
-    const html = renderDocs('markdown', '# Title\n\nSee [the site](https://example.com/?a=1&b="2") and ![a pic](https://evil.example/x.png).\n\n<script>alert(1)</script>\n\n<b onclick="x()">bold</b>\n\n[run](javascript:alert(1)), [mail](mailto:a@b.c) and [here](#x).');
+test('the page\'s Markdown renderer: nothing of the reviewed text run, and links only to the web', async () => {
+    const { markdown } = await import('../js/docs.js');
+    const html = markdown('# Title\n\nSee [the site](https://example.com/?a=1&b="2") and ![a pic](https://evil.example/x.png).\n\n<script>alert(1)</script>\n\n<b onclick="x()">bold</b>\n\n[run](javascript:alert(1)), [mail](mailto:a@b.c) and [here](#x).');
     assert.match(html, /<h1>Title<\/h1>/);
     assert.doesNotMatch(html, /<img\b|<script|<b /, 'no images or raw tags');
     assert.deepEqual(html.match(/<a\b[^>]*>/g), ['<a href="https://example.com/?a=1&amp;b=&quot;2&quot;">'], 'an http or https link only, its href escaped');
@@ -330,9 +328,12 @@ test('renderDocs: Markdown and JSDoc, with nothing of the reviewed text run, and
     assert.match(html, /the site/);
     assert.match(html, /a pic/);
     assert.match(html, /&lt;script&gt;/);
-    assert.match(renderDocs('javascript', '/**\n * Adds.\n * @param {number} a\n */'), /<strong>@param<\/strong>/);
-    assert.equal(renderDocs('javascript', '// not JSDoc'), null);
-    assert.equal(renderDocs('perl', '=item foo'), null, 'the server renders POD');
+});
+
+test('renderDocs: only through a plugin\'s page module; none loaded, nothing rendered', async () => {
+    const { renderDocs } = await import('../js/docs.js');
+    assert.equal(renderDocs('markdown', '# Title'), null);
+    assert.equal(renderDocs('perl', '=item foo'), null);
 });
 
 test('chunkRanges and highlightChunks: each block highlighted apart', () => {
@@ -461,22 +462,54 @@ test('splitRuns leaves a change that only adds or only removes whole', () => {
     assert.equal(splitRuns(added, blocks, []).length, 1, 'an added file is one change');
 });
 
-test('podModulePath: a module to its file in the tree', () => {
+test('componentPath: by the Perl manifest\'s components rule, a module to its file in the tree', () => {
     const paths = ['README.md', 'lib/Foo.pm', 'lib/Foo/Bar.pm', 'lib/Foo/Bar.pod', 't/lib/Foo/Bar.pm', 'Bar.pm', 'x/Foo/Bar.pm'];
-    assert.equal(podModulePath('Foo::Bar', paths), 'lib/Foo/Bar.pm', 'under lib/');
-    assert.equal(podModulePath('Foo', paths), 'lib/Foo.pm', 'one name');
-    assert.equal(podModulePath('Foo::Bar', ['lib/Foo/Bar.pod', 'x/Foo/Bar.pm']), 'x/Foo/Bar.pm', '.pm before .pod, even out of lib/');
-    assert.equal(podModulePath('Foo::Bar', ['lib/Foo/Bar.pod']), 'lib/Foo/Bar.pod', 'a .pod when there is no .pm');
-    assert.equal(podModulePath('Foo::Bar', ['a/b/Foo/Bar.pm', 'c/Foo/Bar.pm']), 'c/Foo/Bar.pm', 'else the shortest');
-    assert.equal(podModulePath('Foo::Bar', ['t/lib/Foo/Bar.pm', 'Foo/Bar.pm']), 't/lib/Foo/Bar.pm', 'a lib/ anywhere in the path');
-    assert.equal(podModulePath('A::B::C::D', ['dist/lib/A/B/C/D.pm']), 'dist/lib/A/B/C/D.pm', 'nested ::');
-    assert.equal(podModulePath('Bar', ['lib/Foo/XBar.pm', 'lib/FooBar.pm']), null, 'a whole name, not part of one');
-    assert.equal(podModulePath('Bar', ['lib/Foo/Bar.pm']), null, 'a bare name is not the last part of another module\'s');
-    assert.equal(podModulePath('Foo::Bar', ['lib/Baz/Foo/Bar.pm']), null, 'nor is a qualified one');
-    for (const p of ['lib/Bar.pm', 'Bar.pm', 't/lib/Bar.pm']) assert.equal(podModulePath('Bar', [p, 'lib/Foo/Bar.pm']), p, `a bare name under a root: ${p}`);
-    assert.equal(podModulePath('No::Such', paths), null, 'none');
-    assert.equal(podModulePath('', paths), null, 'no module');
-    assert.equal(podModulePath('Foo', null), null, 'no tree');
+    assert.equal(componentPath(PERL.components, 'Foo::Bar', paths), 'lib/Foo/Bar.pm', 'under lib/');
+    assert.equal(componentPath(PERL.components, 'Foo', paths), 'lib/Foo.pm', 'one name');
+    assert.equal(componentPath(PERL.components, 'Foo::Bar', ['lib/Foo/Bar.pod', 'x/Foo/Bar.pm']), 'x/Foo/Bar.pm', '.pm before .pod, even out of lib/');
+    assert.equal(componentPath(PERL.components, 'Foo::Bar', ['lib/Foo/Bar.pod']), 'lib/Foo/Bar.pod', 'a .pod when there is no .pm');
+    assert.equal(componentPath(PERL.components, 'Foo::Bar', ['a/b/Foo/Bar.pm', 'c/Foo/Bar.pm']), 'c/Foo/Bar.pm', 'else the shortest');
+    assert.equal(componentPath(PERL.components, 'Foo::Bar', ['t/lib/Foo/Bar.pm', 'Foo/Bar.pm']), 't/lib/Foo/Bar.pm', 'a lib/ anywhere in the path');
+    assert.equal(componentPath(PERL.components, 'A::B::C::D', ['dist/lib/A/B/C/D.pm']), 'dist/lib/A/B/C/D.pm', 'nested ::');
+    assert.equal(componentPath(PERL.components, 'Bar', ['lib/Foo/XBar.pm', 'lib/FooBar.pm']), null, 'a whole name, not part of one');
+    assert.equal(componentPath(PERL.components, 'Bar', ['lib/Foo/Bar.pm']), null, 'a bare name is not the last part of another module\'s');
+    assert.equal(componentPath(PERL.components, 'Foo::Bar', ['lib/Baz/Foo/Bar.pm']), null, 'nor is a qualified one');
+    for (const p of ['lib/Bar.pm', 'Bar.pm', 't/lib/Bar.pm']) assert.equal(componentPath(PERL.components, 'Bar', [p, 'lib/Foo/Bar.pm']), p, `a bare name under a root: ${p}`);
+    assert.equal(componentPath(PERL.components, 'No::Such', paths), null, 'none');
+    assert.equal(componentPath(PERL.components, '', paths), null, 'no module');
+    assert.equal(componentPath(PERL.components, 'Foo', null), null, 'no tree');
+});
+
+test('componentIndex: roots, extensions in order, prefer_under, then the shorter path and code-point order', () => {
+    const rule = { separator: '.', extensions: ['.js', '.ts'], roots: ['src', 'lib/x'], prefer_under: ['main'] };
+    const index = componentIndex(rule, ['src/a/b.js', 'src/a/b.ts', 'lib/x/c.ts', 'other/a/b.js', 'src/main/z.js', 'lib/x/main/z.ts', 'lib/x/d.js/']);
+    assert.equal(index.get('a.b'), 'src/a/b.js', 'the extension\'s place first');
+    assert.equal(index.get('c'), 'lib/x/c.ts', 'a root of more than one directory');
+    assert.equal(index.has('b'), false, 'only from a root');
+    assert.equal(index.has('other.a.b'), false, 'a list of roots: nowhere else, not the top');
+    assert.equal(index.get('main.z'), 'src/main/z.js', 'the extension before prefer_under');
+    const any = componentIndex({ separator: '::', extensions: ['.pm'], roots: 'any', prefer_under: ['lib'] }, ['A/B/C.pm', 'lib/X/C.pm', 'C.pm', 'b/C.pm', 'a/C.pm']);
+    assert.equal(any.get('B::C'), 'A/B/C.pm', 'any: after any directory, capital or not');
+    assert.equal(any.get('C'), 'lib/X/C.pm', 'prefer_under before the shorter path');
+    assert.equal(componentIndex({ separator: '::', extensions: ['.pm'], roots: 'any' }, ['b/C.pm', 'a/C.pm']).get('C'), 'a/C.pm', 'then code-point order');
+    assert.equal(componentIndex({ separator: '::', extensions: ['.pm'], roots: 'any' }, ['b/C.pm', 'a/C.pm', 'C.pm']).get('C'), 'C.pm', 'the shorter path first');
+    assert.equal(componentIndex(null, ['a.pm']).size, 0, 'no rule');
+    assert.equal(componentIndex({ separator: '::', extensions: [] }, ['a.pm']).size, 0, 'no extensions');
+    assert.equal(componentPath(rule, '', ['src/a.js']), null, 'no name');
+});
+
+test('registryLink: a name and section percent-encoded into a registry\'s URL', () => {
+    assert.equal(registryLink(PERL.registry, 'Foo::Bar'), 'https://metacpan.org/pod/Foo::Bar', 'keep leaves : as it is');
+    assert.equal(registryLink(PERL.registry, 'Foo::Bar', 'Two words & more'), 'https://metacpan.org/pod/Foo::Bar#Two%20words%20%26%20more');
+    assert.equal(registryLink(PERL.registry, 'Odd/Name#x'), 'https://metacpan.org/pod/Odd%2FName%23x');
+    assert.equal(registryLink(PERL.registry, 'Foo', 'new(): é!*'), 'https://metacpan.org/pod/Foo#new%28%29%3A%20%C3%A9%21%2A', 'as UTF-8, every character but A-Z a-z 0-9 - . _ ~');
+    const npm = manifestOf('javascript').registry;
+    assert.equal(registryLink(npm, '@scope/pkg'), 'https://www.npmjs.com/package/@scope/pkg');
+    assert.equal(registryLink(npm, 'lodash', 'x'), 'https://www.npmjs.com/package/lodash', 'no section template: the section is left out');
+    assert.equal(registryLink({ url: 'http://x/{name}' }, 'a'), null, 'only an https template');
+    assert.equal(registryLink({ url: 'javascript:{name}' }, 'a'), null);
+    assert.equal(registryLink(null, 'a'), null, 'no registry');
+    assert.equal(registryLink(PERL.registry, ''), null, 'no name');
 });
 
 test('sectionBlock: the block a section names, exactly, then but for case', () => {
@@ -514,12 +547,6 @@ test('codeClass: a code element keeps only a language-X class', () => {
         ['hljs language-js extra', 'language-js'], ['language-a language-b', 'language-a'],
         ['language-', null], ['language-perl"x', null], ['language-<b>', null], ['x', null], ['', null], [null, null], [undefined, null],
     ]) assert.equal(codeClass(value), want, String(value));
-});
-
-test('moduleUrl: a module on the web, at a section', () => {
-    assert.equal(moduleUrl('Foo::Bar'), 'https://metacpan.org/pod/Foo::Bar');
-    assert.equal(moduleUrl('Foo::Bar', 'Two words & more'), 'https://metacpan.org/pod/Foo::Bar#Two%20words%20%26%20more');
-    assert.equal(moduleUrl('Odd/Name#x'), 'https://metacpan.org/pod/Odd%2FName%23x');
 });
 
 test('viewedBlobs: the contents this reviewer has viewed, not others\' views', () => {
@@ -566,78 +593,22 @@ test('plainClick: only a plain left click is the page\'s to follow', () => {
     for (const k of ['ctrlKey', 'metaKey', 'shiftKey', 'altKey']) assert.equal(plainClick({ button: 0, [k]: true }), false, k);
 });
 
-test('moduleIndex: every name podModulePath gives, at once', () => {
+test('componentIndex: every name componentPath gives, at once, by the Perl rule', () => {
     const paths = ['README.md', 'lib/Foo.pm', 'lib/Foo/Bar.pm', 'lib/Foo/Bar.pod', 't/lib/Foo/Bar.pm', 'Bar.pm', 'x/Foo/Bar.pm', 'a/b/Q/R.pm', 'c/Q/R.pm', 'lib/X.pod', 'lib/Baz/Foo/Bar.pm', 'Top/Mod.pm'];
-    const index = moduleIndex(paths);
+    const index = componentIndex(PERL.components, paths);
     for (const name of ['Foo', 'Foo::Bar', 'Bar', 'lib::Foo::Bar', 'Q::R', 'R', 'X', 'Baz::Foo::Bar', 'Top::Mod', 'Mod', 'No::Such']) {
-        assert.equal(index.get(name) ?? null, podModulePath(name, paths), name);
+        assert.equal(index.get(name) ?? null, componentPath(PERL.components, name, paths), name);
     }
     assert.equal(index.get('Foo::Bar'), 'lib/Foo/Bar.pm');
     assert.equal(index.get('Bar'), 'Bar.pm', 'a bare name only where nothing is between it and its root');
-    assert.equal(moduleIndex(['lib/Foo/Bar.pm']).has('Bar'), false, 'not the last part of Foo::Bar');
+    assert.equal(componentIndex(PERL.components, ['lib/Foo/Bar.pm']).has('Bar'), false, 'not the last part of Foo::Bar');
     assert.equal(index.has('R'), false);
     assert.equal(index.has('Mod'), false);
     assert.equal(index.has('README'), false, 'only .pm and .pod files');
-    assert.equal(moduleIndex(null).size, 0, 'no tree');
+    assert.equal(componentIndex(PERL.components, null).size, 0, 'no tree');
 });
 
-// zones for a line: ' ' code, 's' each quoted stretch (quotes and qw() too),
-// 'c' from # on.
-function zonesOf(text) {
-    let z = '';
-    let quote = null;
-    for (let i = 0; i < text.length; i++) {
-        const c = text[i];
-        if (!quote && c === '#') return z + 'c'.repeat(text.length - i);
-        if (!quote && (c === "'" || c === '"')) { quote = c; z += 's'; continue }
-        if (!quote && text.startsWith('qw(', i)) { quote = ')'; z += 's'; continue }
-        if (quote && c === quote) { quote = null; z += 's'; continue }
-        z += quote ? 's' : ' ';
-    }
-    return z;
-}
-const refs = text => perlModuleRefs(text, zonesOf(text)).map(r => [r.name, r.kind, text.slice(r.start, r.end)]);
-
-test('perlModuleRefs: what use, no and require load', () => {
-    assert.deepEqual(refs('use Foo::Bar;'), [['Foo::Bar', 'use', 'Foo::Bar']]);
-    assert.deepEqual(refs('use List::Util qw(sum max);'), [['List::Util', 'use', 'List::Util']], 'imports are not modules');
-    assert.deepEqual(refs('no Moose;'), [['Moose', 'use', 'Moose']]);
-    assert.deepEqual(refs('    require Foo::Bar;'), [['Foo::Bar', 'use', 'Foo::Bar']]);
-    assert.deepEqual(refs('eval { require Foo; 1 } or die;'), [['Foo', 'use', 'Foo']], 'require in an expression');
-    assert.deepEqual(refs('BEGIN { use Foo 1.2; }'), [['Foo', 'use', 'Foo']], 'a version after the name');
-    for (const s of ['use strict;', 'use warnings;', 'use v5.36;', 'use 5.036;', 'use lib "lib";', 'use utf8;', 'use constant X => 1;', 'require 5.006;', 'require $file;', 'no warnings "once";']) {
-        assert.deepEqual(refs(s), [], s);
-    }
-    assert.deepEqual(refs('$obj->use(Foo)'), [], 'a method named use');
-    assert.deepEqual(refs('my $x = 1; use Foo;'), [['Foo', 'use', 'Foo']], 'after another statement');
-    assert.deepEqual(refs('print "use Foo";'), [], 'in a string');
-    assert.deepEqual(refs('# use Foo::Bar;'), [], 'in a comment');
-});
-
-test('perlModuleRefs: parent, base, extends and with lists', () => {
-    assert.deepEqual(refs("use parent -norequire, 'Foo::Base', \"Other\";"), [['Foo::Base', 'use', 'Foo::Base'], ['Other', 'use', 'Other']], 'options left out');
-    assert.deepEqual(refs('use base qw(Some::Base Another);'), [['Some::Base', 'use', 'Some::Base'], ['Another', 'use', 'Another']], 'qw() and not qw itself');
-    assert.deepEqual(refs("extends 'Moo::Base';"), [['Moo::Base', 'use', 'Moo::Base']]);
-    assert.deepEqual(refs("with 'Role::One', 'Role::Two';"), [['Role::One', 'use', 'Role::One'], ['Role::Two', 'use', 'Role::Two']]);
-    assert.deepEqual(refs("with 'R'; my $x = 'Not::This';"), [['R', 'use', 'R']], 'the list ends at its semicolon');
-    assert.deepEqual(refs("$self->with('Foo')"), [], 'a method named with');
-    assert.deepEqual(refs("use parent 'lower';"), [], 'nothing starting lowercase');
-});
-
-test('perlModuleRefs: qualified and class names in code', () => {
-    assert.deepEqual(refs("my $m = Foo::Bar->can('new');"), [['Foo::Bar', 'name', 'Foo::Bar']]);
-    assert.deepEqual(refs('Basket->new + Foo::Bar::thing(1)'), [['Basket', 'name', 'Basket'], ['Foo::Bar', 'name', 'Foo::Bar']], 'a function call names its package');
-    assert.deepEqual(refs('Foo::thing ()'), [['Foo', 'name', 'Foo']]);
-    assert.deepEqual(refs('my $k = Foo::Bar::Baz;'), [['Foo::Bar::Baz', 'name', 'Foo::Bar::Baz']]);
-    assert.deepEqual(refs("my $k = 'Foo::Bar'; # Foo::Bar"), [], 'not in a string or a comment');
-    assert.deepEqual(refs('package Foo::Bar; sub Foo::Bar::x {}'), [], 'not what package or sub declares');
-    assert.deepEqual(refs('$self->SUPER::new; utf8::upgrade($x); __PACKAGE__->x; $obj->Foo::Bar'), [], 'methods, lowercase packages, __PACKAGE__');
-    assert.deepEqual(refs('lc->x Foo -> y'), [['Foo', 'name', 'Foo']], 'a class name starts uppercase');
-    const zones = 'oooooooooooooooooooo';
-    assert.deepEqual(perlModuleRefs('$Foo::Bar::VERSION', zones.slice(0, 18)), [], 'variables are not looked into');
-});
-
-test('linkPerlModules: links in the text between tags, never in them', () => {
+test('linkRefs: a plugin\'s refs as links, in the text between tags, never in them', () => {
     const lines = splitHighlighted(hljs.highlight([
         'use Foo::Bar;',
         "use parent -norequire, 'Foo::Base';",
@@ -647,8 +618,8 @@ test('linkPerlModules: links in the text between tags, never in them', () => {
         'print "a & b <c>";',
     ].join('\n'), { language: 'perl', ignoreIllegals: true }).value);
     const inReview = new Set(['Foo::Bar']);
-    const resolve = (name, kind) => (inReview.has(name) ? { class: 'code-link', href: `#f=${name}` } : kind === 'use' ? { href: `https://x/${name}`, target: '_blank' } : null);
-    const out = lines.map(l => linkPerlModules(l, resolve));
+    const resolve = (name, how) => (inReview.has(name) ? { class: 'code-link', href: `#f=${name}` } : how === 'use' ? { href: `https://x/${name}`, target: '_blank' } : null);
+    const out = lines.map(l => linkRefs(l, perlPage.findRefs, resolve));
     out.forEach((l, i) => {
         assert.equal(unescape(stripTags(l)), unescape(stripTags(lines[i])), `line ${i + 1}: the text is unchanged`);
         assert.equal((l.match(/<a /g) || []).length, (l.match(/<\/a>/g) || []).length, `line ${i + 1}: balanced`);
@@ -659,11 +630,9 @@ test('linkPerlModules: links in the text between tags, never in them', () => {
     assert.equal(out[3], lines[3], 'a string and a comment');
     assert.equal((out[4].match(/<a /g) || []).length, 1, 'a name not in the review elsewhere is not linked');
     assert.equal(out[5], lines[5], 'entities');
-    assert.equal(linkPerlModules('use <span class="x">Foo</span>::Bar;', resolve), 'use <span class="x">Foo</span>::Bar;', 'a name split by a tag is not linked');
-    assert.equal(linkPerlModules('use Foo::Bar;', () => ({ href: '#f="x"&<' })), 'use <a href="#f=&quot;x&quot;&amp;&lt;">Foo::Bar</a>;', 'attributes escaped');
-});
-
-test('PERL_NAME_HINT: the quick test lines pass before a scan', () => {
-    for (const l of ['use Foo;', 'Foo::Bar', 'Foo-&gt;new', '  require X;', "with 'R';"]) assert.match(l, PERL_NAME_HINT, l);
-    for (const l of ['my $x = 1;', 'return $self;', 'sub user {']) assert.doesNotMatch(l, PERL_NAME_HINT, l);
+    assert.equal(linkRefs('use <span class="x">Foo</span>::Bar;', perlPage.findRefs, resolve), 'use <span class="x">Foo</span>::Bar;', 'a name split by a tag is not linked');
+    assert.equal(linkRefs('use Foo::Bar;', perlPage.findRefs, () => ({ href: '#f="x"&<' })), 'use <a href="#f=&quot;x&quot;&amp;&lt;">Foo::Bar</a>;', 'attributes escaped');
+    const odd = () => [{ start: 4, end: 7, name: 'Foo', how: 'use' }, { start: 5, end: 9, name: 'x', how: 'use' }, { start: 9, end: 99, name: 'y', how: 'use' }, { start: 'a', end: 2 }, null];
+    assert.equal(linkRefs('use Foo::Bar;', odd, () => ({ href: '#x' })), 'use <a href="#x">Foo</a>::Bar;', 'refs overlapping, outside the text or malformed are left out');
+    assert.equal(linkRefs('use Foo;', () => null, () => ({ href: '#x' })), 'use Foo;', 'no refs');
 });

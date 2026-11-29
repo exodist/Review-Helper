@@ -7,9 +7,10 @@ import { $, el, state, ui, go, review, shown, fileData, treeData, contentUrl, sw
 import {
     highlightChunks, changeRuns, splitRuns, fileSegments, escapeHtml, unifiedRows, splitRows, statusClass,
     DOC_PLACES, DOC_FORMS, DOC_ORDERS, docPlace, docForm, docStatus, groupUnits, arrangeGroups, dropDocGaps, docDiffRows, docText, blockAt,
-    podModulePath, sectionBlock, moduleUrl, moduleIndex, linkPerlModules, PERL_NAME_HINT, plainClick,
+    sectionBlock, linkRefs, plainClick,
 } from './logic.js';
 import { renderDocs, safeDocs } from './docs.js';
+import { highlighterOf, codeRefsOf, resolveName, registryUrlOf } from './plugins.js';
 import { decorate, listenLines, archivedToggle, fileFlags, blockComments, blockCommentButton, summaryNotes, scrollToJump } from './notes.js';
 
 // The changes shown as their diff, by file and revisions: a set of run
@@ -33,10 +34,11 @@ narrow.addEventListener('change', () => lastRoot && redrawView());
 let lastRoot = null;
 // The file shown, as /api/file gave it, for links in its documentation.
 let shownData = null;
-// The modules in the tree shown (logic.js moduleIndex), by the revisions
-// shown, built once for each.
-const moduleIndexes = new Map();
-let modules = new Map();
+// The paths of the files in the tree shown, by the revisions shown, one
+// list for each, which names in code and documentation resolve against
+// (plugins.js resolveName builds what it needs once per list).
+const pathLists = new Map();
+let treePaths = [];
 
 const STATUS = { A: 'added', D: 'deleted', M: 'changed', R: 'renamed' };
 
@@ -62,7 +64,7 @@ function arrive(moved) {
 
 export async function renderView(root) {
     lastRoot = root;
-    modules = modulesOf(root);
+    treePaths = pathsOf(root);
     const view = $('view');
     const moved = leaving();
     if (!state.path) {
@@ -189,19 +191,19 @@ function findFile(dir, path) {
     return dir.files.find(f => f.path === path) ?? dir.dirs.map(d => findFile(d, path)).find(Boolean) ?? null;
 }
 
-function modulesOf(root) {
+function pathsOf(root) {
     const { rev, base } = shown();
     const key = `${rev}|${base}`;
-    if (!moduleIndexes.has(key)) {
+    if (!pathLists.has(key)) {
         const paths = [];
         const walk = dir => {
             for (const f of dir.files) if (f.blob) paths.push(f.path);
             dir.dirs.forEach(walk);
         };
         walk(root);
-        moduleIndexes.set(key, moduleIndex(paths));
+        pathLists.set(key, paths);
     }
-    return moduleIndexes.get(key);
+    return pathLists.get(key);
 }
 
 // ---- no file: the commits shown ----
@@ -260,10 +262,12 @@ function fileBody(file, data) {
     const diffs = canDiff(file, data);
     const ctx = {
         data,
+        // The old side's path, for names its code and documentation hold.
+        oldPath: file.old_path ?? data.path,
         canDiff: diffs && !!data.old?.blob && !!data.blob,
         view: diffs && (file.status === 'D' || state.view === 'diff') ? 'diff' : 'file',
         newHtml: lines(data, data.kind, data.path),
-        oldHtml: diffs ? lines(data.old, data.old?.kind ?? data.kind, data.path) : [],
+        oldHtml: diffs ? lines(data.old, data.old?.kind ?? data.kind, file.old_path ?? data.path) : [],
         newLines: (data.content ?? '').split('\n'),
         oldLines: (data.old?.content ?? '').split('\n'),
     };
@@ -295,25 +299,28 @@ function fileBody(file, data) {
     return box;
 }
 
-// A side's lines as HTML, each block of its breakdown highlighted apart; in
-// Perl, module names are links (codeLink).
+// A side's lines as HTML, each block of its breakdown highlighted apart in
+// its plugin's highlighter; where the plugin's page module finds component
+// names (findRefs), they are links (codeLink).
 function lines(side, kind, path) {
     if (side?.content == null) return [];
-    const html = highlightChunks(hljs, side.content, kind, side.breakdown);
-    if (kind !== 'perl') return html;
-    const link = (name, how) => codeLink(name, how, path);
-    return html.map(l => (PERL_NAME_HINT.test(l) ? linkPerlModules(l, link) : l));
+    const html = highlightChunks(hljs, side.content, highlighterOf(kind), side.breakdown);
+    const refs = codeRefsOf(kind);
+    if (!refs) return html;
+    const link = (name, how) => codeLink(name, how, kind, path);
+    return html.map(l => (!refs.hint || refs.hint.test(l) ? linkRefs(l, refs.find, link) : l));
 }
 
-// A module name in code (logic.js perlModuleRefs) as a link: to its file
-// when the tree shown has it (but the file it is in); else, for one a
-// use, require, parent, base, extends or with names, to metacpan in a new
-// tab; else none. Not draggable, so a drag over one selects text.
-function codeLink(name, how, path) {
-    const to = modules.get(name);
+// A component name in code (a page module's findRefs) as a link: to its
+// file when the tree shown has it (plugins.js resolveName), but the file it
+// is in; else, for one the code loads (how 'use'), to its registry page in
+// a new tab; else none. Not draggable, so a drag over one selects text.
+function codeLink(name, how, kind, path) {
+    const to = resolveName(kind, name, treePaths, path);
     if (to) return to === path ? null : { class: 'code-link', href: viewHref({ path: to, block: null }), 'data-path': to, draggable: 'false' };
     if (how !== 'use') return null;
-    return { class: 'code-link', href: moduleUrl(name), target: '_blank', rel: 'noopener noreferrer', draggable: 'false' };
+    const url = registryUrlOf(kind, name, path);
+    return url ? { class: 'code-link', href: url, target: '_blank', rel: 'noopener noreferrer', draggable: 'false' } : null;
 }
 
 // A plain click on a module name in code opens its file here; any other
@@ -558,42 +565,46 @@ function isNewBlock(ctx, block) {
 function renderedDocs(ctx, block) {
     const isNew = isNewBlock(ctx, block);
     const side = isNew ? ctx.data : ctx.data.old;
-    const html = side.docs?.[block.name] ?? renderDocs(side.kind, docText(isNew ? ctx.newLines : ctx.oldLines, block));
-    return html == null ? null : safeDocs(html, side.kind, docTarget(ctx, side.kind));
+    const path = isNew ? ctx.data.path : ctx.oldPath;
+    const html = side.docs?.[block.name] ?? renderDocs(side.kind, docText(isNew ? ctx.newLines : ctx.oldLines, block), { path, block: block.name });
+    return html == null ? null : safeDocs(html, side.kind, docTarget(ctx, side.kind, path));
 }
 
 // ---- links in rendered documentation ----
 
-// Whether the page knows how to follow a link by name (data-ref) in the
-// documentation of a file of this kind. A name is resolved by the rules of
-// the plugin of the file holding the link (standards/PLUGINS.md, 6.4); the
-// page holds Perl's (podModulePath, moduleUrl) so far, and follows no
-// other plugin's names.
-function followsRefs(kind) {
-    return kind === 'perl';
-}
+// A link by name (data-ref) is resolved by the plugin of the file holding
+// it (standards/PLUGINS.md, 6.4): to a file of the tree shown by its page
+// module's resolve or its components rule, else to its registry
+// (plugins.js resolveName, registryUrlOf).
 
 // Where a link in the file's rendered documentation goes, for its href
-// (docs.js safeDocs): a module in the tree to its file (sectionHrefs adds
-// the block of its section once that file's breakdown is in), one not in
-// it to metacpan, a section of this file to its block.
-function docTarget(ctx, kind) {
+// (docs.js safeDocs): a component in the tree to its file (sectionHrefs
+// adds the block of its section once that file's breakdown is in), one not
+// in it to its registry, a section of this file to its block. kind and
+// path are the side's whose documentation holds the link.
+function docTarget(ctx, kind, path) {
     return ({ ref, section }) => {
         if (!ref) {
             const block = sectionBlock(ctx.data.breakdown, section) ?? sectionBlock(ctx.data.old?.breakdown, section);
             return block ? { href: viewHref({ block: block.name }) } : null;
         }
-        if (!followsRefs(kind)) return null;
-        const path = modules.get(ref);
-        return path ? { href: viewHref({ path, block: null }) } : { href: moduleUrl(ref, section), external: true };
+        const to = resolveName(kind, ref, treePaths, path);
+        if (to) return { href: viewHref({ path: to, block: null }) };
+        const url = registryUrlOf(kind, ref, path, section);
+        return url ? { href: url, external: true } : null;
     };
 }
 
-// The links to a module's section in the tree, with that block in their
+// The kind of the file shown, the side's whose documentation is shown.
+function shownKind(data) {
+    return data?.kind ?? data?.old?.kind ?? null;
+}
+
+// The links to a component's section in the tree, with that block in their
 // href.
 async function sectionHrefs(box) {
     for (const a of box.querySelectorAll('.rendered a.doc-link[data-ref][data-section][href^="#"]')) {
-        const path = modules.get(a.dataset.ref);
+        const path = resolveName(shownKind(shownData), a.dataset.ref, treePaths, shownData?.path);
         const file = path && findFile(lastRoot, path);
         if (!file) continue;
         const data = await fileData(path, file.old_path ?? null);
@@ -602,10 +613,11 @@ async function sectionHrefs(box) {
     }
 }
 
-// A link to documentation by name goes to that module's file in the
-// review's tree, at the block its section names when there is one; a
-// module not in the tree opens on the web, in a new tab. A section link
-// alone goes to the block of that name in the file shown, if any.
+// A link to documentation by name goes to that component's file in the
+// review's tree, at the block its section names when there is one; one
+// not in the tree opens at its registry, in a new tab, or is not followed
+// when the plugin has none. A section link alone goes to the block of that
+// name in the file shown, if any.
 async function followDocLink(a) {
     const { ref, section } = a.dataset;
     if (!ref) {
@@ -613,11 +625,12 @@ async function followDocLink(a) {
         if (block) go({ block: block.name });
         return;
     }
-    if (!followsRefs(shownData?.kind ?? shownData?.old?.kind)) return;
+    const kind = shownKind(shownData);
     const files = (await treeData()).files.filter(f => f.blob);
-    const path = podModulePath(ref, files.map(f => f.path));
+    const path = resolveName(kind, ref, treePaths, shownData?.path);
     if (!path) {
-        window.open(moduleUrl(ref, section), '_blank', 'noopener,noreferrer');
+        const url = registryUrlOf(kind, ref, shownData?.path, section);
+        if (url) window.open(url, '_blank', 'noopener,noreferrer');
         return;
     }
     const file = files.find(f => f.path === path);

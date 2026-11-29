@@ -238,11 +238,10 @@ kinds `image` and `text`. A backend picks it from the plugins it loaded:
 5. else `text`.
 
 [PLUGINS.md](PLUGINS.md) sections 4 and 7 say what each plugin claims and
-how plugins of different sets combine. The page and the reviews written so
-far depend on the kinds of the shipped plugins keeping their names: `perl`,
-`javascript`, `typescript`, `markdown`, `css`, `html`, `xml`, `shell`,
-`sql`, `json`, `yaml`, `ini`, `toml`, `python`, `ruby`, `go`, `rust`, `c`,
-`cpp`, `java`, `makefile`, `dockerfile` and `diff`.
+how plugins of different sets combine. The page depends on no kind's name:
+it takes how to highlight, render and link each kind's files from the
+plugin of that name in `GET /api/languages` ([PLUGINS.md](PLUGINS.md),
+section 6.5).
 
 ### `GET /api/content/REV/PATH`
 

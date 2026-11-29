@@ -4,9 +4,12 @@
   "title": "JavaScript",
   "highlighter": { "hljs": "javascript" },
   "units": { "qualifier": "." },
+  "registry": { "url": "https://www.npmjs.com/package/{name}", "keep": "@/" },
   "docs": [
     { "format": "jsdoc", "rendered_by": "page", "examples": "javascript" }
   ],
+  "page": "page.js",
+  "breakdowns": "breakdowns.md",
   "features": {
     "units": "provided",
     "qualified_names": "provided",
@@ -17,8 +20,8 @@
     "example_language": "not yet",
     "section_links": "not yet",
     "component_links": "not yet",
-    "registry": "not yet",
+    "registry": "provided",
     "web_links": "provided",
-    "code_links": "not yet"
+    "code_links": "provided"
   }
 }

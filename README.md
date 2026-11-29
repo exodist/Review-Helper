@@ -21,7 +21,8 @@ the HTTP API the page uses and the commands the agent skills
 run are all specified in `standards/`, so a backend in any language can
 serve the same page and run the same skills, checked by `conformance/`.
 The Perl code in `perl/` is the reference implementation, not the
-definition: see [Standards](#standards) and [Backends](#backends).
+definition: see [How it fits together](#how-it-fits-together) and
+[Extending it](#extending-it).
 
 ## Key ideas
 
@@ -100,32 +101,38 @@ Coming soon:
 - A central server, for organizations that want reviews kept in one place
   instead of on one-off servers
 
-## Standards
+## How it fits together
 
-The page, the review format and the skills do not depend on any one
-language. What a backend must do is written down in `standards/`:
+Review Helper is a few parts that meet at a written standard, so each can be
+replaced or added to on its own.
 
-| File | Defines |
-|---|---|
-| `FORMAT.md` | A review's files: what is reviewed, notes, discussion, seen marks, the guide, and the breakdowns of files |
-| `API.md` | The HTTP API between the review page and its server |
-| `CLI.md` | The `review-helper` commands the skills rely on, and how `review-helper` picks a backend |
+| Part | What it does | What exists |
+|---|---|---|
+| **The review page** (`ux/`) | The web app you review in. One page for everyone: it talks only to the HTTP API and knows nothing about the server behind it. | One, plain JavaScript, CSS and HTML |
+| **Backends** (`perl/`, `go/`) | Each is a pair: the web server that hosts the page and its HTTP API, and the `review-helper` command line the agents use. `bin/review-helper` runs whichever backend is installed (`REVIEW_HELPER_IMPL` picks one; `review-helper --which` lists them). | Perl, the reference implementation (a Plack app, the CPAN distribution `Review-Helper`); Go, a single binary |
+| **Language plugins** | What one language needs: which files are in it, how they are highlighted, how their documentation renders and links, and how an agent breaks a file into subs and their docs. | Specified and approved, not yet built (`standards/PLUGINS.md`); for now Perl, JavaScript and Markdown are built in, as `LANGUAGES.md` describes |
+| **Agent skills** (`skills/`) | Teach an agent to keep a review while it works, bring it up to date, review a whole project, and answer your comments, using the command line. | Four: `review-notes`, `review-build`, `review-project`, `review-feedback`, for Claude Code and Codex |
+| **The standard** (`standards/`) | The contract between them: a review's files (`FORMAT.md`), the command line (`CLI.md`), the HTTP API (`API.md`). | Version 2 |
+| **Conformance** (`conformance/`) | Checks any backend runs to show it meets the standard: the command line and API, and the page driven in a real browser. | Both backends pass them |
 
 Each standard has a required core. Implementations may add their own
 extensions; names starting `x-<impl>-` (commands) or `/api/x-<impl>/` (routes)
 are never used by the standard, so extensions there cannot collide with it.
 
-## Backends
+## Extending it
 
-`perl/` is the reference implementation: it reads and checks reviews,
-anchors notes and comments to git, and serves the page. It is a Perl 5.36
-Plack app, shipped as the CPAN distribution `Review-Helper`. The Go backend
-in `go/` is a second implementation, a single binary.
-
-Other backends can follow and be checked against `conformance/`.
-`review-helper` picks the backend named by `REVIEW_HELPER_IMPL`, or else the
-first one installed on your `PATH`; `review-helper --which` lists those it
-finds and marks the one it uses.
+- **A language plugin** is the thing you are most likely to want: teach
+  Review Helper a language it does not know yet, or more of one it half
+  knows. A plugin is files and small programs in any language, not backend
+  code, so it works with every backend. `LANGUAGES.md` lists the features a
+  language can have; `standards/PLUGINS.md` is the plugin format, still a
+  draft.
+- **A backend** in your own language, if neither Perl nor Go suits you:
+  implement `standards/`, serve `ux/` and ship `skills/`, and check it with
+  `conformance/`. Name its command `review-helper-<impl>` and
+  `review-helper` runs it.
+- **Skills** for another agent, or another way of working: they only use
+  the commands in `standards/CLI.md`.
 
 ## Install
 

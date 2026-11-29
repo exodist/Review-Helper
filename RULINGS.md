@@ -21,6 +21,173 @@ see `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-11-27 — Plugin conflicts and judgment calls go to the human
+
+**Ruling (owner): where language plugins conflict, or a choice is to be
+made between them, the tool does not decide by a rule of its own; it
+reports, the agent asks the human, and the human chooses, authorizes or
+declines.** Shown a draft that layered a repository plugin over a shipped
+one of the same name and settled precedence automatically, the owner:
+"this sounds like overcomplication. If there is a conflict, or a choice to
+be made ask the user, let them choose, if there are concerns let them
+authorize or decline. Layering or adding complex rules around this is
+overengineering". So (`standards/PLUGINS.md` sections 7.2 and 7.3.4):
+
+- The only precedence built in: a user plugin overrides the shipped set
+  (by name, whole, or by a claim), being a plugin the reviewer installed
+  deliberately; and two plugins of one set claiming the same thing both
+  lose the claim ("Language plugins").
+- A name found twice in the user set (its own directory and those
+  `REVIEW_HELPER_LANGUAGES` lists, which do not rank among themselves)
+  loads neither; it is reported, and the human removes or renames one.
+- A repository plugin with an installed plugin's name, or claiming what an
+  installed one claims, is a conflict: `review-helper languages` reports
+  it, the agent asks the human which to use, and `review-helper languages
+  choose` records the answer in the trust record (`trusted.json`, a
+  `choices` entry naming the repository, both plugins and their content
+  hashes), so it is asked once, and again when either plugin's content
+  changes. Until then the installed plugin is used and the server prints
+  that a choice is pending.
+- Plugins are never merged or layered: a chosen plugin is used as it is,
+  so a data-only repository plugin chosen over a shipped one runs nothing,
+  and `review-helper languages` shows that before the human chooses.
+
+Rules out automatic ranking between the repository set and installed
+plugins, and between the user set's directories. Revisit if reviewers find
+the questions too frequent for a common case (a shipped plugin upgrade
+asking again in every repository, say).
+
+## 2026-11-27 — Language plugins
+
+**Ruling (owner, answering the questions of the plugins draft): each
+reviewed language is a plugin, as `standards/PLUGINS.md` specifies;
+approved, not yet built (`PLANNED_TODO.md`).** A plugin is data
+(`files.json`, `language.json`), commands a backend runs and an ES module
+the page loads, never code linked into a backend, so every backend and the
+page load the same plugin. The owner's choices on the draft's questions:
+
+- **Links by name:** `<a data-ref="Name" data-section="...">` replaces
+  `data-pod` outright, with no alias, the standard being unreleased; a
+  name is resolved by the plugin of the file holding the link (its name to
+  file rule, then its registry).
+- **Page modules** are trusted as the page itself is, with no sandbox;
+  their output still passes the docs filter.
+- **Tree kinds:** `GET /api/tree` gives each file's `kind` (its plugin's
+  name); `#!` lines are read in one batch, only for files nothing else
+  matched.
+- **Commands:** `review-helper languages` (each plugin: name, set, claims,
+  conflicts, pending choices and load errors), `review-helper languages
+  path NAME`, `review-helper languages trust` and `review-helper languages
+  choose` (below, and "Plugin conflicts and judgment calls go to the
+  human") are required.
+- **JavaScript's registry** is npm; Node's built-in modules link to
+  nodejs.org by a rule in the JavaScript plugin; a user plugin may change
+  the registry.
+- **Render timeout:** 10 seconds a run by default; a manifest may ask for
+  up to 60. At the limit the command is stopped, no docs are sent (the page
+  shows source), and the server logs it.
+- **Claim conflicts:** two plugins of one set claiming the same thing both
+  lose that claim (those files fall back), both otherwise load, and the
+  conflict is reported by `review-helper languages` and on the server's
+  standard error; a conformance check keeps the shipped set free of them.
+  Languages sharing an extension (C and C++, `.h`) are two plugins sharing
+  code through `depends`; settling such a claim by content is a later
+  option, not specified.
+- **`depends`:** a plugin may depend on others and import their page
+  modules; one whose dependency is not loaded is refused and reported.
+- **`REVIEW_HELPER_LANGUAGES`:** a colon-separated list of extra plugin
+  directories, part of the user set; specified now, built after the core
+  loading.
+- **The render protocol** also sends the file's path in the repository and
+  the revision shown, never the repository's place on disk.
+- **POSIX:** plugins assume a POSIX system, as the rest of the tool does
+  (Windows through WSL); a later Windows version may let a manifest name a
+  command per platform.
+
+Revisit if plugin authors find the data form too narrow (a pattern in
+`files.json`, say), or a second backend cannot run plugins as specified.
+
+## 2026-11-27 — Repository plugins are opt-in and pinned
+
+**Ruling (owner): plugins load from the shipped set, the user set
+(`$XDG_CONFIG_HOME/review-helper/languages/`, overriding the shipped one),
+and the reviewed repository's own set (`.review-helper/languages/`), whose
+runnable parts are off by default.** Asked whether plugins should ever load
+from the reviewed repository, the owner: "B, however maybe we should have B
+off by default and turned on with a command line option to the server/cli.
+A person has to opt in if they want to use it, and an agent should ask the
+user, the agent can record a memory so it does not have to ask each time,
+but it should ask the first time for any repo if the user trusts the
+language plugin in the repo". Shown the rules that follow, the owner:
+"agree with all of that".
+
+- The repository's plugins are read from a trusted revision, by default
+  where the review starts on its base (the branch merged into), never from
+  the reviewed head or the working tree: a plugin the reviewed branch
+  changes is reviewed as code, not run.
+- Data parts (`files.json`, `language.json`, a grammar given as JSON) are
+  always used, with no opt-in. A repository plugin that conflicts with an
+  installed one (same name, or a shared claim) is used only if the human
+  chooses it ("Plugin conflicts and judgment calls go to the human").
+- Runnable parts (the render command, the page module, a grammar module,
+  the drafter, and breakdown guidance, which an agent follows as
+  instructions) load only when the server or command is started with
+  `--repo-languages` and the tool's trust record
+  (`$XDG_CONFIG_HOME/review-helper/trusted.json`) has an entry for this
+  repository (its root commits) and the plugin's content hash at that
+  revision. Any change to the plugin's content invalidates it, and the
+  human is asked again; `review-helper languages trust` records it.
+- An agent asks the human the first time for a repository, and on any
+  change, and may remember the answer in its own memory; only the human may
+  answer. The tool cannot prove a human did, which is accepted: an agent
+  with a shell can already run code, and the threat addressed is the
+  reviewed branch's author, handled by the trusted revision and the content
+  hash.
+- A shared server (`serve --listen`) loading runnable repository plugins
+  warns that their page modules run in every reviewer's browser.
+
+Rules out loading plugins from `reviews/`, and running a repository plugin
+without both the option and a matching trust entry. Revisit if the trusted
+revision proves wrong for a common workflow (reviews with no base, say).
+
+## 2026-11-27 — Rendered docs are filtered, unless turned off by whoever starts the server
+
+**Ruling (owner, asked whether rendered documentation should be filtered
+against an element and attribute allowlist, chose "a, but make it possible
+to turn it off on request."): rendered HTML is filtered in the backend and
+again in the page, against the allowlist in `standards/PLUGINS.md` section
+6.4, whoever rendered it.** A server option (`serve --raw-docs`) turns the
+filter off in the backend and, through a flag in `GET /api/review`, in the
+page, and the server prints a warning. Only whoever starts the server can
+turn it off: no plugin, environment variable or request can. The link
+rules (`data-ref`, `data-section`, an `http` or `https` `href`) stay
+enforced with the filter off. Revisit if reviewers routinely turn it off
+for a renderer whose output the allowlist mangles; widen the list instead.
+
+## 2026-11-27 — Renderers use existing tools where they exist
+
+**Ruling (owner, asked whether shipped plugins should render through
+existing tools or their own code): plugins shipped from this project's
+repository use an existing tool when one meets the need, configured rather
+than rewritten (Pod::Simple::XHTML for POD), and carry their own renderer
+only when none exists or none works; for any other plugin (the user set,
+the directories `REVIEW_HELPER_LANGUAGES` lists, the repository set) this,
+and every rule like it, is a recommendation, not a requirement.** The
+owner: "A is preferred, if sometihng already exists that meets the needs
+use it, but ok to write custom if none exists, and external providers can
+do whatever they prefer." and, asked how far that reaches: "The idea was
+to use pre-built tools for things like rendering docs from their base form
+to html where possible, only implemnt custom ones when no pre-built ones
+exist or will not work, third party extensions not included in the main
+git repo for this project are not bound by the same rules, for them it
+becomes a recommendation." The same holds for the rendered formats
+("Rendered documentation: POD, Markdown, JSDoc") and similar policy rules
+on how a plugin is made. Safety mechanisms are not policy and bind every
+plugin, wherever it comes from: the docs filter and its link rules, the
+repository set's trusted revision, opt-in and trust record, and the render
+timeout.
+Revisit if a shipped format needs a renderer no existing tool provides.
+
 ## 2026-11-27 — Page links are real links; Perl module names link
 
 **Ruling (owner, approving two page features): what takes the reader to
@@ -267,8 +434,16 @@ shape.
 ## 2026-11-25 — Rendered documentation: POD, Markdown, JSDoc
 
 **Ruling (owner): documentation shows rendered for POD, Markdown and JSDoc;
-any other format falls back to its source.** Revisit when another language's
-documentation is wanted rendered.
+any other format falls back to its source.** This binds the language
+plugins shipped from this project's repository. For third-party plugins
+(the user set, the directories `REVIEW_HELPER_LANGUAGES` lists, the
+repository set) it is a recommendation, not a requirement, and they may
+render any format; the owner, 2026-11-27: "third party extensions not
+included in the main git repo for this project are not bound by the same
+rules, for them it becomes a recommendation." Safety mechanisms are not
+policy: the docs filter, link rules, trust and opt-in, and render timeout
+still apply to every plugin ("Renderers use existing tools where they
+exist"). Revisit when another language's documentation is wanted rendered.
 
 ## 2026-11-25 — A review is a directory of plain files
 

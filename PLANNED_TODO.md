@@ -3,6 +3,31 @@
 Features and changes the owner has asked for but deferred. Each entry says
 when it is wanted. Remove an entry once it is built; git keeps the history.
 
+## Implement language plugins (`standards/PLUGINS.md`)
+
+Owner, 2026-11-27: the specification is approved (`RULINGS.md`, "Language
+plugins" and the rulings after it); building it is not yet scheduled.
+Outline, from the specification's section 10:
+
+- Loading in both backends: the shipped set (`languages/`), the user set,
+  and the repository set read from the trusted revision, with
+  `--repo-languages`, the trust record and `review-helper languages
+  trust`; claim conflicts, `depends`, load errors; `review-helper
+  languages` and `languages path`.
+- Kinds from plugins' `files.json` in `GET /api/file` and `GET /api/tree`;
+  `GET /api/languages` and `GET /languages/NAME/FILE`; `raw_docs` and
+  `serve --raw-docs`.
+- The render protocol runner (path and revision sent, the timeout) and the
+  backend filter; `data-ref` replacing `data-pod` in every backend and the
+  page at once.
+- First full plugins: Perl (POD through Pod::Simple::XHTML, its drafter and
+  breakdown guidance), JavaScript and TypeScript (TypeScript depending on
+  JavaScript; npm registry, Node built-ins to nodejs.org), Markdown. Every
+  other kind highlighted today becomes a minimal plugin.
+- The page's generic name to file, registry and code-link logic, loading
+  page modules; the conformance checks of section 11.
+- After the core loading: `REVIEW_HELPER_LANGUAGES`.
+
 ## `git rh`
 
 Owner, 2026-11-25: deferred until wanted. `git-review-helper` and `git-rh`

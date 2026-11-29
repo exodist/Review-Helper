@@ -66,6 +66,23 @@ while the agent works. Initial language targets are Perl, JavaScript, CSS,
 HTML and Markdown (including agent `.md` files). Every file is listed
 whatever its type; images are rendered.
 
+### The components
+
+Review Helper is a set of parts that meet at the standard, each replaceable
+or extended on its own:
+
+| Component | Role | Implementations |
+|---|---|---|
+| **The page** (`ux/`) | The web app the reviewer uses. One for every backend: it needs only the HTTP API (`standards/API.md`) and names no backend. | One |
+| **Backends** | Each is a pair from one code base: the server hosting the page and the HTTP API, and the `review-helper` command line (`standards/CLI.md`) the skills use. Both read and write a review's files (`standards/FORMAT.md`) and the repository. `bin/review-helper` is a dispatcher that runs one installed backend (`review-helper-<impl>`). | Perl (`perl/`, the reference) and Go (`go/`) |
+| **Language plugins** | Everything one reviewed language needs, in one place: which files are in it (extensions, names, `#!` interpreters), how the page highlights them, renders and links their documentation and links names in their code, how a backend renders their documentation with installed tools, and how an agent breaks a file into units (the drafter and its guidance). Language-neutral data and commands, so every backend and the page load the same plugin. | Specified and approved, not yet built (`standards/PLUGINS.md`); today Perl, JavaScript and Markdown are built into the page and the backends (`LANGUAGES.md`) |
+| **Skills** (`skills/`) | Teach an agent to keep a review, bring it up to date, review a project, and act on the discussion, using only the command line; for a language's breakdowns they defer to its plugin. | Four (section 8) |
+| **The standard** (`standards/`) | The contract between the components: a review's files, the command line, the HTTP API, and (once approved) the plugin format. | Version 2 |
+| **Conformance** (`conformance/`) | The checks every backend passes: the command line and API (`cli/`), and the page driven in a browser (`page-drive.mjs`) over a fixture review. | Run against both backends |
+
+Most additions are expected to be language plugins; a backend in another
+language is written to the standard and checked by conformance.
+
 ---
 
 ## 2. Reviews

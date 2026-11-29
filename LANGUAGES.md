@@ -9,6 +9,10 @@ Where this file and either disagree, they win: flag it. Owner decisions are
 in `RULINGS.md`. What is not decided is listed under "Open questions", not
 decided here.
 
+`standards/PLUGINS.md` (approved by the owner on 2026-11-27, not yet
+implemented) specifies how each language becomes a self-contained plugin
+providing these features. This file describes what is built today.
+
 ---
 
 ## 1. The principle
@@ -369,23 +373,33 @@ where it lands.
 
 ## 6. Open questions
 
-For the owner; nothing here is decided.
+For the owner. An item marked **Settled** is decided for language
+plugins (`standards/PLUGINS.md`, approved 2026-11-27) and waits on them
+being built; the rest is not decided. The numbers stay as they are, since
+`standards/PLUGINS.md` section 12 cites them.
 
-1. **Links by name for other languages.** The standard's link by name is
-   `data-pod`, and the page maps every such name by Perl's rule to a `.pm`
-   or `.pod` file, else metacpan. Should the page pick the rule and registry
-   by the file's kind, or should the link carry its language (a standard
-   change)?
-2. **JavaScript registry and name to file.** npm (`npmjs.com/package/X`),
-   a generated docs site (jsdocs.io), or a project's own docs? How does an
-   import specifier (relative path, package, subpath, `index.js`) map to a
-   file in the review?
+1. **Links by name for other languages. Settled:** `data-ref` replaces
+   `data-pod` outright, and a name is resolved by the plugin of the file
+   holding the link (its name to file rule, then its registry); the link
+   carries no language (`standards/PLUGINS.md` section 6.4).
+2. **JavaScript registry and name to file.** The registry is **settled**:
+   npm (`https://www.npmjs.com/package/X`), with Node's built-in modules
+   (`fs`, `node:path`) linking to Node's documentation by a rule in the
+   JavaScript plugin (`standards/PLUGINS.md` section 5.5). Still open: how
+   does an import specifier (relative path, package, subpath, `index.js`)
+   map to a file in the review?
 3. **Where to render.** Backends render only with installed tools; the page
    carries marked. For a new format (JSDoc beyond today's, Python
    docstrings, Go doc comments), is the page or the backend preferred?
-4. **The list of kinds.** The page branches on kind names, but the standard
-   gives no list; `logic.js` cites a FORMAT.md section, "File kind", that
-   does not exist. Should the kinds be in the standard?
+   Settled meanwhile: shipped plugins render with an existing tool when one
+   meets the need, and write their own only when none exists or none
+   works; for third-party plugins that is a recommendation
+   (`standards/PLUGINS.md` section 6.6).
+4. **The list of kinds. Settled:** kinds are plugin names plus the core
+   `image` and `text`, and `GET /api/languages` lists the loaded ones; the
+   standard needs no list (`standards/PLUGINS.md` section 12). Today the
+   page still branches on kind names, and `logic.js` cites a FORMAT.md
+   section, "File kind", that does not exist.
 5. **Markdown sections.** Should Markdown headings be units with `lines`
    (source, as now) or free-standing docs sections (rendered)? Should
    relative links and `#heading` links be followed?

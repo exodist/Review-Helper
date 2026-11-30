@@ -56,7 +56,10 @@ export function renderDocs(kind, text, where = {}) {
 // (see highlightExamples).
 export function safeDocs(html, kind, target = null) {
     const box = document.createElement('template');
-    box.content.append(DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true }));
+    // A <style> element would restyle the whole page, not just its docs (a
+    // reviewed branch could hide its own flags), so it goes; a style
+    // attribute stays, as it touches only its own element.
+    box.content.append(DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true, FORBID_TAGS: ['style'] }));
     for (const a of box.content.querySelectorAll('a')) {
         const link = docLink({ ref: a.getAttribute('data-ref'), section: a.getAttribute('data-section'), href: a.getAttribute('href') });
         for (const name of a.getAttributeNames()) a.removeAttribute(name);

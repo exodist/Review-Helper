@@ -285,6 +285,7 @@ const DIRTY_TEXT = 'Hostile documentation.\n\ncode\n';
 export const DIRTY_HTML = '<h2>Hostile</h2>'
     + '<p onclick="window.pwned=1">Kept <span style="white-space: nowrap;">on one line</span>, <em>em</em>.</p>'
     + '<script>window.pwned=1</script><img src="" alt="i" onerror="window.pwned=1">'
+    + '<style>.flag-icon, .docs-dot, .rendered { visibility: hidden }</style>'
     + '<iframe src="javascript:window.pwned=1"></iframe><form action="javascript:window.pwned=1"><button>b</button></form>'
     + '<a href="javascript:window.pwned=1" title="t">js</a>'
     + '<a href="https://example.com/h" target="_top" rel="opener">web</a>'

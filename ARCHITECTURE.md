@@ -359,7 +359,9 @@ wrote it; neither filters it. The page sanitizes all of it, whoever
 rendered it (`docs.js` `safeDocs`, `standards/PLUGINS.md` section 6.4):
 DOMPurify (vendored in `ux/js/dompurify/`) with its default
 configuration, which keeps ordinary formatting and removes scripts, event
-handlers and `javascript:` URLs, then the link rules below, and a code
+handlers and `javascript:` URLs, and with `<style>` elements removed too
+(their CSS would restyle the whole page, so a reviewed branch could hide
+its own flags), then the link rules below, and a code
 example keeps only its `language-X` class. That sanitizer is the only
 guard between a plugin's HTML and the page, so installing or trusting a
 plugin is an informed choice (`RULINGS.md`, "Rendered docs: the page

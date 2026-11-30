@@ -61,8 +61,9 @@ export const ui = {
 };
 
 // Files outside the review open when the review's tree was drawn this
-// session (the browser tab), which the review's tree shows too. Kept here as well, so a tab that cannot
-// store them still shows them until it reloads.
+// session (the browser tab), which the review's tree shows too. Kept here
+// as well, so a tab that cannot store them still shows them until it
+// reloads.
 const ALSO_KEY = 'review-helper.also';
 const also = (() => {
     try { return JSON.parse(sessionStorage.getItem(ALSO_KEY)) ?? [] }

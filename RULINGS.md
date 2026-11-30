@@ -35,11 +35,12 @@ black. A switch shows the whole repository instead, and the review's
 files are the default at every visit. A file outside them that is open
 when the review's tree is drawn (opened by a link or a URL, or still open
 on switching back from the whole repository) joins the tree for the rest
-of the session (the browser tab), with nothing to clear it. The server sends only the review's files unless the whole repository
-is asked for, so a large repository's page does not wait for every file.
-Rules out scoping the tree to the commits picked, which hides the rest of
-the change while reading one commit. Revisit if readers of long reviews
-find the uncolored files noise.
+of the session (the browser tab), with nothing to clear it. The server
+sends only the review's files unless the whole repository is asked for,
+so a large repository's page does not wait for every file. Rules out
+scoping the tree to the commits picked, which hides the rest of the
+change while reading one commit. Revisit if readers of long reviews find
+the uncolored files noise.
 
 ## 2026-11-27 — Plugin conflicts and judgment calls go to the human
 

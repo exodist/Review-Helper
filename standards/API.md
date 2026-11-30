@@ -157,17 +157,19 @@ page need not wait for all of them:
 - The **review's files** are those at `R` that any of the review's commits
   changed (a renamed file under its old name and its new), that a note's
   or a comment's anchor names, or that a guide step's target names, and
-  each path given as `also` (the page sends files outside them the reader
-  opened). A review with no `base` (a whole project) has no commits'
-  files among them, only those its records name and `also`.
-- With `B`, each has its `status` as above, and those deleted between
-  `B` and `R` are listed as above.
+  each path given as `also` (the page sends each file outside them that
+  was open when it drew the review's tree this session). A review with no `base` (a whole
+  project) has no commits' files among them, only those its records name
+  and `also`.
+- With `B`, each has its `status` as above, and a file deleted between `B`
+  and `R` is listed as above when it is one of the review's files, named
+  the same way though it is not at `R`.
 - `paths` is every file's path at `R`, sorted, so names in code and
   documentation resolve against the whole repository.
 
 Without `scope` there is no `scope` or `paths`. 400 for another `scope`,
-or for `also` without `scope=review`. An `also` path not at `R` is left
-out.
+or for `also` without `scope=review`. An `also` path not at `R`, and not
+deleted between `B` and `R`, is left out.
 
 ### `GET /api/file?rev=R&base=B&path=P&old_path=O`
 

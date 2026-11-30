@@ -112,6 +112,8 @@ test('GET /api/tree with scope=review gives only the review\'s files, and every 
         assert.equal(one.scope, 'review');
         assert.deepEqual(one.paths, all, 'every path at the revision');
         assert.ok(one.files.every(f => f.blob && f.kind), 'each with its blob and kind');
+        const deleted = ok(await get(url, `api/tree?rev=${second}&base=main&scope=review`), 'every commit');
+        assert.deepEqual(files(deleted).filter(([, st]) => st === 'D'), [['b.txt', 'D']], 'a file the review deleted is listed');
 
         const before = ok(await get(url, `api/tree?rev=${first}&scope=review&also=other.txt&also=${encodeURIComponent('caf\u00e9.txt')}&also=nowhere.txt`), 'an earlier revision');
         assert.deepEqual(files(before).map(([p]) => p), ['a.txt', 'caf\u00e9.txt', 'commented.txt', 'guided.txt', 'noted.txt', 'old.txt', 'other.txt'],

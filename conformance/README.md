@@ -79,9 +79,9 @@ answers ([API.md](../standards/API.md)):
 - `serve`: the URL it prints; `GET /api/review`, `/api/tree` (with
   `scope=review` and `also` too, for a review with a base and one
   without), `/api/file` and `/api/content` (a directory is 404, an unsafe
-  `old_path` 400); a broken review still loading (a `guide.json` or breakdown that does not
-  parse served as none); links in a Perl file's `docs`, when the server
-  sends them, only as the standard allows; the page and its assets; the
+  `old_path` 400); a broken review still loading (a `guide.json` or
+  breakdown that does not parse served as none); links in a Perl file's
+  `docs`, when the server sends them, only as the standard allows; the page and its assets; the
   local access layer's
   host check, JSON-only and same-origin POSTs; and `POST /api/comment`,
   `/api/comment/ID`, `/api/archive` and `/api/seen` (a note seen, a file

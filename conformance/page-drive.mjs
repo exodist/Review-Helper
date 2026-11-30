@@ -730,6 +730,7 @@ async function hostileDocs() {
         'a section link is the view\'s, never the plugin\'s href',
         'ordinary formatting stays: a span\'s style, emphasis',
         'a code example keeps only its language-X class, and is highlighted in it',
+        'a style element is gone, so the page keeps its look',
     ];
     const sent = await js(`fetch('api/review').then(r => r.json())
         .then(r => fetch('api/file?rev=' + r.target.head + '&path=' + encodeURIComponent(${S(DIRTY_FILE)}))).then(r => r.json())
@@ -755,6 +756,8 @@ async function hostileDocs() {
     check(names[5], await js(`(s => !!s && getComputedStyle(s).whiteSpace === 'nowrap' && s.textContent === 'on one line')(${q(box + ' span[style]')}) && !!${q(box + ' em')} && !!${q(box + ' h2')}`), html);
     const code = await js(`(c => c && [c.className, c.getAttributeNames().sort(), !!c.querySelector('.hljs-keyword, .hljs-variable')])(${q(box + ' pre code')})`);
     check(names[6], code?.[0] === 'language-perl hljs' && S(code[1]) === S(['class']) && code[2], code);
+    check(names[7], /<style/.test(sent) && !/<style/i.test(html) && !(await js(`document.querySelectorAll('#view style').length`))
+        && await js(`getComputedStyle(${q(box)}).visibility`) === 'visible', html);
 }
 
 // Links to views of the page (files, blocks, the summary, docs pointers,

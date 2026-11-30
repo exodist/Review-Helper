@@ -475,8 +475,10 @@ is an informed choice").
 **The page sanitizes everything.** `docs.js` `safeDocs` passes all
 rendered documentation, whoever rendered it (a backend's render command,
 the page's own Markdown and JSDoc, a `page.js`), through DOMPurify with
-its default configuration, vendored in `ux/js/dompurify/`, and then the
-link rules below. DOMPurify's defaults keep ordinary formatting (a
+its default configuration, vendored in `ux/js/dompurify/`, except that
+`<style>` elements are removed too (their CSS would apply to the whole
+page, letting reviewed content restyle or hide the review around it), and
+then the link rules below. DOMPurify's defaults keep ordinary formatting (a
 `span` with its `style` among it, so POD's `S<>` keeps its text on one
 line) and remove scripts, event handlers and `javascript:` URLs. After
 it, a `code` element keeps only a `class="language-X"` (X made only of

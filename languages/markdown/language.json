@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "name": "markdown",
+  "title": "Markdown",
+  "highlighter": { "hljs": "markdown" },
+  "docs": [
+    { "format": "markdown", "rendered_by": "page", "examples": null }
+  ],
+  "page": "page.js",
+  "breakdowns": "breakdowns.md",
+  "features": {
+    "units": "provided",
+    "qualified_names": { "omitted": "Markdown has no namespaces to qualify a heading by" },
+    "test_units": { "omitted": "Markdown holds no tests" },
+    "unit_docs": "provided",
+    "drafter": "provided",
+    "docs_rendering": "provided",
+    "example_language": "provided",
+    "section_links": "not yet",
+    "component_links": "not yet",
+    "registry": { "omitted": "Markdown names no components" },
+    "web_links": "provided",
+    "code_links": { "omitted": "Markdown holds no code to link from" }
+  }
+}

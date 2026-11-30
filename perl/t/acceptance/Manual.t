@@ -41,6 +41,7 @@ subtest 'sections' => sub {
             'WHERE REVIEWS LIVE',
             'REVIEWING A WHOLE PROJECT',
             'COMMANDS',
+            'LANGUAGE PLUGINS',
             'THE REVIEW FORMAT',
             'SOURCE',
             'MAINTAINERS',
@@ -80,14 +81,21 @@ subtest "every command's options are documented" => sub {
         # `review-helper REVIEW` runs serve, so it lists serve's options too.
         push @usages => ($section =~ m/^=item (review-helper REVIEW\b.*)$/m)[0] // '' if $command eq 'serve';
 
+        # A command with forms (languages, languages path, ...) lists each
+        # option in the forms that take it.
+        for my $option (@options) {
+            ok((grep { m/--\Q$option\E(?![\w-])/ } @usages), "'--$option' is in a 'review-helper $command' entry under COMMANDS");
+        }
+        my %known = map { ($_ => 1) } @options;
         for my $usage (@usages) {
             my ($entry) = $usage =~ m/\Areview-helper ([\w-]+(?: [a-z][\w-]*)?)/;
-            for my $option (@options) {
-                like($usage, qr/--\Q$option\E(?![\w-])/, "'--$option' is in the 'review-helper $entry' entry under COMMANDS");
-            }
-            my %known = map { ($_ => 1) } @options;
             for my $option ($usage =~ m/--([\w-]+)/g) {
                 ok($known{$option}, "'--$option' in the 'review-helper $entry' entry is an option it takes");
+            }
+        }
+        if ($command eq 'serve') {
+            for my $usage (@usages) {
+                like($usage, qr/--\Q$_\E(?![\w-])/, "'--$_' is in the '$usage' entry") for @options;
             }
         }
     }

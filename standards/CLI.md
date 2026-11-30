@@ -125,10 +125,21 @@ Every implementation provides these, with these options and this output.
     in the first 8000 bytes) and images ([API.md](API.md), `GET /api/file`)
     are not counted. Y is how many of those X have no breakdown.
 
-- `serve REVIEW`, and `REVIEW` alone (any first argument that is not a command)
+- `serve REVIEW [--repo-languages] [--repo-languages-rev R]`, and `REVIEW` alone (any first argument that is not a command)
 
     Does: Serve the review page and the HTTP API ([API.md](API.md)) for
-    `REVIEW` until stopped.
+    `REVIEW` until stopped. It loads the language plugins once, when it
+    starts ([PLUGINS.md](PLUGINS.md), section 7): the shipped set, the user
+    set and the repository set, read from where the review starts on its
+    base, or from R with `--repo-languages-rev`. `--repo-languages` loads
+    the runnable parts of the repository plugins the trust record trusts
+    (section 7.3.2); no environment variable sets it. When it starts
+    serving it prints on standard error each load error, claim conflict
+    and pending choice the plugins have, and each render command that
+    cannot run there (with why); listening beyond this machine with
+    runnable repository plugins loaded, a warning that their page modules
+    run in the browser of every reviewer of the server and their render
+    commands on its machine (section 7.3.6).
 
     Prints: The page's URL, as its first line.
 
@@ -138,6 +149,100 @@ Every implementation provides these, with these options and this output.
     per skill.
 
     Prints: Their directory.
+
+- `languages [REVIEW] [--repo-languages-rev R] [--repo-languages]`
+
+    Does: List every language plugin found ([PLUGINS.md](PLUGINS.md)),
+    loaded or not: the shipped set, the user set
+    (`$XDG_CONFIG_HOME/review-helper/languages/`, or
+    `~/.config/review-helper/languages/` when `XDG_CONFIG_HOME` is unset or
+    not an absolute path, then each directory `REVIEW_HELPER_LANGUAGES`
+    lists, colon-separated) and the repository set. The repository set
+    (`.review-helper/languages/` in the reviewed repository) is read with
+    `REVIEW` from where the review starts on its base (none for a review
+    with no `base`, or whose start is the empty revision), or from R with
+    `--repo-languages-rev`; with neither it is not read, and the command
+    runs anywhere, in a repository or not. `--repo-languages` reports
+    runnable parts as `serve --repo-languages` would load them.
+
+    Prints: For each plugin, sorted by name and then the user set, the
+    repository set and the shipped set in that order, a line
+    `<name> <set> <title>` (`<name> <set>` when its `language.json` gives
+    no title, or was not read), then lines starting with two spaces, in
+    this order:
+
+    - `claims: <claim> ...`, the claims it keeps once the sets are
+      combined, its extensions, then its names, then its interpreters, each
+      as `files.json` lists them, an interpreter written `#!<name>`; no
+      line when it keeps none (a plugin not used keeps none);
+    - `replaces: <name> <set>` when it replaces a plugin whole: a user
+      plugin replacing the shipped one of its name, or a repository plugin
+      the human chose over the installed plugin of its name;
+    - for a repository plugin, `hash: <hash>`, its content hash at the
+      trusted revision ([PLUGINS.md](PLUGINS.md), section 7.3.3), which
+      `languages trust` and `languages choose` take; none for one holding
+      a symbolic link or a submodule, which is not read;
+    - for a repository plugin whose manifest names runnable parts,
+      `trust: trusted` or `trust: untrusted` (whether the trust record
+      trusts it at that hash), then `runs: yes` or `runs: no` (whether its
+      runnable parts load: `--repo-languages` given, trusted, and the
+      plugin used);
+    - `conflict: <claim> also claimed by <name>`, for each claim it shares
+      with another plugin of its set, which both lose;
+    - `conflict: also in <directory>`, for a name found twice in the user
+      set, neither loaded;
+    - `against: <name> <set> <hash> <what>` for each plugin of the other
+      side it conflicts with ([PLUGINS.md](PLUGINS.md), section 7.3.4): on
+      a repository plugin each installed plugin, on an installed plugin
+      each repository plugin; `<what>` is `name` when they have the same
+      name, else the claims they share;
+    - for a repository plugin in conflict, `choice: pending` (not used,
+      the installed plugins are), `choice: repository` (used) or
+      `choice: installed` (not used);
+    - `problem: <message>`, for each load error (the plugin is not loaded),
+      a render command that cannot run (with why), a render `timeout` above
+      60, or a highlighter name the page does not ship.
+
+- `languages path NAME [REVIEW] [--repo-languages-rev R] [--repo-languages]`
+
+    Does: Find the directory on disk of the loaded plugin `NAME`, the
+    repository set read as for `languages`. For a repository plugin, only
+    when its runnable parts load, the directory being the implementation's
+    copy of it at the trusted revision. A name no loaded plugin has, or a
+    repository plugin whose runnable parts do not load, is an error (exit
+    1).
+
+    Prints: The directory.
+
+- `languages trust NAME --hash H [REVIEW] [--repo-languages-rev R]`
+
+    Does: Record in the trust record
+    (`$XDG_CONFIG_HOME/review-helper/trusted.json`, [PLUGINS.md](PLUGINS.md)
+    section 7.3.3) that the human trusts repository plugin `NAME` at
+    content hash H, for this repository (its root commits reachable from
+    the trusted revision). The repository set is read as for `languages`;
+    H must be the plugin's hash there. No trusted revision, a plugin not in
+    the repository set (or holding a symbolic link or a submodule), another
+    hash, `--hash` missing, or a trust record that does not parse, is an
+    error (exit 1), writing nothing. An entry for the same repository,
+    plugin and hash is replaced; fields and entries the implementation
+    does not know are kept, and the file is replaced whole, by a rename.
+
+    Prints: `trusted <name> <hash>`.
+
+- `languages choose NAME --use repository|installed --hash H [REVIEW] [--repo-languages-rev R]`
+
+    Does: Record in the trust record the human's answer for repository
+    plugin `NAME`, which conflicts with installed plugins: the entry names
+    them with their sets and current content hashes. The repository set is
+    read as for `languages`; H must be the plugin's hash there. No trusted
+    revision, a plugin not in the repository set or in conflict with none,
+    another hash, `--hash` missing, `--use` missing or another value, or a
+    trust record that does not parse, is an error (exit 1), writing
+    nothing. A choice already recorded for the same repository, plugin and
+    hash is replaced; the file is written as for `languages trust`.
+
+    Prints: `chose <use> for <name> <hash>`.
 
 - `version`
 

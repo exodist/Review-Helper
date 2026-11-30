@@ -9,7 +9,8 @@ requires qw{
     find root main_root user
     resolve empty_revision has_revision merge_base revisions parents revision_info
     range_changes range_diff
-    file file_id files has_blob blob hash_file
+    file file_id files has_blob blob blob_heads hash_file
+    roots tree
 };
 
 # Git is the only implementation; another would be tried here in turn.
@@ -186,6 +187,24 @@ True when the repository holds content with that id.
 =item $bytes = $vcs->blob($id)
 
 The content with that id. Croaks when there is none.
+
+=item $heads = $vcs->blob_heads(\@ids, $length)
+
+The first C<$length> bytes of each content, by id, read in one run of the
+VCS; an id naming no content is left out.
+
+=item $roots = $vcs->roots($rev)
+
+The root revisions (with no parent) reachable from C<$rev>, as full ids in
+code-point order: the repository's identity in the trust record
+(F<standards/PLUGINS.md>, section 7.3.3).
+
+=item $items = $vcs->tree($rev, $dir)
+
+Every entry under directory C<$dir> at C<$rev>, recursively, as hashrefs
+C<< {path, mode, id} >>: C<mode> is C<100644> or C<100755> for a file,
+C<120000> for a symbolic link and C<160000> for a submodule. Empty when
+nothing is there.
 
 =item $id = $vcs->hash_file($path)
 

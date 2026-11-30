@@ -1,0 +1,19 @@
+{
+  "extensions": [
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".ksh",
+    ".bashrc",
+    ".zshrc",
+    ".bash_profile"
+  ],
+  "interpreters": [
+    "sh",
+    "bash",
+    "zsh",
+    "ksh",
+    "dash",
+    "ash"
+  ]
+}

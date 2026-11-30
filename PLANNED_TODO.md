@@ -3,6 +3,18 @@
 Features and changes the owner has asked for but deferred. Each entry says
 when it is wanted. Remove an entry once it is built; git keeps the history.
 
+## Language plugins: per-plugin fixture checks, and later work
+
+Owner, 2026-11-27: the plugin specification is approved and built
+(`standards/PLUGINS.md`, its status table). Not built yet:
+
+- The rest of section 11's conformance checks: each plugin's `fixtures/`
+  other than `render/` (`recognize.json`, `files/`, `page.json`,
+  `links.json`), run generically for every plugin a backend loads.
+- Section 13, possible later work the owner noted, not specified:
+  claims settled by a file's content (C and C++ sharing `.h`), and a
+  manifest naming a command per platform for a native Windows version.
+
 ## `git rh`
 
 Owner, 2026-11-25: deferred until wanted. `git-review-helper` and `git-rh`

@@ -1,0 +1,5 @@
+=head1 NAME
+
+Foo - says I<hi>, B<loud>, C<code>, F<file> and E<gt>.
+
+=cut

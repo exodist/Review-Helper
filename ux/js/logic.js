@@ -4,19 +4,6 @@ export function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
-// The highlight.js language for each file kind (`kind` in GET /api/file,
-// standards/API.md); kinds not here (text, and any the page does not know)
-// are plain.
-const LANG = {
-    perl: 'perl', javascript: 'javascript', typescript: 'typescript', css: 'css', html: 'xml', xml: 'xml', markdown: 'markdown',
-    shell: 'bash', sql: 'sql', json: 'json', yaml: 'yaml', ini: 'ini', toml: 'ini', python: 'python', ruby: 'ruby', go: 'go',
-    rust: 'rust', c: 'c', cpp: 'cpp', java: 'java', makefile: 'makefile', dockerfile: 'dockerfile', diff: 'diff',
-};
-
-export function langForKind(kind) {
-    return Object.hasOwn(LANG, kind) ? LANG[kind] : null;
-}
-
 // Split highlighter output into one HTML string per source line. A span that
 // crosses a newline is closed at the end of the line and reopened on the next,
 // so every line is balanced on its own.
@@ -48,16 +35,18 @@ export function splitHighlighted(html) {
     return lines;
 }
 
-// Highlight a whole file once and return its lines as HTML; lines[0] is line 1.
-export function highlightLines(hljs, text, kind) {
+// Highlight a whole file once and return its lines as HTML; lines[0] is
+// line 1. lang is the highlight.js language (the file's plugin's
+// highlighter, plugins.js highlighterOf); null, or one hljs does not
+// have, is plain.
+export function highlightLines(hljs, text, lang) {
     if (text.endsWith('\n')) text = text.slice(0, -1);
-    return highlightText(hljs, text, kind);
+    return highlightText(hljs, text, lang);
 }
 
 // Text's lines as HTML, a last empty line kept.
-function highlightText(hljs, text, kind) {
-    const lang = langForKind(kind);
-    if (!lang || !hljs) return text.split('\n').map(escapeHtml);
+function highlightText(hljs, text, lang) {
+    if (!lang || !hljs?.getLanguage(lang)) return text.split('\n').map(escapeHtml);
     return splitHighlighted(hljs.highlight(text, { language: lang, ignoreIllegals: true }).value);
 }
 
@@ -547,25 +536,6 @@ export function docText(lines, block) {
     return (block?.doc_lines ?? []).map(([a, z]) => lines.slice(a - 1, z).join('\n')).join('\n');
 }
 
-// A JSDoc comment as Markdown: the comment's markers gone, and each tag a
-// list item with its name in bold.
-export function jsdocToMarkdown(text) {
-    const lines = String(text).replace(/^\s*\/\*\*?/, '').replace(/\*\/\s*$/, '').split('\n').map(l => l.replace(/^\s*\* ?/, ''));
-    const out = [];
-    let tags = false;
-    for (const line of lines) {
-        const m = /^@(\w+)\s*(.*)$/.exec(line);
-        if (m) {
-            if (!tags) out.push('');
-            tags = true;
-            out.push(`- **@${m[1]}** ${m[2]}`);
-        }
-        else if (tags && line.trim()) out[out.length - 1] += ' ' + line.trim();
-        else out.push(line);
-    }
-    return out.join('\n').trim();
-}
-
 // The stretches of a file of count lines that are highlighted apart, so a
 // quote left open in one (an apostrophe in documentation) cannot color the
 // next: each range of a block's code or documentation, and each stretch
@@ -583,11 +553,11 @@ export function chunkRanges(count, blocks) {
 }
 
 // A file's lines as HTML, each chunk (chunkRanges) highlighted on its own.
-export function highlightChunks(hljs, text, kind, blocks) {
+export function highlightChunks(hljs, text, lang, blocks) {
     if (text.endsWith('\n')) text = text.slice(0, -1);
     const lines = text.split('\n');
-    if (!(blocks ?? []).length) return highlightLines(hljs, text, kind);
-    return chunkRanges(lines.length, blocks).flatMap(([a, z]) => highlightText(hljs, lines.slice(a - 1, z).join('\n'), kind));
+    if (!(blocks ?? []).length) return highlightLines(hljs, text, lang);
+    return chunkRanges(lines.length, blocks).flatMap(([a, z]) => highlightText(hljs, lines.slice(a - 1, z).join('\n'), lang));
 }
 
 // Change runs split where they join different blocks: git pairs any removed
@@ -644,34 +614,122 @@ export function webLink(href) {
     return /^https?:\/\//i.test(String(href ?? ''));
 }
 
-// Whether a path ending in a module's file (Foo/Bar.pm for Foo::Bar) is
-// that module's: the file at the top of the repository, or under a
-// directory whose name does not start with a capital (lib/, t/lib/, x/),
-// so lib/Foo/Bar.pm is Foo::Bar's file, not Bar's.
-function moduleRoot(prefix) {
-    return prefix === '' || (prefix.endsWith('/') && !/^[A-Z]/.test(prefix.slice(0, -1).split('/').at(-1)));
+// ---- the link rules of rendered documentation (standards/API.md, docs) ----
+
+// What a link of rendered documentation is, from its data-ref, data-section
+// and href (after the sanitizer): { ref, section } a link the view follows,
+// by name to a component (ref, with section when one is named) or to a
+// section of the same document; { href } a web link, http or https only;
+// null any other link, shown only as its text. Absent and empty values are
+// null.
+export function docLink({ ref = null, section = null, href = null } = {}) {
+    ref ||= null;
+    section ||= null;
+    if (ref || section) return { ref, section };
+    return webLink(href) ? { href } : null;
 }
 
-// The file of the review's tree a module's documentation is in, by name
-// (Foo::Bar is Foo/Bar.pm or Foo/Bar.pod under a root, moduleRoot): a .pm
-// before a .pod, then a path under lib/, then the shortest. Null when none
-// is.
-export function podModulePath(module, paths) {
-    if (!module) return null;
-    const rel = String(module).split('::').join('/');
-    const ends = [rel + '.pm', rel + '.pod'];
-    const fits = (paths ?? []).filter(p => ends.some(e => p.endsWith(e) && moduleRoot(p.slice(0, p.length - e.length))));
-    fits.sort(byModuleRank);
-    return fits[0] ?? null;
+// The class a code element of rendered documentation keeps: its first
+// language-X, X made only of letters, digits, _, +, #, . and -, which names
+// an example's language for highlighting; null when it has none.
+export function codeClass(value) {
+    return String(value ?? '').split(/\s+/).find(c => /^language-[A-Za-z0-9_+#.-]+$/.test(c)) ?? null;
 }
 
-function moduleRank(p) {
-    return [p.endsWith('.pm') ? 0 : 1, p.startsWith('lib/') || p.includes('/lib/') ? 0 : 1, p.length];
+// ---- name to file, and the registry (standards/PLUGINS.md, 5.4, 5.5) ----
+
+// Code-point order of two strings.
+function byCodePoint(a, b) {
+    const x = [...a];
+    const y = [...b];
+    for (let i = 0; i < Math.min(x.length, y.length); i++) {
+        if (x[i] !== y[i]) return x[i].codePointAt(0) - y[i].codePointAt(0);
+    }
+    return x.length - y.length;
 }
 
-function byModuleRank(a, b) {
-    const [x, y] = [moduleRank(a), moduleRank(b)];
-    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || (a < b ? -1 : a > b ? 1 : 0);
+// Whether a name's first segment may start after the directories before
+// it (dirs, a list of names) by a components rule's roots: 'any'
+// anywhere; 'lowercase' at the top or after a directory whose name does
+// not start with an ASCII capital; a list of directory paths, right under
+// one of them.
+function rootFits(roots, dirs) {
+    if (roots === 'any') return true;
+    if (roots === 'lowercase') return !dirs.length || !/^[A-Z]/.test(dirs.at(-1));
+    if (Array.isArray(roots)) return roots.some(r => String(r).replace(/^\/+|\/+$/g, '') === dirs.join('/'));
+    return false;
+}
+
+// Every name the review's paths answer to by a plugin's components rule
+// ({ separator, extensions, roots, prefer_under }), each to its file, as a
+// Map: a path with one of the extensions (the end of its name, compared
+// exactly) left out, its segments from a root to the end joined by the
+// separator. When several paths answer to one name, the first by: the
+// extension's place in the rule, then a path under a prefer_under
+// directory, then the shorter path, then code-point order. Perl's rule
+// makes lib/Foo/Bar.pm Foo::Bar's and lib::Foo::Bar's file, not Bar's.
+export function componentIndex(rule, paths) {
+    const index = new Map();
+    const sep = rule?.separator;
+    const exts = Array.isArray(rule?.extensions) ? rule.extensions.filter(e => typeof e === 'string' && e) : [];
+    if (typeof sep !== 'string' || !sep || !exts.length) return index;
+    const prefer = new Set(Array.isArray(rule.prefer_under) ? rule.prefer_under : []);
+    const rank = new Map();
+    const before = (a, b) => {
+        const [x, y] = [rank.get(a), rank.get(b)];
+        return x[0] - y[0] || x[1] - y[1] || a.length - b.length || byCodePoint(a, b);
+    };
+    for (const p of paths ?? []) {
+        exts.forEach((ext, place) => {
+            if (!p.endsWith(ext) || p.length === ext.length) return;
+            const parts = p.slice(0, -ext.length).split('/');
+            if (parts.some(s => s === '')) return;
+            const key = `${place}\0${p}`;
+            rank.set(key, [place, parts.slice(0, -1).some(d => prefer.has(d)) ? 0 : 1]);
+            for (let i = parts.length - 1; i >= 0; i--) {
+                if (!rootFits(rule.roots, parts.slice(0, i))) continue;
+                const name = parts.slice(i).join(sep);
+                const had = index.get(name);
+                if (!had || before(key, had) < 0) index.set(name, key);
+            }
+        });
+    }
+    for (const [name, key] of index) index.set(name, key.slice(key.indexOf('\0') + 1));
+    return index;
+}
+
+// The file of the review's paths a name answers to by a components rule
+// (componentIndex), or null.
+export function componentPath(rule, name, paths) {
+    if (!name) return null;
+    return componentIndex(rule, paths).get(String(name)) ?? null;
+}
+
+// A name percent-encoded as a registry URL wants it: every character but
+// ASCII letters, digits, -, ., _, ~ and those in keep, as UTF-8.
+function registryEncode(value, keep) {
+    let out = '';
+    for (const ch of String(value)) {
+        if (/^[A-Za-z0-9._~-]$/.test(ch) || keep.includes(ch)) out += ch;
+        else {
+            for (const b of new TextEncoder().encode(ch)) out += '%' + b.toString(16).toUpperCase().padStart(2, '0');
+        }
+    }
+    return out;
+}
+
+// A component's documentation at a plugin's registry ({ url, section,
+// keep }): url with {name} the name percent-encoded (registryEncode, keep
+// left as they are), and when a section is named and the registry has a
+// section template, that appended, {section} encoded without keep. Null
+// when the registry has no https url template or no name is given.
+export function registryLink(registry, name, section = null) {
+    const url = registry?.url;
+    if (typeof url !== 'string' || !/^https:\/\//i.test(url) || !name) return null;
+    const keep = typeof registry.keep === 'string' ? registry.keep : '';
+    let out = url.replaceAll('{name}', registryEncode(name, keep));
+    if (section && typeof registry.section === 'string') out += registry.section.replaceAll('{section}', registryEncode(section, ''));
+    return out;
 }
 
 // The block a link's section names: the one of that name, else the first
@@ -681,12 +739,6 @@ export function sectionBlock(blocks, section) {
     const list = blocks ?? [];
     const lower = section.toLowerCase();
     return list.find(b => b.name === section) ?? list.find(b => String(b.name).toLowerCase() === lower) ?? null;
-}
-
-// A module's documentation on the web, at the section when one is named.
-export function moduleUrl(module, section) {
-    const page = 'https://metacpan.org/pod/' + encodeURIComponent(module).replace(/%3A/g, ':');
-    return section ? page + '#' + encodeURIComponent(section) : page;
 }
 
 // ---- the guide and the flag walk ----
@@ -801,106 +853,6 @@ export function plainClick(e) {
     return (e.button ?? 0) === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
 }
 
-// The module names a review's files hold, each to podModulePath's choice
-// for it, as a Map from name to path, built at once: every name a path's
-// last segments give under a root (lib/Foo/Bar.pm gives Foo::Bar, and
-// lib::Foo::Bar from the top, but not Bar).
-export function moduleIndex(paths) {
-    const index = new Map();
-    for (const p of paths ?? []) {
-        const m = /^(.*)\.(?:pm|pod)$/.exec(p);
-        if (!m) continue;
-        const parts = m[1].split('/');
-        for (let i = parts.length - 1; i >= 0; i--) {
-            if (i > 0 && /^[A-Z]/.test(parts[i - 1])) continue;
-            const name = parts.slice(i).join('::');
-            if (!index.has(name) || byModuleRank(p, index.get(name)) < 0) index.set(name, p);
-        }
-    }
-    return index;
-}
-
-// A quick test a line of highlighted Perl must pass to hold a module name
-// worth linking.
-export const PERL_NAME_HINT = /::|-&gt;|\b(?:use|no|require|extends|with)\b/;
-
-const NAME = '[A-Za-z_]\\w*(?:::\\w+)*';
-// Names in a list after use parent, use base, extends or with: quoted or in
-// qw(), that is in a string; options (-norequire) and the quote operators
-// themselves left out.
-function listNames(text, zones, from, out) {
-    let end = from;
-    while (end < text.length && !(text[end] === ';' && zones[end] === ' ')) end++;
-    const re = new RegExp(`-?${NAME}`, 'g');
-    re.lastIndex = from;
-    let m;
-    while ((m = re.exec(text)) && m.index < end) {
-        if (zones[m.index] !== 's' || m[0].startsWith('-') || /^[a-z]/.test(m[0])) continue;
-        out.push({ start: m.index, end: m.index + m[0].length, name: m[0], kind: 'use' });
-    }
-}
-
-// The module names in a line of Perl, as { start, end, name, kind } in order,
-// without overlaps. text is the line; zones gives, for each of its
-// characters, what the highlighter made it: ' ' code, 'c' a comment, 's' a
-// string, 'o' anything else not to look into (a variable, a number).
-//
-// kind 'use': a name a use, no or require statement loads (not a pragma or
-// a version: nothing starting lowercase), or one listed (quoted or in
-// qw()) after use parent, use base, extends or with. kind 'name': elsewhere
-// in code, a qualified name (Foo::Bar, Foo::Bar->new; Foo::Bar::f( as
-// Foo::Bar), or a class name before -> (Foo->new).
-// Nothing in a comment or a string is a name, but those lists.
-export function perlModuleRefs(text, zones) {
-    const out = [];
-    const code = (a, b) => {
-        for (let i = a; i < b; i++) if (zones[i] !== ' ') return false;
-        return true;
-    };
-    const statementStart = i => /(?:^|[;{}])\s*$/.test(text.slice(0, i));
-    const kw = /\b(use|no|require|extends|with)\b/g;
-    let m;
-    while ((m = kw.exec(text))) {
-        const at = m.index;
-        if (!code(at, at + m[0].length) || /(?:->|[$@%&*:])$/.test(text.slice(0, at))) continue;
-        if (m[1] !== 'require' && !statementStart(at)) continue;
-        if (m[1] === 'extends' || m[1] === 'with') {
-            listNames(text, zones, at + m[0].length, out);
-            continue;
-        }
-        const nm = new RegExp(`\\s+(${NAME})`, 'y');
-        nm.lastIndex = at + m[0].length;
-        const n = nm.exec(text);
-        if (!n) continue;
-        const start = nm.lastIndex - n[1].length;
-        if (!code(start, nm.lastIndex)) continue;
-        if (m[1] === 'use' && (n[1] === 'parent' || n[1] === 'base')) {
-            listNames(text, zones, nm.lastIndex, out);
-            continue;
-        }
-        if (/^[a-z]/.test(n[1])) continue;
-        out.push({ start, end: nm.lastIndex, name: n[1], kind: 'use' });
-    }
-
-    const taken = (a, b) => out.some(r => a < r.end && b > r.start);
-    const named = new RegExp(`[A-Za-z_]\\w*(?:::\\w+)+|[A-Z]\\w*(?=\\s*->)`, 'g');
-    const more = [];
-    while ((m = named.exec(text))) {
-        const start = m.index;
-        const end = start + m[0].length;
-        const before = text.slice(0, start);
-        if (!/^[A-Z]/.test(m[0]) || !code(start, end) || taken(start, end)) continue;
-        if (/(?:->|[$@%&*\w:'])$/.test(before) || /\b(?:package|sub)\s+$/.test(before)) continue;
-        const parts = m[0].split('::');
-        if (parts.length >= 2 && /^[a-z_]/.test(parts.at(-1)) && /^\s*\(/.test(text.slice(end))) {
-            const name = parts.slice(0, -1).join('::');
-            more.push({ start, end: start + name.length, name, kind: 'name' });
-        }
-        else more.push({ start, end, name: m[0], kind: 'name' });
-    }
-    return [...out, ...more].sort((a, b) => a.start - b.start);
-}
-
 const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
 function decodeEntity(e) {
@@ -911,7 +863,7 @@ function decodeEntity(e) {
     return ENTITY[m[3]] ?? e;
 }
 
-// The zone a highlighter's open spans put a character in (perlModuleRefs).
+// The zone a highlighter's open spans put a character in (linkRefs).
 function zoneOf(classes) {
     if (classes.some(c => /\bhljs-(?:comment|doctag|quote)\b/.test(c))) return 'c';
     if (classes.some(c => /\bhljs-(?:string|regexp|subst)\b/.test(c))) return 's';
@@ -919,12 +871,18 @@ function zoneOf(classes) {
     return ' ';
 }
 
-// A highlighted line of Perl (balanced HTML, as splitHighlighted makes) with
-// its module names as links. resolve(name, kind, ref) gives the link's
-// attributes ({ href, ... }) or null for none; a name is linked only where
-// it lies within one stretch of text between tags. Tags are never looked
-// into.
-export function linkPerlModules(html, resolve) {
+// A highlighted line (balanced HTML, as splitHighlighted makes) with the
+// component names a plugin's findRefs finds in it as links (code links,
+// standards/PLUGINS.md section 6.5). findRefs(text, zones) gets the line's
+// text and its zones, one character per character of text: ' ' code, 'c'
+// a comment, 's' a string, 'o' anything else not to look into (a
+// variable, a number), from the highlighter's classes; it returns
+// [{ start, end, name, how }] in order, not overlapping. resolve(name,
+// how, ref) gives the link's attributes ({ href, ... }) or null for none.
+// A name is linked only where it lies within one stretch of text between
+// tags; a ref out of order, overlapping one before it or outside the text
+// is left out. Tags are never looked into.
+export function linkRefs(html, findRefs, resolve) {
     let text = '';
     let zones = '';
     const from = [];
@@ -956,9 +914,12 @@ export function linkPerlModules(html, resolve) {
     }
     let out = '';
     let last = 0;
-    for (const r of perlModuleRefs(text, zones)) {
+    let end = 0;
+    for (const r of findRefs(text, zones) ?? []) {
+        if (!Number.isInteger(r?.start) || !Number.isInteger(r?.end) || r.start < end || r.end <= r.start || r.end > text.length) continue;
+        end = r.end;
         if (seg[r.start] !== seg[r.end - 1]) continue;
-        const attrs = resolve(r.name, r.kind, r);
+        const attrs = resolve(r.name, r.how, r);
         if (!attrs?.href) continue;
         const a = from[r.start];
         const z = to[r.end - 1];
@@ -967,4 +928,141 @@ export function linkPerlModules(html, resolve) {
         last = z;
     }
     return out + html.slice(last);
+}
+
+// ---- what changed in rendered documentation ----
+
+// Text as compared: whitespace runs as one space, none at the ends.
+export function normText(text) {
+    return String(text ?? '').replace(/\s+/g, ' ').trim();
+}
+
+// The words of a text, each { text, start, end } (its offsets in the
+// text): a run of letters, digits and _, or one other character that is
+// not whitespace (punctuation stands alone). Whitespace is no word.
+export function wordTokens(text) {
+    const out = [];
+    for (const m of String(text ?? '').matchAll(/[\p{L}\p{N}\p{M}_]+|[^\p{L}\p{N}\p{M}_\s]/gu)) {
+        out.push({ text: m[0], start: m.index, end: m.index + m[0].length });
+    }
+    return out;
+}
+
+// Past this many cells (old length times new length) the longest common
+// subsequence is not looked for, and nothing is paired.
+const LCS_MAX = 4e6;
+
+// The longest common subsequence of two lists by eq(a, b): the pairs of
+// indexes [i, j] it matches, in order; null when the lists are too long.
+function lcsPairs(a, b, eq) {
+    const n = a.length;
+    const m = b.length;
+    if (n * m > LCS_MAX) return null;
+    const len = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) {
+        for (let j = m - 1; j >= 0; j--) len[i][j] = eq(a[i], b[j]) ? len[i + 1][j + 1] + 1 : Math.max(len[i + 1][j], len[i][j + 1]);
+    }
+    const out = [];
+    for (let i = 0, j = 0; i < n && j < m;) {
+        if (eq(a[i], b[j]) && len[i][j] === len[i + 1][j + 1] + 1) out.push([i++, j++]);
+        else if (len[i + 1][j] >= len[i][j + 1]) i++;
+        else j++;
+    }
+    return out;
+}
+
+// How alike two texts are, from 0 to 1: twice the words they share in
+// order over the words of both (two empty texts are alike).
+export function textSimilarity(a, b) {
+    const x = wordTokens(a).map(t => t.text);
+    const y = wordTokens(b).map(t => t.text);
+    if (!x.length && !y.length) return 1;
+    const common = lcsPairs(x, y, (p, q) => p === q);
+    return common ? (2 * common.length) / (x.length + y.length) : 0;
+}
+
+// Texts at least this alike are one element changed, not one removed and
+// another added.
+export const DOC_SIMILAR = 0.5;
+
+// What changed between the old and the new elements of rendered
+// documentation, given their texts in order: a list of operations, in the
+// order to show them, each { op, old, new } with the elements' indexes:
+// 'same' (the same text once normalized, normText), 'changed' (an old and
+// a new element paired: where the texts differ, in order, at least
+// DOC_SIMILAR alike, textSimilarity), 'added' (new only, old null),
+// 'removed' (old only, new null). Within a stretch of change, a removed
+// element comes before the added ones at the same place.
+export function docElementDiff(oldTexts, newTexts) {
+    const a = oldTexts.map(normText);
+    const b = newTexts.map(normText);
+    const same = lcsPairs(a, b, (p, q) => p === q) ?? [];
+    const out = [];
+    let i = 0;
+    let j = 0;
+    const region = (iz, jz) => {
+        const olds = a.slice(i, iz);
+        const news = b.slice(j, jz);
+        const pairs = lcsPairs(olds, news, (p, q) => textSimilarity(p, q) >= DOC_SIMILAR) ?? [];
+        let x = 0;
+        let y = 0;
+        for (const [pi, pj] of [...pairs, [olds.length, news.length]]) {
+            for (; x < pi; x++) out.push({ op: 'removed', old: i + x, new: null });
+            for (; y < pj; y++) out.push({ op: 'added', old: null, new: j + y });
+            if (pi < olds.length) out.push({ op: 'changed', old: i + x++, new: j + y++ });
+        }
+        i = iz;
+        j = jz;
+    };
+    for (const [si, sj] of same) {
+        region(si, sj);
+        out.push({ op: 'same', old: i++, new: j++ });
+    }
+    region(a.length, b.length);
+    return out;
+}
+
+// Matched pairs of a common subsequence moved so each run of unmatched
+// tokens on one side (side: 0 the old, 1 the new) starts at a word where
+// it can: where the word matched before a run is the run's last token,
+// that one is matched instead, and the run starts at the word. Of the
+// equally long matchings, this one keeps a word that starts what was
+// added with it ("the sum, ..." added before "the site", not "sum, ...
+// the"). Punctuation is not moved this way.
+function slideRuns(pairs, tokens, side) {
+    const out = pairs.map(p => [...p]);
+    for (let t = out.length - 1; t >= 0; t--) {
+        const at = out[t][side];
+        const next = t + 1 < out.length ? out[t + 1][side] : tokens.length;
+        if (next - 1 > at && tokens[at].text === tokens[next - 1].text && /[\p{L}\p{N}_]/u.test(tokens[at].text)) out[t][side] = next - 1;
+    }
+    return out;
+}
+
+// The words added to a text and taken from it: { inserted, deleted }, each
+// a list of [start, end) offsets, inserted in the new text and deleted in
+// the old one. Words next to each other in one run make one range, the
+// whitespace between them included; whitespace alone never differs. null
+// when the texts are too long to compare.
+export function wordDiff(oldText, newText) {
+    const x = wordTokens(oldText);
+    const y = wordTokens(newText);
+    let common = lcsPairs(x.map(t => t.text), y.map(t => t.text), (p, q) => p === q);
+    if (!common) return null;
+    common = slideRuns(slideRuns(common, y, 1), x, 0);
+    const runs = (tokens, kept) => {
+        const out = [];
+        let prev = -2;
+        tokens.forEach((t, k) => {
+            if (kept.has(k)) return;
+            if (prev === k - 1 && out.length) out.at(-1)[1] = t.end;
+            else out.push([t.start, t.end]);
+            prev = k;
+        });
+        return out;
+    };
+    return {
+        inserted: runs(y, new Set(common.map(([, q]) => q))),
+        deleted: runs(x, new Set(common.map(([p]) => p))),
+    };
 }

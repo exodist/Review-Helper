@@ -3,16 +3,21 @@ use v5.36;
 use Test2::V0;
 use lib 't/lib';
 
+use File::Temp qw/tempdir/;
 use HTTP::Request::Common qw/GET POST/;
 use Plack::Test;
 
 use TestRepo qw/make_repo commit_file make_review write_file/;
+use Review::Helper::Languages;
 use Review::Helper::Server;
 use Review::Helper::Store;
 use Review::Helper::VCS;
 use Review::Helper::Util qw/json_encode json_decode/;
 
 my $HOST = 'http://127.0.0.1:5000';
+
+# The user's own language plugins stay out.
+$ENV{XDG_CONFIG_HOME} = tempdir(CLEANUP => 1);
 
 my $FOO_V1 = join '' => map { "$_\n" } 'package Foo;', 'use v5.36;', '', 'sub new ($class) {', '    return bless {}, $class;', '}', '', q{sub name ($self) { 'foo' }}, '', '1;';
 my $FOO_V2 = join '' => map { "$_\n" } 'package Foo;', 'use v5.36;', '', 'sub new ($class) {', '    return bless {}, $class;', '}', '', q{sub name ($self) { 'bar' }}, '',
@@ -249,18 +254,19 @@ subtest review => sub {
 };
 
 subtest tree => sub {
-    is(get_json("/api/tree?rev=$c2")->{files}, [map { +{path => $_, blob => $vcs->file_id($c2, $_)} } qw{README data.bin lib/Foo.pm notes.txt share/logo.png}], 'as it is: every file with its content id, no status');
+    my %kinds = (README => 'text', 'data.bin' => 'text', 'lib/Foo.pm' => 'perl', 'notes.txt' => 'text', 'share/logo.png' => 'image');
+    is(get_json("/api/tree?rev=$c2")->{files}, [map { +{path => $_, blob => $vcs->file_id($c2, $_), kind => $kinds{$_}} } sort keys %kinds], 'as it is: every file with its content id and kind, no status');
 
     my $delta = get_json("/api/tree?rev=$c2&base=$c0");
     is(
         $delta->{files},
         [
-            {path => 'README',         blob   => D()},
-            {path => 'data.bin',       blob   => D()},
+            {path => 'README',         blob   => D(), kind => 'text'},
+            {path => 'data.bin',       blob   => D(), kind => 'text'},
             {path => 'gone.txt',       status => 'D'},
-            {path => 'lib/Foo.pm',     blob   => D(), status => 'A'},
-            {path => 'notes.txt',      blob   => D(), status => 'A'},
-            {path => 'share/logo.png', blob   => D(), status => 'A'},
+            {path => 'lib/Foo.pm',     blob   => D(), kind => 'perl',  status => 'A'},
+            {path => 'notes.txt',      blob   => D(), kind => 'text',  status => 'A'},
+            {path => 'share/logo.png', blob   => D(), kind => 'image', status => 'A'},
         ],
         'the delta: what changed since the base, deleted files too',
     );
@@ -272,11 +278,65 @@ subtest tree => sub {
     is(request(GET "$HOST/api/tree?rev=--all")->code, 400, 'not an option');
 };
 
+subtest languages => sub {
+    my $user = tempdir(CLEANUP => 1);
+    write_file($user, 'tool/files.json',    json_encode({names  => ['Toolfile'], interpreters => ['tool']}));
+    write_file($user, 'tool/language.json', json_encode({format => 1, name => 'tool', title => 'Tool', page => 'page.js', highlighter => {grammar => 'g.json'}}));
+    write_file($user, 'tool/page.js',       "export const pageApi = 1;\n");
+    write_file($user, 'tool/g.json',        "{}\n");
+    write_file($user, 'tool/notes.txt',     "not served\n");
+    my $languages = Review::Helper::Languages->new(user_dirs => [$user]);
+
+    my $repo = make_repo();
+    commit_file(
+        $repo, 'Scripts',
+        'bin/run'   => "#!/usr/bin/env perl\nprint 1;\n",
+        'bin/same'  => "#!/usr/bin/env perl\nprint 1;\n",
+        'bin/build' => "#!/usr/bin/tool\n",
+        'bin/blob'  => "#!/bin/sh\n\0",
+        'Toolfile'  => "x\n",
+        'lib/A.pm'  => "package A;\n",
+        'logo.png'  => 'png',
+    );
+    make_review($repo, 'r', head => 'main');
+    my $server = Plack::Test->create(Review::Helper::Server->new(store => Review::Helper::Store->find(Review::Helper::VCS->detect($repo), 'r'), languages => $languages)->to_app);
+    my $get    = sub ($path) { $server->request(GET "$HOST$path") };
+
+    my %kinds = map { ($_->{path} => $_->{kind}) } @{json_decode($get->('/api/tree?rev=HEAD')->content)->{files}};
+    is(
+        \%kinds,
+        {'bin/run' => 'perl', 'bin/same' => 'perl', 'bin/build' => 'tool', 'bin/blob' => 'text', Toolfile => 'tool', 'lib/A.pm' => 'perl', 'logo.png' => 'image'},
+        'each file\'s kind: by name, extension, #! line (not in binary content), else text',
+    );
+
+    my $list = json_decode($get->('/api/languages')->content);
+    my %sets = map { ($_->{name} => $_->{set}) } @{$list->{languages}};
+    is([$list->{format}, $sets{tool}, $sets{perl}, $list->{problems}], [1, 'user', 'shipped', []], 'GET /api/languages: the plugins loaded, and no problems');
+    my ($tool) = grep { $_->{name} eq 'tool' } @{$list->{languages}};
+    is($tool, {name => 'tool', set => 'user', files => {names => ['Toolfile'], interpreters => ['tool']}, manifest => D(), render => undef, data_only => F()}, 'a plugin as the page gets it');
+
+    my %paths = (
+        '/languages/tool/page.js'             => [200, 'text/javascript; charset=utf-8'],
+        '/languages/tool/g.json'              => [200, 'application/json; charset=utf-8'],
+        '/languages/tool/notes.txt'           => [404],
+        '/languages/tool/language.json'       => [404],
+        '/languages/tool/../tool/page.js'     => [404],
+        '/languages/tool/%2e%2e/tool/page.js' => [404],
+        '/languages/tool/'                    => [404],
+        '/languages/nope/page.js'             => [404],
+        '/languages/perl/language.json'       => [404],
+    );
+    for my $path (sort keys %paths) {
+        my $res = $get->($path);
+        is([$res->code, ($res->code == 200 ? $res->content_type . '; charset=utf-8' : ())], $paths{$path}, "GET $path");
+    }
+};
+
 subtest file => sub {
     my $file = get_json("/api/file?rev=$c2&base=$c1&path=lib/Foo.pm");
     is([@{$file}{qw/path rev base blob kind content/}], ['lib/Foo.pm', $c2, $c1, $blob2, 'perl', $FOO_V2], 'the file at the revision');
     is($file->{breakdown}[0]{name},                     'greet',                                           'with its breakdown');
-    like($file->{docs}{greet}, qr{<p>Says <i>hi</i>\.</p>}, 'and its blocks\' POD rendered');
+    like($file->{docs}{greet}, qr{<p>Says <i>hi</i>\.</p>}, 'and its blocks\' POD rendered by the perl plugin');
     is($file->{docs}{name},                 undef,             'a block with no docs has none');
     is([@{$file->{old}}{qw/blob content/}], [$blob1, $FOO_V1], 'as it was at the base');
     is($file->{old}{breakdown},             undef,             'which has no breakdown');
@@ -306,39 +366,60 @@ subtest file => sub {
     is($res->code, 500, 'a git failure other than an unknown revision is an internal error');
 };
 
-subtest pod_links => sub {
-    skip_all 'Pod::Simple::XHTML is not installed' unless eval { require Pod::Simple::XHTML; 1 };
-    my $server = Review::Helper::Server->new(store => $store);
-    my $html   = sub ($pod) { $server->_pod_html($pod) };
+subtest docs => sub {
+    # Plugins of a scratch user set: one whose render command writes HTML
+    # a sanitizer would have work on, one that fails a block, one that is too
+    # slow.
+    my $user   = tempdir(CLEANUP => 1);
+    my $plugin = sub ($name, $script, %more) {
+        write_file($user, "$name/files.json",    json_encode({extensions => [".$name"]}));
+        write_file($user, "$name/language.json", json_encode({format     => 1, name => $name, title => $name, docs => [{format => 'x', rendered_by => 'backend', examples => undef}], render => {command => ['./r'], %more}}));
+        write_file($user, "$name/r",             "#!$^X\nbinmode STDIN;\nbinmode STDOUT;\nexit 0 if \$ARGV[0] eq 'check';\n$script");
+        chmod(0755, "$user/$name/r") or die "chmod: $!";
+    };
+    my $read = 'my @f; while (defined(my $n = <STDIN>)) { chomp $n; read(STDIN, my $b, $n); push @f => $b } my ($path, $rev, %blocks) = @f;';
+    $plugin->(dirty  => $read . q{my $h = qq{<p onclick="x">$path\@$rev <a href="javascript:y" data-ref="R" title="t">r</a></p><script>z</script><img src=x>}; print "ok\n", length($h), "\n", $h; print "none\n" for 2 .. keys %blocks;});
+    $plugin->(broken => $read . q{print "error\n4\nnope", "ok\n8\n<b>b</b>";});
+    $plugin->(slow   => 'sleep 30;', timeout => 1);
+    write_file($user, 'quiet/files.json',    json_encode({extensions => ['.quiet']}));
+    write_file($user, 'quiet/language.json', json_encode({format     => 1, name => 'quiet', title => 'Quiet', render => {command => ['sh']}}));
+    my $languages = Review::Helper::Languages->new(user_dirs => [$user]);
 
-    is($html->('See L<Foo::Bar>.'),               qq{<p>See <a data-pod="Foo::Bar">Foo::Bar</a>.</p>\n\n},                     'a link to a module');
-    is($html->('See L<the size|Foo::Bar/size>.'), qq{<p>See <a data-pod="Foo::Bar" data-section="size">the size</a>.</p>\n\n}, 'a link to a module\'s section');
-    like($html->('See L</Usage Notes>.'),                      qr{<a data-section="Usage Notes">},                                      'a link to a section of the same document');
-    like($html->(q{See L<Foo/it's "q" & more>.}),              qr{<a data-pod="Foo" data-section="it&#39;s &quot;q&quot; &amp; more">}, 'the section\'s own text, escaped');
-    like($html->("See L</\x{c5}berg>."),                       qr{<a data-section="&[^"]+;berg">},                                      'and its text that is not ASCII');
-    like($html->('L<the site|https://example.com/a?b=1&c=2>'), qr{<a href="https://example\.com/a\?b=1&amp;c=2">the site</a>},          'an https link keeps its href');
-    like($html->('L<http://example.org>'),                     qr{<a href="http://example\.org">},                                      'as does an http link');
+    my $repo = make_repo();
+    my $text = "doc\ncode\nmore doc\n";
+    my $head = commit_file($repo, 'Docs', map { ("x.$_" => $text) } qw/dirty broken slow quiet/);
+    my $vcs  = Review::Helper::VCS->detect($repo);
+    make_review($repo, 'r', head => 'main');
+    write_file($repo, 'reviews/breakdowns/' . $vcs->file_id($head, 'x.dirty') . '.json', json_encode([{name => 'one', lines => [[2, 2]], doc_lines => [[1, 1], [3, 3]]}, {name => 'two', lines => [[2, 2]], doc_lines => [[1, 1]]}, {name => 'code', lines => [[2, 2]]}]));
+    my $store = Review::Helper::Store->find($vcs, 'r');
+    my $docs  = sub ($path, %opts) {
+        my $test = Plack::Test->create(Review::Helper::Server->new(store => $store, languages => $languages, %opts)->to_app);
+        my $data;
+        my $warnings = warnings { $data = json_decode($test->request(GET "$HOST/api/file?rev=$head&path=$path")->content) };
+        return ($data->{docs}, $warnings);
+    };
 
-    my $other = $html->('L<javascript:alert(1)>, L<x|javascript:alert(1)>, L<mailto:a@b.c>, L<data:text/html,x>, L<crontab(5)>');
-    is([$other =~ m/<a\b([^>]*)>/g], ['', '', '', '', ''], 'any other link has no attributes');
-    unlike($other, qr/href|data-|man7/, 'and links nowhere');
+    my ($got, $warnings) = $docs->('x.dirty');
+    is($got,      {one => qq{<p onclick="x">x.dirty\@$head <a href="javascript:y" data-ref="R" title="t">r</a></p><script>z</script><img src=x>}}, 'rendered by the file\'s plugin, given the path and revision; sent as it wrote it (the page sanitizes); "none" leaves a block out');
+    is($warnings, [],                                                                                                                              'nothing to say');
 
-    my $ids = $html->("=head1 NAME\n\nFoo L</NAME>");
-    like($ids, qr{<h1>NAME</h1>}, 'headings keep their text');
-    unlike($ids, qr/\bid=/, 'with no ids');
-};
+    my $moved = commit_file($repo, 'Moved', 'x.dirty' => undef, 'y.dirty' => $text);
+    my $sides = json_decode(Plack::Test->create(Review::Helper::Server->new(store => $store, languages => $languages)->to_app)->request(GET "$HOST/api/file?rev=$moved&base=$head&path=y.dirty&old_path=x.dirty")->content);
+    like([$sides->{docs}{one}, $sides->{old}{docs}{one}], [qr{\A<p onclick="x">y\.dirty\@$moved }, qr{\A<p onclick="x">x\.dirty\@$head }], 'each side in a run of its own, with its path and revision');
 
-subtest pod_highlighter => sub {
-    skip_all 'Pod::Simple::XHTML is not installed' unless eval { require Pod::Simple::XHTML; 1 };
-    my $server = Review::Helper::Server->new(store => $store);
-    my $html   = $server->_pod_html("  plain;\n\n=for highlighter language=sql\n\n  SELECT 1;\n\nText.\n\n  SELECT 2;\n\n=for highlighter language=perl\n\n  my \$y;");
-    is(
-        [$html =~ m{<pre><code([^>]*)>}g],
-        ['', ' class="language-sql"', ' class="language-sql"', ' class="language-perl"'],
-        'each example is in the language named before it, until the next'
-    );
-    unlike($html,                                                               qr/highlighter|language=/, 'the highlighter paragraph itself does not show');
-    unlike($server->_pod_html(qq{=for highlighter language="><script>\n\n  x}), qr/script|class=/,         'a language that is not a name is ignored');
+    write_file($repo, 'reviews/breakdowns/' . $vcs->file_id($head, "x.$_") . '.json', json_encode([{name => 'a', lines => [[2, 2]], doc_lines => [[1, 1]]}, {name => 'b', lines => [[2, 2]], doc_lines => [[3, 3]]}])) for qw/broken slow quiet/;
+    ($got, $warnings) = $docs->('x.broken');
+    is($got, {b => '<b>b</b>'}, 'an error record leaves only its block out');
+    like($warnings, [qr/no docs for 'a' in x\.broken at $head: nope/], 'and the server says why');
+
+    my $start = time;
+    ($got, $warnings) = $docs->('x.slow');
+    is($got, undef, 'a render that passes its timeout sends no docs');
+    like($warnings, [qr/no docs for x\.slow at $head: the slow plugin's render did not finish within 1 seconds/], 'and the server says so');
+    ok(time - $start < 10, 'stopped at its timeout');
+
+    ($got, $warnings) = $docs->('x.quiet');
+    is([$got, $warnings], [undef, []], 'a plugin whose docs are not the backend\'s sends none');
 };
 
 subtest broken_files => sub {

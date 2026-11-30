@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { TIMEOUT, rh, rhOk, rhId, rhFails, makeRepo, makeReview, reviewDir, records, tempDir, git } from './lib.mjs';
 
-const COMMANDS = ['note', 'comment', 'unflag', 'check', 'serve', 'skills', 'version'];
+const COMMANDS = ['note', 'comment', 'unflag', 'check', 'serve', 'skills', 'languages', 'version'];
 
 test('version prints the standard, then the implementation', { timeout: TIMEOUT }, () => {
     const out = rhOk(tempDir(), ['version']);
@@ -53,7 +53,7 @@ test('help names every command; help COMMAND and COMMAND --help give its usage a
             for (const o of opts) assert.ok(r.stdout.includes(o), `${args.join(' ')} names ${o}`);
         }
     }
-    for (const command of ['check', 'serve', 'version']) {
+    for (const command of ['check', 'serve', 'languages', 'version']) {
         const r = rh(dir, [command, '--help']);
         assert.equal(r.status, 0, `${command} --help: ${r.stderr}`);
         assert.match(r.stdout, new RegExp(`\\b${command}\\b`));

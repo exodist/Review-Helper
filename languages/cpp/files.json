@@ -1,0 +1,10 @@
+{
+  "extensions": [
+    ".cpp",
+    ".cc",
+    ".cxx",
+    ".hpp",
+    ".hh",
+    ".hxx"
+  ]
+}

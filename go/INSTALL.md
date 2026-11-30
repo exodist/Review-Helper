@@ -1,7 +1,7 @@
 # Installing the Go backend
 
-A single binary, `review-helper-go`, with the review page, the agent skills
-and the standards built in. Shared steps (the `review-helper` command,
+A single binary, `review-helper-go`, with the review page, the agent skills,
+the standards and the shipped language plugins built in. Shared steps (the `review-helper` command,
 linking the skills) are in the root [`INSTALL.md`](../INSTALL.md).
 
 It runs on Linux, macOS and the BSDs, and on Windows through WSL (where it
@@ -17,8 +17,9 @@ without rendered POD.
 ## From a checkout
 
 You need Go 1.26 or later. Go's `go:embed` cannot read files outside the
-module or through symlinks, so a build first copies `ux/`, `skills/` and
-`standards/` into `go/internal/share/files/` (gitignored, never committed).
+module or through symlinks, so a build first copies `ux/`, `skills/`,
+`standards/` and `languages/` into `go/internal/share/files/` (gitignored,
+never committed).
 
 With make, from the repository root:
 

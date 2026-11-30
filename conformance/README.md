@@ -33,6 +33,49 @@ answers ([API.md](../standards/API.md)):
   breakdown (binary files and images not counted); and one review per
   problem the format names (in `review.json`, notes, the discussion,
   `guide.json`, a reviewer's viewed files and breakdowns) fails, with the problems on standard error.
+- `languages`: the listing of the shipped set (each plugin, its title and
+  claims, no conflicts), `languages path` (a shipped plugin's files, a user
+  plugin's own directory, an unknown name refused), a user set replacing a
+  shipped plugin whole and taking a shipped plugin's claim, a claim two
+  user plugins share dropped from both, load errors (another format, a
+  dependency not loaded) reported; every file's kind in `GET /api/tree` and
+  `GET /api/file` (by name, extension, the longest extension, `#!` line
+  through `env` and with a version, binary content, else `text`, an image),
+  with the shipped set and with a user set, and `serve` reporting the
+  problems on standard error; `GET /api/languages` (the plugins loaded,
+  their kept claims and manifests, the problems); `GET /languages/NAME/FILE`
+  (a page module, the shipped page modules as written, a grammar as JSON
+  and a grammar module as JavaScript, and 404 for any other file, a
+  plugin's `breakdowns.md` among them, a path with `..`, an unknown plugin
+  or one not loaded); `languages path perl` giving the Perl plugin's
+  `drafter` and `breakdowns.md`.
+- `repository`: the repository set (`.review-helper/languages/`): its data
+  parts used with no opt-in (kinds, a JSON grammar served, the manifest
+  without the fields naming runnable parts, `data_only`); its runnable
+  parts (page module, render command, `languages path`) loaded only with
+  `--repo-languages` and a trust entry, from the trusted revision, not the
+  reviewed branch or the working tree; trust lost when the plugin changes
+  at the trusted revision; `--repo-languages-rev`; no repository set for a
+  review with no base; a symbolic link or a submodule a load error;
+  conflicts with installed plugins (by name and by a claim) pending, the
+  installed plugins used and the server reporting it; `languages choose`
+  recording each answer, honored, replaced, and pending again when either
+  side changes; `languages trust` and `languages choose` refusing what
+  does not fit and writing nothing, keeping what they do not know; the
+  trust record's shape; each content hash as `PLUGINS.md` section 7.3.3
+  computes it (so every backend prints the same); `serve` beyond loopback
+  warning of runnable repository plugins; and `REVIEW_HELPER_LANGUAGES`
+  adding directories to the user set.
+- `docs`: rendered documentation through language plugins: each shipped
+  plugin's `fixtures/render/` cases (the Perl plugin's), served as a file
+  with that block, give the expected `docs` (compared as parsed
+  fragments) when the plugin's render command can run here; a file's
+  `docs` come from its plugin's render command, each side given its own
+  path and revision; a render past its timeout gives no `docs` and is
+  logged; a plugin's HTML, hostile markup included, is sent byte for byte
+  as the plugin wrote it: no backend filters it, so every backend sends
+  the same `docs`. Its plugins of a user set render with a script run by
+  `node`.
 - `serve`: the URL it prints; `GET /api/review`, `/api/tree`, `/api/file`
   and `/api/content` (a directory is 404, an unsafe `old_path` 400); a
   broken review still loading (a `guide.json` or breakdown that does not
@@ -57,7 +100,11 @@ Needs node 18 or later and git 2.32 or later. `REVIEW_HELPER_IMPL` may be left
 out when the implementation is the first the dispatcher finds. The checks run
 git with a configuration of their own, in scratch directories outside any
 repository, and clear the `REVIEW_HELPER_*` settings but `REVIEW_HELPER_IMPL`,
-so the caller's setup does not leak in. The `serve` checks serve a review on
+so the caller's setup does not leak in; `XDG_CONFIG_HOME` names an empty
+directory of their own, so the caller's language plugins and trust record
+stay out, unless a check sets up a user set or a trust record there, and
+`XDG_CACHE_HOME` a scratch directory, where a backend writes out what it
+caches. The `serve` checks serve a review on
 loopback with `REVIEW_HELPER_REVIEWER` set, as the local access layer allows
 ([API.md](../standards/API.md), "The local access layer"); each server runs in
 a process group of its own and is stopped with it. Each check has a time
@@ -106,9 +153,21 @@ What it checks:
   section's block too, by click or Enter), to one that is not (metacpan, in
   a new tab), to a section of the same file, to the web (a new tab, no
   opener), and to anything else (only text), each with the href of the
-  view it opens (rendered docs are optional:
+  view it opens; what changed marked in rendered documentation the change
+  changed (an element added, one changed with its added words, its links
+  still links, one removed shown on a click and hidden on Enter), beside,
+  inlined and in a free-standing section, and nothing marked in
+  documentation added whole or unchanged, in the source form or as is
+  (rendered docs are optional:
   when the server sends no `docs` for the fixture's Perl module, the checks
-  of rendered POD are skipped, `# SKIP` in the TAP);
+  of rendered POD are skipped, `# SKIP` in the TAP), POD's `S<>` keeping
+  its nowrap span; and the page sanitizing a plugin's hostile HTML (the
+  fixture's user plugin `dirty`): nothing in it runs, scripts, frames,
+  event handlers and `javascript:` actions gone, `javascript:` and `data:`
+  links (in SVG too) only their text, a web link a new tab with no opener,
+  a section link the view's own, ordinary formatting kept, and a code
+  example only its `language-X` class (skipped when the server was not
+  started with the fixture's configuration directory);
 - flags: their color on lines, the icon, the panel and its Mark seen and
   Mark unseen, docs stepping aside, a comment on a flag;
 - comments: a line number's box and its choice of line, change or block,
@@ -122,11 +181,16 @@ What it checks:
   commits and mode), directories stay buttons, a plain click or Enter is
   followed in place with no new tab (the file shown still folds), and a
   middle, Ctrl, Cmd or Shift click is left to the browser;
-- module names in Perl code: a module in the review a `use` names links to
-  its file, one not in it to metacpan in a new tab, a class name in code to
-  its file; pragmas, versions, comments and strings are not linked; the
-  links keep the code's color, a plain click opens the file with no comment
-  box, the line number still opens one, and JavaScript has none;
+- code links, from each plugin's page module: in Perl code, a module in
+  the review a `use` names links to its file, one not in it to metacpan in
+  a new tab, a class name in code to its file; pragmas, versions, comments
+  and strings are not linked; the links keep the code's color, a plain
+  click opens the file with no comment box, the line number still opens
+  one; in JavaScript, a relative import links to its file (its extension
+  found), a package to npm and a Node built-in to Node's documentation, in
+  a new tab, and nothing else in the file; in TypeScript, through the
+  JavaScript plugin's page module, an import links to its file and JSDoc
+  renders; a file of a minimal plugin (CSS) is highlighted, with no links;
 - one commit, a range and As is; the state in the URL fragment restored on
   load, back and forward;
 - no runtime errors, no failed writes, no stray `null` or `undefined`.
@@ -141,24 +205,34 @@ authoritative description of its content. It makes a git repository in `DIR`
 (new or empty) with plain `git`, then writes the review `fixture` as an agent
 would, file by file ([FORMAT.md](../standards/FORMAT.md)), and prints its
 directory. No backend is involved, so one fixture serves for any backend.
+Given `CONFIG` (new or empty), it also makes it a configuration directory
+holding the user plugin `dirty`, whose render command writes hostile HTML
+for `docs/hostile.dirty`.
 
-    node conformance/fixtures.mjs DIR
+    node conformance/fixtures.mjs DIR [CONFIG]
 
 The review covers two commits on a branch: a Perl module gaining a sub
 (loading a module in the review, one not in it and a pragma, and naming a
 module in a comment, a string and code), with
 POD after `__END__` (documentation two subs share, and free-standing
-sections, one with links of every kind), a Markdown file gaining a section, added, deleted and renamed
-files (a renamed sub too), an image and a binary file. Its notes are flags of
+sections, one with links of every kind, whose paragraphs the change adds
+to, changes and removes), a Markdown file gaining a section,
+a JavaScript file added (importing a TypeScript file of the review by a
+relative specifier with no extension, an npm package and a Node
+built-in, with JSDoc), added, deleted and renamed
+files (a renamed sub too), an image and a binary file. Unchanged by it: the
+TypeScript file (importing the JavaScript one back, with JSDoc) and a CSS
+file, of a minimal plugin. Its notes are flags of
 both colors (one already seen by the reviewer), a resolved flag and journal
 entries; its discussion has replies and archived threads; it has a guide and
 breakdowns for every content the drive opens.
 
-Serve it with the reviewer named `Tess Tester <tess@example.com>`, then drive
-the page with the URL the server prints:
+Serve it with the reviewer named `Tess Tester <tess@example.com>`, and
+`XDG_CONFIG_HOME` set to `CONFIG`, then drive the page with the URL the
+server prints:
 
-    node conformance/fixtures.mjs DIR
-    cd DIR && REVIEW_HELPER_REVIEWER='Tess Tester <tess@example.com>' review-helper serve fixture
+    node conformance/fixtures.mjs DIR CONFIG
+    cd DIR && XDG_CONFIG_HOME=CONFIG REVIEW_HELPER_REVIEWER='Tess Tester <tess@example.com>' review-helper serve fixture
     node conformance/page-drive.mjs URL
 
 The page shows the repository's path in its header, so build in a short

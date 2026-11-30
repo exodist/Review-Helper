@@ -14,6 +14,8 @@ use Sys::Hostname();
 
 use Cwd qw/getcwd/;
 
+use Review::Helper::Languages;
+use Review::Helper::Languages::Repository;
 use Review::Helper::Server;
 use Review::Helper::Store;
 use Review::Helper::VCS;
@@ -21,15 +23,17 @@ use Review::Helper::VCS;
 use Getopt::Yath;
 
 option_group {group => 'serve', category => 'Serve Options'} => sub {
-    option port         => (type => 'Scalar', description   => 'Port to listen on. Default: any free port.');
-    option port_command => (type => 'Scalar', description   => "A command that prints the port to listen on. Default: \$REVIEW_HELPER_PORT_COMMAND.");
-    option open         => (type => 'Bool',   description   => 'Open the page in a browser (Linux and macOS).');
-    option listen       => (type => 'Scalar', from_env_vars => ['REVIEW_HELPER_LISTEN'],      description => "The address to listen on: an IPv4 or IPv6 address or a host name; 0.0.0.0 or :: listens on every interface. Default: \$REVIEW_HELPER_LISTEN, else 127.0.0.1.");
-    option allow_host   => (type => 'List',   from_env_vars => ['REVIEW_HELPER_ALLOW_HOSTS'], description => "Also accept requests addressed to this host name, such as a DNS alias. Repeatable; \$REVIEW_HELPER_ALLOW_HOSTS adds a comma-separated list.");
-    option reviewer     => (type => 'Scalar', description   => "Who is reviewing, as recorded on comments and seen marks. Default: \$REVIEW_HELPER_REVIEWER, else git's user.name and user.email, else the login name, else 'unknown'.");
+    option port               => (type => 'Scalar', description   => 'Port to listen on. Default: any free port.');
+    option port_command       => (type => 'Scalar', description   => "A command that prints the port to listen on. Default: \$REVIEW_HELPER_PORT_COMMAND.");
+    option open               => (type => 'Bool',   description   => 'Open the page in a browser (Linux and macOS).');
+    option listen             => (type => 'Scalar', from_env_vars => ['REVIEW_HELPER_LISTEN'],      description => "The address to listen on: an IPv4 or IPv6 address or a host name; 0.0.0.0 or :: listens on every interface. Default: \$REVIEW_HELPER_LISTEN, else 127.0.0.1.");
+    option allow_host         => (type => 'List',   from_env_vars => ['REVIEW_HELPER_ALLOW_HOSTS'], description => "Also accept requests addressed to this host name, such as a DNS alias. Repeatable; \$REVIEW_HELPER_ALLOW_HOSTS adds a comma-separated list.");
+    option reviewer           => (type => 'Scalar', description   => "Who is reviewing, as recorded on comments and seen marks. Default: \$REVIEW_HELPER_REVIEWER, else git's user.name and user.email, else the login name, else 'unknown'.");
+    option repo_languages     => (type => 'Bool',   description   => 'Load the runnable parts of the repository\'s plugins the human trusts (review-helper languages trust).');
+    option repo_languages_rev => (type => 'Scalar', description   => 'Read the repository\'s plugins from this revision. Default: where the review starts on its base.');
 };
 
-my $USAGE = "review-helper serve REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]";
+my $USAGE = "review-helper serve REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME] [--repo-languages] [--repo-languages-rev R]";
 
 sub usage($class) { $USAGE }
 
@@ -41,6 +45,10 @@ sub run($class, $settings, @args) {
     my $port = $class->pick_port($serve->port, $serve->port_command);
     die "Invalid port '$port'\n" unless $port =~ m/\A[0-9]+\z/ && $port < 65536;
 
+    my $store      = Review::Helper::Store->find(Review::Helper::VCS->detect(getcwd()), $which);
+    my $repository = Review::Helper::Languages::Repository->for_command(store => $store, rev => $serve->repo_languages_rev, runnable => $serve->repo_languages);
+    my $languages  = Review::Helper::Languages->new(repository => $repository);
+
     my $listen = $serve->listen;
     $listen = '127.0.0.1' unless defined($listen) && $listen =~ m/\S/;
     my $socket = $class->listen_socket($port, $listen);
@@ -51,15 +59,21 @@ sub run($class, $settings, @args) {
     my @hosts = grep { m/\S/ } map { split m/\s*,\s*/ } @{$serve->allow_host // []};
     push @hosts => $class->network_names($listen, $bound) unless $local;
 
-    my $store = Review::Helper::Store->find(Review::Helper::VCS->detect(getcwd()), $which);
-    my $app   = Review::Helper::Server->new(store => $store, reviewer => $serve->reviewer, allow_hosts => \@hosts, token => $token)->to_app;
-    my @urls  = $class->urls($listen, $bound, $socket->sockport);
+    my $app  = Review::Helper::Server->new(store => $store, languages => $languages, reviewer => $serve->reviewer, allow_hosts => \@hosts, token => $token)->to_app;
+    my @urls = $class->urls($listen, $bound, $socket->sockport);
     $urls[0] .= "?token=$token" if $token;    # beyond loopback, the first URL is for other machines
 
     STDOUT->autoflush(1);
     print "$_\n" for @urls;
     print STDERR "review-helper: listening on $listen, beyond this machine: anyone with the token URL above can read this review and post comments, and anyone on this machine can without it; keep the URL private.\n"
         unless $local;
+    my $runnable = $languages->runnable_repository;
+    print STDERR "review-helper: WARNING: shared mode with runnable repository plugins (" . join(', ' => @$runnable) . "): their page modules run in the browser of every reviewer of this server, and their render commands on this machine.\n"
+        if !$local && @$runnable;
+    # Whether each render command can run is checked now, so serve reports
+    # those that cannot with the plugins' other problems.
+    $languages->check_renders;
+    print STDERR "review-helper serve: $_\n" for @{$languages->problems};
     $class->open_browser($urls[-1]) if $serve->open;
 
     HTTP::Server::PSGI->new(listen_sock => $socket)->run($app);
@@ -219,8 +233,8 @@ Review::Helper::CLI::Serve - The review-helper serve subcommand.
 
 =head1 DESCRIPTION
 
-    review-helper serve REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]
-    review-helper REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]
+    review-helper serve REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME] [--repo-languages] [--repo-languages-rev R]
+    review-helper REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME] [--repo-languages] [--repo-languages-rev R]
 
 Serves C<REVIEW> (a review name, or the directory of one) as a web app (L<Review::Helper::Server>) until
 interrupted, and prints the URL to open. By default it listens on
@@ -242,6 +256,18 @@ as given. When the socket also answers on loopback (a wildcard), the
 loopback URL, without a token, follows. It warns on standard error that
 anyone with the token URL, and anyone on this machine, can read the review
 and post comments.
+
+It loads the language plugins once, at start (L<Review::Helper::Languages>),
+and when it starts serving prints on standard error each load error,
+conflict and pending choice they have. The reviewed repository's own
+plugins (L<Review::Helper::Languages::Repository>) are read from where the
+review starts on its base, or from C<--repo-languages-rev R>; a review with
+no base has none. Their data parts are always used; their runnable parts
+(render command, page module, grammar module) load only with
+C<--repo-languages> and when the trust record trusts them
+(C<review-helper languages trust>). Listening beyond loopback with
+runnable repository plugins loaded, it warns that their page modules run in
+every reviewer's browser and their render commands on this machine.
 
 C<--allow-host NAME> (repeatable), plus the comma-separated names in the
 C<REVIEW_HELPER_ALLOW_HOSTS> environment variable, are further host names to

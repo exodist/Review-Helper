@@ -212,7 +212,7 @@ subtest run => sub {
     is([$exit, $err], [1, "review-helper serve: Port command 'false' failed with exit code 1\n"], 'a failing port command is reported');
 
     ($exit, $out, $err) = cli($dir, 'serve');
-    is([$exit, $err], [1, "review-helper serve: Usage: review-helper serve REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME]\n"], 'needs a review');
+    is([$exit, $err], [1, "review-helper serve: Usage: review-helper serve REVIEW [--port N | --port-command CMD] [--listen ADDR] [--allow-host NAME]... [--open] [--reviewer NAME] [--repo-languages] [--repo-languages-rev R]\n"], 'needs a review');
     ($exit, $out, $err) = cli($dir, 'serve', $file, '--port', 'x');
     is([$exit, $err], [1, "review-helper serve: Invalid port 'x'\n"], 'bad port');
     ($exit, $out, $err) = cli($dir, 'none');

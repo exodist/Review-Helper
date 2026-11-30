@@ -1,0 +1,10 @@
+{
+  "extensions": [
+    ".rb",
+    ".rake",
+    ".gemspec"
+  ],
+  "interpreters": [
+    "ruby"
+  ]
+}

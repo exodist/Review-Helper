@@ -1,0 +1,11 @@
+=head1 X
+
+=begin html
+
+<script>alert(1)</script>
+
+=end html
+
+=for html <b>raw</b>
+
+Text.

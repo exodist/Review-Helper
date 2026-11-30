@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "name": "json",
+  "title": "JSON",
+  "highlighter": {
+    "hljs": "json"
+  }
+}

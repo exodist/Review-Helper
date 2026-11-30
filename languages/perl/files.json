@@ -1,0 +1,4 @@
+{
+  "extensions": [".pm", ".pl", ".t", ".psgi", ".pod"],
+  "interpreters": ["perl"]
+}

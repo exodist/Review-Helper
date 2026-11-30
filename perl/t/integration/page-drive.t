@@ -48,20 +48,24 @@ sub stop_server() {
 
 END { stop_server() }
 
-# Build the fixture: a repository made with git and a review written as files.
+# Build the fixture: a repository made with git and a review written as
+# files, and a configuration directory holding its user plugin, whose
+# rendered docs are hostile.
 my $repo   = tempdir(CLEANUP => 1) . '/repo';
-my $review = qx{"$node" "$fixtures" "$repo"};
+my $config = tempdir(CLEANUP => 1) . '/config';
+my $review = qx{"$node" "$fixtures" "$repo" "$config"};
 is($?, 0, 'the fixture builds') or bail_out("fixture build failed");
 chomp($review);
 ok(-f "$review/review.json", 'the fixture has its review');
 
 # Serve it with this checkout's backend, from inside the repository.
 {
-    # A developer's own settings must not pick this server's port, address or
-    # reviewer.
+    # A developer's own settings must not pick this server's port, address,
+    # reviewer or language plugins: only the fixture's.
     delete local $ENV{REVIEW_HELPER_PORT_COMMAND};
     delete local $ENV{REVIEW_HELPER_LISTEN};
     local $ENV{REVIEW_HELPER_REVIEWER} = $reviewer;
+    local $ENV{XDG_CONFIG_HOME}        = $config;
     my $back = getcwd();
     chdir($repo) or die "Cannot enter $repo: $!";
     $pid = open($server, '-|', $^X, (map { "-I$_" } @inc), $command, 'serve', 'fixture') // die "Cannot run the server: $!";

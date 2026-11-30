@@ -6,10 +6,14 @@
 // description of the fixture's content; conformance/README.md, "Fixtures",
 // says how to use it.
 //
-// Usage: node conformance/fixtures.mjs DIR
+// Usage: node conformance/fixtures.mjs DIR [CONFIG]
 //
 // DIR (new or empty) becomes the repository; the review is
-// DIR/reviews/fixture. Prints the review's directory.
+// DIR/reviews/fixture. Prints the review's directory. CONFIG, when given
+// (new or empty), becomes a configuration directory holding the user
+// plugin `dirty` (DIRTY_PLUGIN): serve with XDG_CONFIG_HOME set to it, and
+// docs/hostile.dirty has rendered docs holding hostile markup, which the
+// page drive checks the page neutralizes.
 //
 // The page drive imports the constants below (names, sentences, the
 // reviewer) so the two stay in step.
@@ -74,6 +78,10 @@ Foo - a thing with a name
 
 Foo holds a name and a size.
 
+It does nothing else yet.
+
+See L<Foo::Bar>, L<the site|https://example.com/foo> and L<x|javascript:alert(1)>.
+
 =head1 METHODS
 
 =head2 new
@@ -118,10 +126,12 @@ Foo - a thing with a name
 
 =head1 DESCRIPTION
 
-Foo holds a name and a size, and greets.
+Foo holds a name and a size, and greets S<one by one>.
 
 See L<Foo::Bar>, L<the sum|Basket/sum>, L<Some::Where/Usage>, L</greet>,
 L<the site|https://example.com/foo> and L<x|javascript:alert(1)>.
+
+It greets in English only.
 
 =head1 METHODS
 
@@ -194,12 +204,37 @@ sub hello () { 'hello' }
 1;
 `;
 
-const UTIL_JS = `/**
+// util.js imports a file of the review (by a relative specifier with no
+// extension: ts/pad.ts), an npm package and a Node built-in; import
+// specifiers are links (the page drive). pad.ts, a TypeScript file the
+// review does not change, imports util.js back, so TypeScript's code links
+// (the JavaScript plugin's page module) are checked too, and its JSDoc
+// renders.
+const UTIL_JS = `import { readFileSync } from 'node:fs';
+import chalk from 'chalk';
+import { pad } from '../ts/pad';
+
+/**
  * Join words with a separator.
  */
 export function join(words, sep = ' ') {
     return words.join(sep);
 }
+`;
+
+const PAD_TS = `import { join } from '../js/util.js';
+
+/**
+ * Pad a word on the left to a width.
+ */
+export function pad(word: string, width: number): string {
+    return join([' '.repeat(Math.max(0, width - word.length)), word], '');
+}
+`;
+
+// A file of a minimal plugin (css: recognized and highlighted, no more).
+const STYLE_CSS = `body { color: black; }
+.box { margin: 0 auto; }
 `;
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
@@ -237,6 +272,48 @@ export const GUIDE = [
     'The readme gains a Limits section.',
     'The second commit renames Old to Basket.',
 ];
+
+// ---- a plugin whose HTML is hostile ----
+
+// A file of the user plugin `dirty`, unchanged by the review, whose one
+// free-standing docs section its render command renders as DIRTY_HTML:
+// scripts, event handlers and links the page must neutralize, among
+// formatting it must keep (S<>'s nowrap span, a named code example).
+export const DIRTY_FILE = 'docs/hostile.dirty';
+export const DIRTY_BLOCK = 'Hostile';
+const DIRTY_TEXT = 'Hostile documentation.\n\ncode\n';
+export const DIRTY_HTML = '<h2>Hostile</h2>'
+    + '<p onclick="window.pwned=1">Kept <span style="white-space: nowrap;">on one line</span>, <em>em</em>.</p>'
+    + '<script>window.pwned=1</script><img src="" alt="i" onerror="window.pwned=1">'
+    + '<iframe src="javascript:window.pwned=1"></iframe><form action="javascript:window.pwned=1"><button>b</button></form>'
+    + '<a href="javascript:window.pwned=1" title="t">js</a>'
+    + '<a href="https://example.com/h" target="_top" rel="opener">web</a>'
+    + '<a data-section="Hostile" href="javascript:window.pwned=1" onmouseover="window.pwned=1">section</a>'
+    + '<a href="data:text/html,x">data</a>'
+    + '<svg><a href="javascript:window.pwned=1"><text>svg</text></a><script>window.pwned=1</script></svg>'
+    + '<pre><code class="language-perl evil" onclick="window.pwned=1">my $x = 1;</code></pre>';
+
+// The user plugin `dirty`, in CONFIG/review-helper/languages/dirty: it
+// claims .dirty and renders every block as DIRTY_HTML, with POSIX sh.
+function writeDirtyPlugin(config) {
+    config = path.resolve(config);
+    fs.mkdirSync(config, { recursive: true });
+    if (fs.readdirSync(config).length) throw new Error(`${config} is not empty`);
+    const dir = path.join(config, 'review-helper', 'languages', 'dirty');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'files.json'), JSON.stringify({ extensions: ['.dirty'] }) + '\n');
+    fs.writeFileSync(path.join(dir, 'language.json'), JSON.stringify({
+        format: 1, name: 'dirty', title: 'Dirty',
+        docs: [{ format: 'dirty', rendered_by: 'backend', examples: null }],
+        render: { command: ['./render'], requires: ['sh'] },
+    }, null, 2) + '\n');
+    fs.writeFileSync(path.join(dir, 'hostile.html'), DIRTY_HTML);
+    fs.writeFileSync(path.join(dir, 'render'), '#!/bin/sh\n'
+        + '[ "$1" = check ] && exit 0\n'
+        + 'cat > /dev/null\n'
+        + 'printf \'ok\\n%s\\n\' "$(wc -c < hostile.html | tr -d \' \')"\n'
+        + 'cat hostile.html\n', { mode: 0o755 });
+}
 
 // ---- building it ----
 
@@ -346,7 +423,7 @@ function readmeBreakdown(text) {
     });
 }
 
-export function buildFixture(dir) {
+export function buildFixture(dir, config = null) {
     dir = path.resolve(dir);
     fs.mkdirSync(dir, { recursive: true });
     if (fs.readdirSync(dir).length) throw new Error(`${dir} is not empty`);
@@ -363,6 +440,9 @@ export function buildFixture(dir) {
         'gone.txt': 'Soon gone.\n',
         'data.bin': BYTES_1,
         't/basic.t': 'use Test2::V0;\nok(1);\ndone_testing;\n',
+        'ts/pad.ts': PAD_TS,
+        'docs/style.css': STYLE_CSS,
+        [DIRTY_FILE]: DIRTY_TEXT,
     });
     git(dir, 'checkout', '-q', '-b', 'feature');
     const c1 = commit(dir, `${COMMITS[0]}\n\nAdds greet, New.pm and util.js; the readme grows.`, t0 + 60, {
@@ -398,7 +478,10 @@ export function buildFixture(dir) {
     // The renamed sub names its old name.
     bd(blob(c2, 'lib/Basket.pm'), [block(BASKET, 'sum', 'sub sum (@items) {', '}', { renamed_from: 'total' })]);
     bd(blob(c1, 'lib/New.pm'), [{ name: 'hello', lines: [[4, 4]], first_line: "sub hello () { 'hello' }" }]);
-    bd(blob(c1, 'js/util.js'), [block(UTIL_JS, 'join', "export function join(words, sep = ' ') {", '}', { doc_lines: [[1, 3]] })]);
+    bd(blob(start, DIRTY_FILE), [{ name: DIRTY_BLOCK, doc_lines: [[1, 1]] }]);
+    const jsdoc = text => [at(text, '/**'), at(text, ' */')];
+    bd(blob(c1, 'js/util.js'), [block(UTIL_JS, 'join', "export function join(words, sep = ' ') {", '}', { doc_lines: [jsdoc(UTIL_JS)] })]);
+    bd(blob(start, 'ts/pad.ts'), [block(PAD_TS, 'pad', 'export function pad(word: string, width: number): string {', '}', { doc_lines: [jsdoc(PAD_TS)] })]);
 
     const fooAt = line => at(FOO_2, line);
     const note = (n, fields) => writeJSON(path.join(rdir, 'notes', `${n.id}.json`), { sentence: n.sentence, ...fields });
@@ -449,17 +532,18 @@ export function buildFixture(dir) {
         { target: { path: 'README.md', view: 'diff' }, commentary: GUIDE[2] },
         { target: { path: 'lib/Basket.pm', commit: c2 }, commentary: GUIDE[3] },
     ]);
+    if (config) writeDirtyPlugin(config);
     return rdir;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
     const args = process.argv.slice(2);
-    if (args.length !== 1) {
-        console.error('Usage: node conformance/fixtures.mjs DIR');
+    if (args.length < 1 || args.length > 2) {
+        console.error('Usage: node conformance/fixtures.mjs DIR [CONFIG]');
         process.exit(2);
     }
     try {
-        console.log(buildFixture(args[0]));
+        console.log(buildFixture(args[0], args[1] ?? null));
     }
     catch (e) {
         console.error(e.message);

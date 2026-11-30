@@ -7,6 +7,7 @@ import { renderTree, markViewed } from './tree.js';
 import { renderView } from './view.js';
 import { setupGuide, afterDraw } from './guide.js';
 import { setupSpeech } from './speech.js';
+import { loadPlugins } from './plugins.js';
 
 // Per-browser conveniences. Storage can be unavailable (private mode, blocked
 // site data); the page must still work, so failures fall back to defaults.
@@ -340,7 +341,9 @@ async function start() {
     setupTree();
     setupSpeech();
     try {
-        review = await getJSON('api/review');
+        // The language plugins load beside the review: everything the page
+        // does per file kind comes from them (plugins.js).
+        [review] = await Promise.all([getJSON('api/review'), loadPlugins()]);
     }
     catch (e) {
         showError(e);

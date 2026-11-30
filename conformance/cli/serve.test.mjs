@@ -112,26 +112,26 @@ test('records that do not parse are left out; the guide and seen marks are given
     });
 });
 
-test('GET /api/tree lists every file, and with a base what changed', { timeout: TIMEOUT }, async () => {
+test('GET /api/tree lists every file with its kind, and with a base what changed', { timeout: TIMEOUT }, async () => {
     const s = setUp();
     const blob = p => blobAt(s.dir, s.head, p);
     await withServer(s.dir, ['serve', 'r'], async url => {
         const changed = ok(await get(url, `api/tree?rev=${s.head}&base=${s.start}`), 'tree with a base');
         assert.deepEqual([changed.rev, changed.base], [s.head, s.start]);
         assert.deepEqual(changed.files, [
-            { path: 'README', blob: blob('README') },
-            { path: 'bin.dat', blob: blob('bin.dat'), status: 'A' },
+            { path: 'README', blob: blob('README'), kind: 'text' },
+            { path: 'bin.dat', blob: blob('bin.dat'), kind: 'text', status: 'A' },
             { path: 'gone.txt', status: 'D' },
-            { path: 'img.png', blob: blob('img.png'), status: 'A' },
-            { path: 'lib/a.txt', blob: blob('lib/a.txt'), status: 'M' },
-            { path: 'lib/new.txt', blob: blob('lib/new.txt'), status: 'R', old_path: 'lib/old.txt' },
-            { path: 'page.html', blob: blob('page.html'), status: 'A' },
+            { path: 'img.png', blob: blob('img.png'), kind: 'image', status: 'A' },
+            { path: 'lib/a.txt', blob: blob('lib/a.txt'), kind: 'text', status: 'M' },
+            { path: 'lib/new.txt', blob: blob('lib/new.txt'), kind: 'text', status: 'R', old_path: 'lib/old.txt' },
+            { path: 'page.html', blob: blob('page.html'), kind: 'html', status: 'A' },
         ]);
 
         const named = ok(await get(url, 'api/tree?rev=topic'), 'tree by a branch name, without a base');
         assert.deepEqual([named.rev, named.base], [s.head, null], 'revisions are given by their full ids');
-        assert.deepEqual(named.files.map(f => [f.path, f.blob, f.status]),
-            changed.files.filter(f => f.status !== 'D').map(f => [f.path, f.blob, undefined]));
+        assert.deepEqual(named.files.map(f => [f.path, f.blob, f.kind, f.status]),
+            changed.files.filter(f => f.status !== 'D').map(f => [f.path, f.blob, f.kind, undefined]));
 
         errorOf(await get(url, 'api/tree'), 400, 'no rev');
         errorOf(await get(url, 'api/tree?rev=no-such-revision'), 404, 'an unknown revision');
@@ -204,7 +204,7 @@ test('a broken review still loads: a guide or breakdown that does not parse is s
 });
 
 // docs is optional (API.md): checked only when the server sends it.
-test('links in rendered docs: to POD by name or section, http(s) only to the web, nothing else', { timeout: TIMEOUT }, async () => {
+test('links in rendered docs: to a component by name or a section, http(s) only to the web, nothing else', { timeout: TIMEOUT }, async () => {
     const dir = makeRepo();
     git(dir, 'checkout', '-q', '-b', 'topic');
     const pod = [
@@ -223,8 +223,8 @@ test('links in rendered docs: to POD by name or section, http(s) only to the web
         const html = f.docs['See also'];
         assert.equal(typeof html, 'string', 'the block\'s POD is rendered');
         for (const want of [
-            '<a data-pod="Some::Module" data-section="Sec">',
-            '<a data-pod="Other::Module">it</a>',
+            '<a data-ref="Some::Module" data-section="Sec">',
+            '<a data-ref="Other::Module">it</a>',
             '<a data-section="Sec &amp; ',
             '<a href="https://example.com/a?b=1&amp;c=2">the site</a>',
             '<a>x</a>',
@@ -232,7 +232,7 @@ test('links in rendered docs: to POD by name or section, http(s) only to the web
         const tags = html.match(/<a\b[^>]*>/g) ?? [];
         assert.equal(tags.length, 8, `every link is an <a>: ${html}`);
         for (const tag of tags) {
-            assert.match(tag, /^<a(?: data-pod="[^"]+")?(?: data-section="[^"]+")?>$|^<a href="https?:\/\/[^"]*">$/, `only the agreed markup: ${tag}`);
+            assert.match(tag, /^<a(?: data-ref="[^"]+")?(?: data-section="[^"]+")?>$|^<a href="https?:\/\/[^"]*">$/, `only the agreed markup: ${tag}`);
         }
         assert.equal((html.match(/\bhref=/g) ?? []).length, 1, 'one href, the https one');
         assert.doesNotMatch(html, /javascript:|data:text|man7|metacpan|\bid=/, 'nothing else links anywhere, and no ids');

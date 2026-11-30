@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/exodist/Review-Helper/go/internal/testrepo"
 )
 
 func TestParseRaw(t *testing.T) {
@@ -37,6 +39,75 @@ func TestParseRaw(t *testing.T) {
 	for _, bad := range []string{"M\x00x\x00", ":100644 100644 a b X\x00x\x00", ":100644 100644 a b R100\x00old\x00"} {
 		if _, err := parseRaw([]byte(bad)); err == nil {
 			t.Errorf("parseRaw(%q) should fail", bad)
+		}
+	}
+}
+
+func TestBlobHeads(t *testing.T) {
+	dir := testrepo.New(t)
+	testrepo.Commit(t, dir, "Start", map[string]*string{"a.txt": testrepo.Text("one\ntwo\n"), "b.bin": testrepo.Text("\x00\x01"), "empty": testrepo.Text("")})
+	r, err := Find(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := r.IDs("HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	heads, err := r.BlobHeads([]string{ids["a.txt"], ids["b.bin"], ids["empty"], strings.Repeat("0", 40), "nope"}, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]byte{ids["a.txt"]: []byte("one\nt"), ids["b.bin"]: []byte("\x00\x01"), ids["empty"]: {}}
+	if !reflect.DeepEqual(heads, want) {
+		t.Errorf("BlobHeads = %q, want %q", heads, want)
+	}
+	if heads, err := r.BlobHeads(nil, 5); err != nil || len(heads) != 0 {
+		t.Errorf("none asked: %q %v", heads, err)
+	}
+}
+
+func TestRootsAndTree(t *testing.T) {
+	dir := testrepo.New(t)
+	first := testrepo.Commit(t, dir, "One", map[string]*string{"d/a": testrepo.Text("a"), "d/sub/b": testrepo.Text("b"), "dx": testrepo.Text("x")})
+	testrepo.Git(t, dir, "checkout", "-q", "--orphan", "other")
+	second := testrepo.Commit(t, dir, "Two", map[string]*string{"e": testrepo.Text("e")})
+	testrepo.Git(t, dir, "merge", "-q", "--allow-unrelated-histories", "-m", "Merge", "main")
+	testrepo.Git(t, dir, "update-index", "--chmod=+x", "d/a")
+	testrepo.Git(t, dir, "commit", "-q", "-m", "Exec")
+	r, err := Find(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots, err := r.Roots("HEAD")
+	want := []string{first, second}
+	if second < first {
+		want = []string{second, first}
+	}
+	if err != nil || !reflect.DeepEqual(roots, want) {
+		t.Errorf("Roots = %v %v, want %v", roots, err, want)
+	}
+	if roots, _ := r.Roots("main"); !reflect.DeepEqual(roots, []string{first}) {
+		t.Errorf("Roots(main) = %v", roots)
+	}
+
+	tests := []struct {
+		dir  string
+		want []string
+	}{
+		{"d", []string{"d/a 100755", "d/sub/b 100644"}},
+		{"d/", []string{"d/a 100755", "d/sub/b 100644"}},
+		{"none", nil},
+		{"dx", nil}, // a file is no directory
+	}
+	for _, tt := range tests {
+		items, err := r.Tree("HEAD", tt.dir)
+		var got []string
+		for _, i := range items {
+			got = append(got, i.Path+" "+i.Mode)
+		}
+		if err != nil || !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("Tree(%s) = %v %v, want %v", tt.dir, got, err, tt.want)
 		}
 	}
 }

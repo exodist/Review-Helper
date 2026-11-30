@@ -9,6 +9,15 @@ Where this file and either disagree, they win: flag it. Owner decisions are
 in `RULINGS.md`. What is not decided is listed under "Open questions", not
 decided here.
 
+`standards/PLUGINS.md` (approved by the owner on 2026-11-27, and
+implemented; its status table says what is built) specifies how each
+language becomes a self-contained plugin providing these features. Every
+kind below is a plugin in `languages/`: both backends take file kinds and
+backend rendering from the plugins, the page takes highlighting, page-side
+rendering, code links, name to file and registries from them, and agents
+take breakdown guidance and the example drafter from them. This file
+describes what is built today.
+
 ---
 
 ## 1. The principle
@@ -36,8 +45,9 @@ says "not yet".
 | Provider | Does | Language knowledge it holds |
 |---|---|---|
 | The agent | Writes breakdowns, by hand or with the project's drafter; writes documentation the page renders well | Units, names, where documentation sits |
-| The backend | Picks each file's kind; renders documentation when an installed tool can (`RULINGS.md`, "Rendered docs are optional") | Kind detection; the renderer's configuration |
-| The page | Highlights; renders the documentation formats it carries a library for; follows links; finds code links | Kind to highlighter; page-side renderers; name to file; registry URLs |
+| The language plugins (`languages/`) | Say which files are the language's; describe it (`language.json`); render documentation (a `render` command the backend runs, or a page module's `renderDocs`); find code links and resolve names (page module); guide agents (`breakdowns.md`, `drafter`) | Extensions, names and `#!` interpreters; highlighter, units, name to file, registry, documentation formats and their renderers' configuration; what a unit is |
+| The backend | Picks each file's kind from the plugins; runs a plugin's render command when it can (`RULINGS.md`, "Rendered docs are optional") | None |
+| The page | Highlights, renders, follows links and draws code links by what each file's plugin gives (`ux/js/plugins.js`) | None: it ships highlight.js grammars and marked, and the generic name to file and registry rules |
 
 The tool has no parser of reviewed code (`RULINGS.md`, "Breakdowns: one flat
 level of named blocks"). Anything that needs to understand a language's
@@ -55,12 +65,21 @@ on, and the concept names to use for every language.
 
 - **Reader sees:** the file highlighted as its language; an image as a
   picture.
-- **Provided by:** the backend, by extension, then file name, then `#!`
-  line. Both backends hold the same table (Perl `Kind.pm`, Go
-  `go/internal/kind`).
-- **Contract:** `standards/API.md`, `GET /api/file`, `kind`. The standard
-  says how a kind is picked, not the list of kinds; the page depends on the
-  names (section 6).
+- **Provided by:** the language's plugin, `languages/<kind>/files.json`
+  (`standards/PLUGINS.md` section 4): its extensions, file names and `#!`
+  interpreters. Both backends load the same plugins and pick the kind from
+  them: an image first (core), then a claimed file name, then the longest
+  claimed extension, then the `#!` line, else `text`. A reviewer may add or
+  replace plugins in their user set
+  (`$XDG_CONFIG_HOME/review-helper/languages`, and the directories
+  `REVIEW_HELPER_LANGUAGES` lists), and a project may keep plugins for its
+  own files in `.review-helper/languages/` (the repository set, read from
+  the review's trusted revision; their parts that run load only with
+  `--repo-languages` and the human's trust, `standards/PLUGINS.md`
+  section 7.3); `review-helper languages` lists what is loaded.
+- **Contract:** `standards/API.md`, "File kinds", `kind` in `GET /api/file`
+  and `GET /api/tree`. The standard says how a kind is picked, not the list
+  of kinds; the page depends on the names (section 6).
 - **Concept:** a file's **kind**, one lowercase word per language
   (`perl`, `javascript`, `markdown`). Everything below keys on it.
 
@@ -68,15 +87,17 @@ on, and the concept names to use for every language.
 
 - **Reader sees:** code, diffs, documentation as source, and code examples
   in rendered documentation, all highlighted.
-- **Provided by:** the page. `logic.js` `LANG` maps a kind to a
-  highlight.js language; `languages.js` registers it. A kind not in `LANG`
-  is plain. Files are highlighted in chunks along the breakdown
-  (`ARCHITECTURE.md`, "Highlighting and diffs").
+- **Provided by:** the plugin's `highlighter` (`standards/PLUGINS.md`
+  section 5.2): a highlight.js language the page ships (`languages.js`
+  registers every grammar in `ux/js/highlight/`), or a grammar the plugin
+  ships, registered under its name. A kind with no plugin, or a plugin
+  with no highlighter, is plain. Files are highlighted in chunks along the
+  breakdown (`ARCHITECTURE.md`, "Highlighting and diffs").
 - **Code examples:** an example in rendered documentation is
   `<pre><code>`, with `class="language-X"` when the documentation names its
   language (`standards/API.md`, `docs`). The page highlights it in X, else
-  in the file's own language (`docs.js` `highlightExamples`); an X the page
-  does not know stays plain.
+  in the plugin's example language (its first `docs` entry's `examples`,
+  `docs.js` `highlightExamples`); an X the page does not know stays plain.
 - **Concept:** the **example language**. Each language with documentation
   says how an example names it (POD: `=for highlighter language=X`;
   Markdown: the fence's info string), and what an unnamed one is.
@@ -108,9 +129,11 @@ is `ARCHITECTURE.md` section 3. The agent writes them.
   shows as changed.
 - **The drafter.** For more than a few files the agent drafts breakdowns
   with a script it keeps for the project in `reviews/drafters/`, then
-  corrects the output. The tool ships none; the `review-build` skill gives
-  an example (`skills/review-build/examples/`). Each language with units
-  should have a drafter example there.
+  corrects the output. The tool runs none; a plugin may carry an example
+  (its `drafter`), and its guidance on the language's units (its
+  `breakdowns.md`), which the `review-build` skill finds with
+  `review-helper languages path NAME`. Each language with units should
+  have both.
 
 ### 3.4 Documentation rendering
 
@@ -118,20 +141,31 @@ is `ARCHITECTURE.md` section 3. The agent writes them.
   code, or inlined; switchable to source or to the **docs diff** (its lines
   now, with removed lines where they were). The docs diff and source forms
   are the same for every language: they come from the file's lines and
-  hunks.
+  hunks. Rendered documentation the change changed shows what changed
+  (elements added, changed with their added words, removed), for every
+  language alike: the page compares the old and new sides' rendered HTML,
+  whoever rendered it (`ARCHITECTURE.md`, "Documentation beside the
+  code"), so a plugin needs nothing for it.
 - **Provided by:** either the backend or the page.
-  - **Backend:** only with a renderer installed where it runs, never one of
-    its own (`RULINGS.md`, "Rendered docs are optional"). Without it the
-    page shows source.
-  - **Page:** with a library vendored in `ux/js/` (`docs.js`
-    `renderDocs`). Today Markdown and JSDoc, through marked.
+  - **Backend:** through the plugin's `render` command
+    (`standards/PLUGINS.md` section 6), only with a renderer installed
+    where it runs, never one of the backend's own (`RULINGS.md`,
+    "Rendered docs are optional"). Without it the page shows source.
+  - **Page:** through the plugin's page module's `renderDocs`, given the
+    page's own Markdown renderer (marked, vendored in `ux/js/marked/`) as
+    `context.markdown`. Today Markdown (`languages/markdown/page.js`) and
+    JSDoc (`languages/javascript/page.js`, which TypeScript's re-exports).
 - **Which formats:** POD, Markdown and JSDoc; any other shows as source
   (`RULINGS.md`, "Rendered documentation: POD, Markdown, JSDoc"). A new
   rendered format needs the owner to revisit that ruling.
-- **Safety:** reviewed documentation is untrusted. A backend sends only the
-  markup `standards/API.md` allows in `docs`; the page passes everything,
-  whoever rendered it, through `docs.js` `safeDocs`. Page-side renderers
-  show raw HTML as text and images as their alt text.
+- **Safety:** reviewed documentation is untrusted. A backend sends each
+  rendered block as the plugin's render command wrote it; the page
+  sanitizes everything, whoever rendered it, in `docs.js` `safeDocs`:
+  DOMPurify with its defaults, then the link rules (`standards/PLUGINS.md`
+  section 6.4). A render command should write only the markup
+  `standards/API.md` describes in `docs` and no raw HTML from the source.
+  Page-side renderers show raw HTML as text and images as their alt
+  text.
 
 ### 3.5 Documentation links
 
@@ -142,9 +176,10 @@ rule in `ARCHITECTURE.md`, "Documentation beside the code".
   (`data-section`). The page goes to the block of that name (`logic.js`
   `sectionBlock`: exact, then ignoring case).
 - **Link by name to a component in the review:** a module, package or class
-  named in documentation (`data-pod`, with an optional `data-section`). The
-  page maps the name to a file in the review's tree (**name to file**) and
-  opens it, at the named section's block when there is one.
+  named in documentation (`data-ref`, with an optional `data-section`). The
+  page maps the name to a file in the review's tree (**name to file**), by
+  the rules of the plugin of the file holding the link, and opens it, at
+  the named section's block when there is one.
 - **Link by name to an external component:** a name the review's tree does
   not have opens the component's documentation on the language's
   **registry** docs site, in a new tab.
@@ -152,18 +187,23 @@ rule in `ARCHITECTURE.md`, "Documentation beside the code".
   its text.
 
 Each language says how its documentation writes each kind, its name to file
-rule, and its registry. Today the page holds one name to file rule and one
-registry, both Perl's (section 4.1); the attribute is named for POD (section
-6).
+rule, and its registry: its manifest's `components` and `registry`, or its
+page module's `resolve` and `registryUrl` (`standards/PLUGINS.md` sections
+5.4, 5.5 and 6.5). The page follows a link by name by the plugin of the
+file holding it; a plugin with none of these does not have its links by
+name followed.
 
 ### 3.6 Code links
 
 - **Reader sees:** names of components in source code (imports, `use`
   lines, class references) as links, to the component's file in the review
   or its registry page.
-- **Provided by:** the page, from the highlighted line: the highlighter's
-  output tells code from comments and strings, so no parser is needed.
-- **Contract:** none in the standard; it uses only `content` and the tree.
+- **Provided by:** the plugin's page module (`findRefs`), from the
+  highlighted line: the page gives it the line's text and which characters
+  the highlighter made code, comments or strings, so no parser is needed,
+  and links what it finds (`logic.js` `linkRefs`).
+- **Contract:** the page module interface (`standards/PLUGINS.md` section
+  6.5, `findRefs`); it uses only `content` and the tree.
 - **Concept:** a **code link**. It uses the language's name to file rule and
   registry, the same as links by name in documentation.
 
@@ -188,15 +228,15 @@ documentation use it.
 | Units named in FORMAT.md | Subs, methods | Functions (generic) | Headings below a single `#` title | Not yet |
 | Qualified names | `Pkg->name` | `Class.method` (FORMAT.md's `.` rule) | Not needed | Not yet |
 | Test units | `subtest "name"` | Not yet | Not needed | Not yet |
-| Drafter example | Yes | Not yet | Yes | Not yet |
+| Drafter example | Yes | Not yet | Yes (the Perl plugin's) | Not yet |
 | Documentation rendered | POD, by the backend | JSDoc `/** */`, by the page | By the page | Source only |
 | Example language | `=for highlighter language=X`; unnamed: Perl | Not yet (`@example` collapses) | Fence info string; unnamed: plain | — |
 | Section links | `L</Section>` | Not yet | Not yet | — |
 | Links to components in the review | `L<Foo::Bar>`, `L<Foo::Bar/Section>` | Not yet | Not yet | — |
-| Registry | metacpan | Not yet | Not needed | — |
+| Registry | metacpan | npm; Node built-ins to nodejs.org | Not needed | — |
 | Web links | Yes | Yes | Yes | — |
-| Code links | In progress | Not yet | Not needed | Not yet |
-| Skill guidance | Yes | No | No | No |
+| Code links | Module names | Import specifiers | Not needed | Not yet |
+| Breakdown guidance (`breakdowns.md`) | Yes | Yes (tests open) | Yes | No |
 
 ### 4.1 Perl
 
@@ -215,16 +255,18 @@ The fullest profile; the reference for the others.
   DESCRIPTION, SYNOPSIS). POD's own lines (`=pod`, `=over`, `=back`,
   `=cut`, `=begin`, `=end`) and blank lines between items go with the item
   or chapter around them (`skills/review-build/SKILL.md`, "Breakdowns").
-- **Drafter:** `skills/review-build/examples/draft-breakdowns.pl` (subs,
-  subtests, `Pkg->name`, POD items and chapters; Markdown too). It puts
-  comment lines above a sub in the sub's `lines`, not its `doc_lines`.
-- **Rendering:** by the backend, with Pod::Simple::XHTML, which ships with
-  perl (Perl backend in-process; Go backend through the system perl,
-  `go/internal/podhtml`, configured the same). A block is rendered only
-  when its documentation's first line starts a POD command. No raw `html`
-  targets, no element ids, links through the module's link hooks
-  (`ARCHITECTURE.md` section 6). Without the module, source. Documentation
-  in `#` comments shows as source.
+- **Drafter and guidance:** `languages/perl/drafter` (subs, subtests,
+  `Pkg->name`, POD items and chapters; Markdown too), and
+  `languages/perl/breakdowns.md`. The drafter puts comment lines above a
+  sub in the sub's `lines`, not its `doc_lines`.
+- **Rendering:** by the backend, through the Perl plugin's render command
+  (`languages/perl/render`, run by the `perl` on `PATH`), with
+  Pod::Simple::XHTML, which ships with perl; both backends run the same
+  command. A block is rendered only when its documentation, its `=cut`
+  lines left out, starts with a POD command; any other block is `none`. No
+  raw `html` targets, no element ids, links through the module's link
+  hooks (`ARCHITECTURE.md` section 6). Without perl or the module, source.
+  Documentation in `#` comments shows as source. Its conformance cases are `languages/perl/fixtures/render/`.
 - **Example language (an addition):** `=for highlighter language=X` names
   the language of the verbatim blocks after it, until the next; the
   paragraph itself is dropped. An unnamed example is Perl. The
@@ -232,14 +274,15 @@ The fullest profile; the reference for the others.
 - **Links:** `L<Foo::Bar>` and `L<text|Foo::Bar/Section>` are links by name;
   `L</Section>` a section link; `L<https://...>` a web link; man page and
   other links show only their text.
-- **Name to file** (`logic.js` `podModulePath`): `Foo::Bar` is a path ending
-  in `Foo/Bar.pm` or `Foo/Bar.pod`; a `.pm` before a `.pod`, then a path
-  under `lib/`, then the shortest, then by name.
-- **Registry:** `https://metacpan.org/pod/Foo::Bar`, with `#Section` when
-  named (`logic.js` `moduleUrl`).
-- **Code links (in progress):** module names in Perl source become links,
-  to the file in the review by the same ranking as `podModulePath`, else to
-  the registry, as real links (section 3.7). Linked: the name a `use`, `no` or `require` loads (not a
+- **Name to file** (the manifest's `components`): `Foo::Bar` is a path
+  ending in `Foo/Bar.pm` or `Foo/Bar.pod`, from the top of the repository
+  or a directory not starting with a capital; a `.pm` before a `.pod`, then
+  a path under `lib/`, then the shortest, then by name.
+- **Registry** (the manifest's `registry`):
+  `https://metacpan.org/pod/Foo::Bar`, with `#Section` when named.
+- **Code links** (`languages/perl/page.js` `findRefs`): module names in
+  Perl source are links, to the file in the review by the name to file
+  rule, else to the registry, as real links (section 3.7). Linked: the name a `use`, `no` or `require` loads (not a
   pragma or version: nothing starting lowercase); names listed, quoted or in
   `qw()`, after `use parent`, `use base`, `extends` or `with`; elsewhere in
   code, a qualified name (`Foo::Bar`, `Foo::Bar->new`; `Foo::Bar::f(` links
@@ -247,28 +290,50 @@ The fullest profile; the reference for the others.
   comment or string, but those lists. A file in the review answers to every
   name its path's trailing segments give (`lib/Foo/Bar.pm`: `Bar`,
   `Foo::Bar`, `lib::Foo::Bar`). A name not in the review opens on
-  metacpan in a new tab. Being built now (`logic.js` `perlModuleRefs`,
-  `linkPerlModules`, `moduleIndex`, and `view.js`); the same work moves
-  links by name in documentation onto `moduleIndex` and real links
-  (section 3.7).
+  metacpan in a new tab.
 
 ### 4.2 JavaScript and TypeScript
 
-Two kinds, `javascript` and `typescript`, sharing one profile.
+Two kinds, `javascript` and `typescript`, sharing one profile: the
+TypeScript plugin depends on the JavaScript one and re-exports its page
+module (`languages/typescript/page.js`).
 
 What exists:
 
 - **Kind and highlighting:** as in the matrix; `.jsx` and `.tsx`
   highlighted by the JavaScript and TypeScript grammars.
 - **Units:** FORMAT.md's generic rule (functions; several classes in a file
-  qualify as `Class.method`). No JavaScript-specific guidance in the skills,
-  and no drafter example.
+  qualify as `Class.method`), with the guidance in
+  `languages/javascript/breakdowns.md`. No drafter example.
 - **Unit docs:** a `/** ... */` comment above a function, in `doc_lines`.
-- **Rendering:** by the page (`docs.js`, `logic.js` `jsdocToMarkdown`),
-  only when the documentation starts with `/**`: the comment markers are
-  stripped, the text is rendered as Markdown, and each `@tag` becomes a
-  list item with the tag in bold. Line comments (`//`) show as source.
-  Markdown links and bare URLs in the text are web links.
+- **Rendering:** by the page, through `languages/javascript/page.js`
+  `renderDocs`, only when the documentation starts with `/**`: the comment
+  markers are stripped, the text is rendered as Markdown, and each `@tag`
+  becomes a list item with the tag in bold. Line comments (`//`) show as
+  source. Markdown links and bare URLs in the text are web links.
+- **Code links** (`findRefs`): the module specifier of `import ... from
+  'x'`, `export ... from 'x'`, `import 'x'`, `import('x')` and
+  `require('x')`, where the keyword is code and the specifier one string
+  on the line (a call's whole first argument; no template substitution,
+  no escape). Each links:
+  - a **relative specifier** (`./x`, `../x`) to its file in the review
+    (`resolve`), trying in order: the path itself; for a name ending
+    `.js`, `.jsx`, `.mjs` or `.cjs`, its TypeScript source (`.ts` and
+    `.tsx`, `.tsx`, `.mts`, `.cts`), as TypeScript imports it; the path
+    with each extension added (`.js .mjs .cjs .jsx .ts .tsx .mts .cts
+    .json`, or from a TypeScript file `.ts .tsx .d.ts .mts .cts .js .jsx
+    .mjs .cjs .json`); then `index` with each extension, the path taken as
+    a directory. A query or fragment (`?raw`) is left out. Not found, it is
+    not linked;
+  - a **Node built-in** (`fs`, `node:path`, `fs/promises`; `node:test`,
+    `node:sqlite` and `node:sea` only with the prefix) to its page of
+    Node's documentation, `https://nodejs.org/api/<module>.html`
+    (`registryUrl`, from the list the module holds);
+  - an `http` or `https` URL to itself;
+  - any other **bare specifier** to its package on npm, the manifest's
+    `registry` (`https://www.npmjs.com/package/{name}`): `lodash/fp` links
+    `lodash`, `@scope/pkg/x` links `@scope/pkg`;
+  - an absolute path, a `#` subpath import or another scheme: not linked.
 
 Not yet, compared to Perl:
 
@@ -276,13 +341,12 @@ Not yet, compared to Perl:
   one line of text; it is not a code block and is not highlighted.
 - **Doc links:** `{@link Name}` and `{@link Name text}` stay literal text;
   there is no section link and no link by name.
-- **Code links:** `import` and `require` specifiers are not linked.
-- **Name to file:** no rule for a specifier (relative path, package name,
-  package subpath) or a class name.
-- **Registry:** none (npm or another docs site; section 6).
+- **Name to file beyond relative imports:** a package that is itself in the
+  review (a monorepo's), a bundler's path aliases, and class names in code
+  are not resolved to files.
 - **Test units:** no convention for `test('name', ...)`, `describe` and
   `it` (nested `describe` blocks against one flat level; section 6).
-- **Drafter example and skill guidance:** none.
+- **Drafter example:** none.
 - **Type annotations:** `@param {Type}` shows as written; types are not
   links.
 
@@ -294,8 +358,10 @@ Agent `.md` files and project documents.
 - **Units:** the headings one level below a single `#` title (`##` when the
   file has one `#`, else `#`). The drafter example and the conformance
   fixture give them `lines`, so they show as highlighted Markdown source,
-  with the tree navigating by heading.
-- **Rendering:** by the page, with marked (GFM). Only text in `doc_lines`
+  with the tree navigating by heading (`languages/markdown/breakdowns.md`;
+  the Perl plugin's drafter drafts them).
+- **Rendering:** by the page, through `languages/markdown/page.js`, with
+  the page's marked (GFM). Only text in `doc_lines`
   is rendered, so a Markdown file renders only where its breakdown makes
   sections free-standing docs sections; neither the drafter nor the fixture
   does (section 6).
@@ -323,69 +389,87 @@ section 1) with highlighting alone.
 ## 5. Adding a language
 
 In order of value; stop where the language's profile stops. Each step names
-where it lands.
+where it lands; everything but the page's shipped grammars is in the
+plugin, `languages/<kind>/` (`standards/PLUGINS.md`).
 
-1. **Kind.** Add the extensions, names and `#!` interpreters to every
-   backend's kind table (Perl `perl/lib/Review/Helper/Kind.pm` and its POD,
-   Go `go/internal/kind`), the same in each.
-2. **Highlighting.** Vendor the highlight.js grammar in `ux/js/highlight/`,
-   register it in `ux/js/languages.js`, and map the kind in `ux/js/logic.js`
-   `LANG`.
+1. **Kind.** Add a plugin with `files.json` (its extensions, names and
+   `#!` interpreters) and `language.json` (`format`, `name`, `title`), as
+   `standards/PLUGINS.md` sections 4 and 5 say; no backend changes. The
+   conformance checks keep the shipped set free of shared claims.
+2. **Highlighting.** Name the grammar in the manifest's `highlighter`: a
+   highlight.js language the page ships, or, for one it does not, vendor
+   the grammar in `ux/js/highlight/` and register it in `ux/js/languages.js`
+   (shipped plugins), or ship it in the plugin as a grammar file.
 3. **Units and names.** Decide what the units are, the qualified name
-   separator, and what a test unit is. Where FORMAT.md's generic rules do
-   not cover the language, that is a change to `standards/FORMAT.md`
-   (deliberate and versioned: `standards/CLI.md`, "The standard's
-   version"), else guidance in `skills/review-build/SKILL.md`.
-4. **Drafter example.** Add one to `skills/review-build/examples/` (or
-   extend the existing one), with its units, names, unit docs and
-   free-standing sections; mention it in the skill.
+   separator (`units.qualifier`), and what a test unit is. Where
+   FORMAT.md's generic rules do not cover the language, that is a change
+   to `standards/FORMAT.md` (deliberate and versioned: `standards/CLI.md`,
+   "The standard's version"), else guidance in the plugin's
+   `breakdowns.md`.
+4. **Drafter example.** Add one to the plugin as its `drafter`, with its
+   units, names, unit docs and free-standing sections.
 5. **Documentation rendering.** Ask the owner to extend the ruling on
-   rendered formats, and where to render (section 6). Backend: configure an
-   installed tool to emit only the markup `standards/API.md` allows in
-   `docs`, in every backend, rendering nothing without it. Page: vendor the
-   library in `ux/js/` and add the format to `docs.js` `renderDocs`. Either
-   way the output passes `safeDocs`.
+   rendered formats, and where to render (section 6). Backend: a `render`
+   command in the plugin (`standards/PLUGINS.md` section 6) configuring an
+   installed tool to emit the markup `standards/API.md` describes in `docs`,
+   its `check` failing without the tool, with cases in the plugin's
+   `fixtures/render/`. Page: the plugin's page module's `renderDocs`, through
+   `context.markdown` where the format is Markdown-like. Either way the page
+   sanitizes the output.
 6. **Example language.** Decide how the documentation names an example's
-   language and what an unnamed one is; emit `class="language-X"`. If the
-   documentation format has no way, record the omission.
+   language and what an unnamed one is (`docs` `examples`); emit
+   `class="language-X"`. If the documentation format has no way, record the
+   omission.
 7. **Documentation links.** Map the format's section links, links by name
-   and web links to the `docs` markup. Add the name to file rule and the
-   registry URL beside Perl's in `logic.js` (today Perl-only; section 6).
-8. **Code links.** Recognize component names in highlighted source, as
-   `perlModuleRefs` does for Perl, using the same name to file rule and
-   registry.
+   and web links to the `docs` markup. Give the name to file rule as the
+   manifest's `components`, or the page module's `resolve`, and the
+   registry as its `registry`, or `registryUrl`.
+8. **Code links.** Recognize component names in highlighted source with the
+   page module's `findRefs` (and `refHint`), as the Perl and JavaScript
+   plugins do; they resolve by the same name to file rule and registry.
 9. **Skill guidance.** Where agents write documentation the reviewer reads
    (`skills/review-notes/SKILL.md`, "Documentation the reviewer reads"), say
    what renders well, as for POD's `=for highlighter`.
-10. **Tests.** Unit tests in `ux/t/` for every pure function; a file of the
-    language in the conformance fixture (`conformance/fixtures.mjs`), with
-    page-drive checks for rendering and links, and `serve.test.mjs` checks
-    of any backend-rendered `docs` markup.
+10. **Tests.** Unit tests in `ux/t/` for the page module's functions; a
+    file of the language in the conformance fixture
+    (`conformance/fixtures.mjs`), with page-drive checks for rendering and
+    links, and `serve.test.mjs` checks of any backend-rendered `docs`
+    markup.
 11. **Documents.** The language's profile and matrix column here;
     `ARCHITECTURE.md` where the page's or a backend's behavior changes;
     `RULINGS.md` for each owner decision.
 
----
-
 ## 6. Open questions
 
-For the owner; nothing here is decided.
+For the owner. An item marked **Settled** is decided for language
+plugins (`standards/PLUGINS.md`, approved 2026-11-27, and built); the
+rest is not decided. The numbers stay as they are, since
+`standards/PLUGINS.md` section 12 cites them.
 
-1. **Links by name for other languages.** The standard's link by name is
-   `data-pod`, and the page maps every such name by Perl's rule to a `.pm`
-   or `.pod` file, else metacpan. Should the page pick the rule and registry
-   by the file's kind, or should the link carry its language (a standard
-   change)?
-2. **JavaScript registry and name to file.** npm (`npmjs.com/package/X`),
-   a generated docs site (jsdocs.io), or a project's own docs? How does an
-   import specifier (relative path, package, subpath, `index.js`) map to a
-   file in the review?
+1. **Links by name for other languages. Settled:** `data-ref` replaces
+   `data-pod` outright, and a name is resolved by the plugin of the file
+   holding the link (its name to file rule, then its registry); the link
+   carries no language (`standards/PLUGINS.md` section 6.4).
+2. **JavaScript registry and name to file.** The registry is **settled**:
+   npm (`https://www.npmjs.com/package/X`), with Node's built-in modules
+   (`fs`, `node:path`) linking to Node's documentation by a rule in the
+   JavaScript plugin (`standards/PLUGINS.md` section 5.5). The shipped
+   plugin maps relative specifiers to files by the rule in section 4.2
+   (extensions, TypeScript sources, `index` files), for the owner to
+   confirm or change. Still open: a package that is in the review (a
+   monorepo's), path aliases.
 3. **Where to render.** Backends render only with installed tools; the page
    carries marked. For a new format (JSDoc beyond today's, Python
    docstrings, Go doc comments), is the page or the backend preferred?
-4. **The list of kinds.** The page branches on kind names, but the standard
-   gives no list; `logic.js` cites a FORMAT.md section, "File kind", that
-   does not exist. Should the kinds be in the standard?
+   Settled meanwhile: shipped plugins render with an existing tool when one
+   meets the need, and write their own only when none exists or none
+   works; for third-party plugins that is a recommendation
+   (`standards/PLUGINS.md` section 6.6).
+4. **The list of kinds. Settled:** kinds are plugin names plus the core
+   `image` and `text`, and `GET /api/languages` lists the loaded ones; the
+   standard needs no list (`standards/PLUGINS.md` section 12). The page no
+   longer branches on kind names: it takes everything per kind from the
+   plugins.
 5. **Markdown sections.** Should Markdown headings be units with `lines`
    (source, as now) or free-standing docs sections (rendered)? Should
    relative links and `#heading` links be followed?

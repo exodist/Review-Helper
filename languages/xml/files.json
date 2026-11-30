@@ -1,0 +1,8 @@
+{
+  "extensions": [
+    ".xml",
+    ".xsd",
+    ".xsl",
+    ".xslt"
+  ]
+}

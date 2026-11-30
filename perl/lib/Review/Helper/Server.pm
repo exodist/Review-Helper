@@ -15,11 +15,14 @@ use Sys::Hostname();
 use Review::Helper();
 use Review::Helper::Diff qw/parse_diff/;
 use Review::Helper::Kind();
+use Review::Helper::Languages();
+use Review::Helper::Languages::Render();
 use Review::Helper::Util qw/json_encode json_decode default_reviewer/;
 
 use Object::HashBase qw{
     <store
     <vcs
+    <languages
     <share_dir
     <router
     <reviewer
@@ -52,6 +55,8 @@ my @ROUTES = (
     [GET  => '/api/tree',                                   'api_tree'],
     [GET  => '/api/file',                                   'api_file'],
     [GET  => '/api/content/{revision:[0-9A-Za-z]{4,64}}/*', 'api_content'],
+    [GET  => '/api/languages',                              'api_languages'],
+    [GET  => '/languages/{name:[a-z][a-z0-9-]*}/*',         'language_file'],
     [POST => '/api/comment',                                'api_comment_add'],
     [POST => '/api/comment/{id:[0-9A-Za-z._-]+}',           'api_comment_edit'],
     [POST => '/api/seen',                                   'api_seen'],
@@ -66,6 +71,7 @@ sub init($self) {
 
     $self->{+VCS}       //= $self->{+STORE}->vcs;
     $self->{+SHARE_DIR} //= Review::Helper::Util::share_dir();
+    $self->{+LANGUAGES} //= Review::Helper::Languages->new;
     $self->{+REVIEWER} = default_reviewer($self->{+VCS}) unless defined($self->{+REVIEWER}) && $self->{+REVIEWER} =~ m/\S/;
 
     $self->{+ALLOW_HOSTS} //= [];
@@ -120,6 +126,16 @@ sub page_static($self, $req, $match) {
     return $self->_send_file(File::Spec->catfile($self->{+SHARE_DIR}, 'ux', split m{/} => $rel));
 }
 
+# A loaded plugin's page module or grammar file, and nothing else of it.
+sub language_file($self, $req, $match) {
+    my $rel = $match->{splat}[0];
+    $self->_fail(404, 'Not found') unless $self->_safe_path($rel);
+    my ($file, $type) = $self->{+LANGUAGES}->static_file($match->{name}, $rel);
+    $self->_fail(404, 'Not found') unless defined $file;
+    open(my $fh, '<:raw', $file) or die "Cannot open '$file': $!";
+    return [200, ['Content-Type' => $type], $fh];
+}
+
 # }}} Pages and assets
 
 # {{{ Read routes
@@ -147,12 +163,17 @@ sub api_review($self, $req, $match) {
     });
 }
 
-# Every file at a revision; with a base, each changed one carries its status,
-# and files deleted since the base are listed too.
+sub api_languages($self, $req, $match) {
+    return $self->_json($self->{+LANGUAGES}->api);
+}
+
+# Every file at a revision, with its kind; with a base, each changed one
+# carries its status, and files deleted since the base are listed too.
 sub api_tree($self, $req, $match) {
     my $rev   = $self->_rev($req, 'rev') // $self->_fail(400, "'rev' is required");
     my $base  = $self->_rev($req, 'base');
     my @files = @{$self->{+VCS}->files($rev)};
+    $self->_tree_kinds(\@files);
 
     if (defined $base) {
         my %change = map { ($_->{path} => $_) } @{$self->{+VCS}->range_changes($base, $rev)};
@@ -167,6 +188,19 @@ sub api_tree($self, $req, $match) {
     return $self->_json({rev => $rev, base => $base, files => [sort { $a->{path} cmp $b->{path} } @files]});
 }
 
+# Each file's kind. The #! lines of the files no name or extension settles
+# are read in one batch.
+sub _tree_kinds($self, $files) {
+    my $languages = $self->{+LANGUAGES};
+    my @unsettled = grep { !defined($_->{kind} = $languages->path_kind($_->{path})) } @$files;
+    return unless @unsettled;
+
+    my %blobs = map { ($_->{blob} => 1) } @unsettled;
+    my $heads = $self->{+VCS}->blob_heads([sort keys %blobs], 8000);
+    $_->{kind} = $languages->kind_for($_->{path}, $heads->{$_->{blob}}) for @unsettled;
+    return;
+}
+
 # One file at a revision, and with a base, as it was there and the diff.
 sub api_file($self, $req, $match) {
     my $rev  = $self->_rev($req, 'rev') // $self->_fail(400, "'rev' is required");
@@ -176,8 +210,8 @@ sub api_file($self, $req, $match) {
     my $old_path = $req->query_parameters->get('old_path') // $path;
     $self->_fail(400, "'old_path' must be a safe path") unless $self->_safe_path($old_path);
 
-    my $new = $self->_side($path, $self->_file_blob($rev, $path));
-    my $old = defined($base) ? $self->_side($old_path, $self->_file_blob($base, $old_path)) : undef;
+    my $new = $self->_side($path, $rev, $self->_file_blob($rev, $path));
+    my $old = defined($base) ? $self->_side($old_path, $base, $self->_file_blob($base, $old_path)) : undef;
     $self->_fail(404, "No file '$path' at $rev") unless $new->{blob} || ($old && $old->{blob});
 
     my $vcs   = $self->{+VCS};
@@ -293,20 +327,21 @@ sub api_archive($self, $req, $match) {
 # }}} Write routes
 
 # One side of a file: its content's id and kind, its text unless it is
-# binary or an image, and its breakdown with each block's POD rendered.
-sub _side($self, $path, $blob) {
+# binary or an image, and its breakdown with its blocks' documentation
+# rendered by the file's plugin.
+sub _side($self, $path, $rev, $blob) {
     return {blob => undef} unless defined $blob;
 
-    my $bytes   = $self->{+VCS}->blob($blob);
-    my ($first) = split /\n/, $bytes, 2;
-    my $kind    = Review::Helper::Kind->kind_for($path, $first);
-    my $binary  = $kind ne 'image' && index(substr($bytes, 0, 8000), "\0") >= 0 ? 1 : 0;
-    my %side    = (blob => $blob, kind => $kind, binary => $binary ? Cpanel::JSON::XS::true() : Cpanel::JSON::XS::false());
+    my $bytes  = $self->{+VCS}->blob($blob);
+    my $kind   = $self->{+LANGUAGES}->kind_for($path, $bytes);
+    my $binary = $kind ne 'image' && Review::Helper::Kind->is_binary($bytes);
+    my %side   = (blob => $blob, kind => $kind, binary => $binary ? Cpanel::JSON::XS::true() : Cpanel::JSON::XS::false());
     return \%side if $binary || $kind eq 'image';
 
     $side{content}   = decode('UTF-8', $bytes, FB_DEFAULT);
     $side{breakdown} = $self->_breakdown($blob);
-    $side{docs}      = $self->_pod_docs($side{breakdown}, $side{content}) if $kind eq 'perl' && ref($side{breakdown}) eq 'ARRAY' && $self->_can_render_pod;
+    my $docs = $self->_docs($kind, $path, $rev, $side{breakdown}, $side{content});
+    $side{docs} = $docs if $docs;
     return \%side;
 }
 
@@ -335,48 +370,42 @@ sub _breakdown($self, $blob) {
     return undef;
 }
 
-# A block's documentation as HTML, by block name, when it is POD (its first
-# line starts with = and a letter).
-sub _pod_docs($self, $blocks, $content) {
+# Each block's documentation rendered by the file's plugin
+# (standards/PLUGINS.md, 6.1 to 6.4), by block name, as the plugin wrote
+# it (the page sanitizes it); undef for none. Rendered docs are
+# optional: without a render command that can run here, or when its run
+# fails, the side has none, and the server says why.
+sub _docs($self, $kind, $path, $rev, $blocks, $content) {
+    return undef unless ref($blocks) eq 'ARRAY';
+    my $languages = $self->{+LANGUAGES};
+    my $plugin    = $languages->plugin($kind) // return undef;
+    return undef unless $plugin->renders_docs && ($languages->render_status($plugin) // '') eq 'available';
+
     my $lines = Review::Helper::Kind->lines($content);
-    my %docs;
-    for my $block (grep { ref($_) eq 'HASH' && ref($_->{doc_lines}) eq 'ARRAY' && defined($_->{name}) } @$blocks) {
-        my @text = map {
+    my @docs  = map {
+        my $block = $_;
+        my @text  = map {
             my ($from, $to) = @$_;
-            grep { defined && !m/\A=cut\b/ } @{$lines}[$from - 1 .. $to - 1];
+            grep { defined } @{$lines}[$from - 1 .. $to - 1]
         } grep { ref($_) eq 'ARRAY' && $_->[0] && $_->[1] } @{$block->{doc_lines}};
-        next unless @text && $text[0] =~ m/\A=[a-zA-Z]/;
-        $docs{$block->{name}} = $self->_pod_html(join "\n" => @text);
+        [$block->{name}, join "\n" => @text];
+    } grep { ref($_) eq 'HASH' && ref($_->{doc_lines}) eq 'ARRAY' && defined($_->{name}) && !ref($_->{name}) } @$blocks;
+    return undef unless @docs;
+
+    my ($records, $why) = Review::Helper::Languages::Render->render($plugin, $path, $rev, \@docs);
+    unless ($records) {
+        warn "review-helper serve: no docs for $path at $rev: $why\n";
+        return undef;
     }
-    return \%docs;
-}
 
-# Rendered docs are optional: without the renderer a file has none.
-sub _can_render_pod($self) {
-    return $self->{_can_render_pod} //= eval { require Pod::Simple::XHTML; 1 } ? 1 : 0;
-}
-
-# Reviewed POD is untrusted: no raw HTML targets, no ids that could clash
-# with the page's, and links only as the page takes them (links in
-# Review::Helper::Server::XHTML below).
-sub _pod_html($self, $pod) {
-    require Pod::Simple::XHTML;
-
-    # A unit's documentation is an excerpt; an item needs a list around it.
-    $pod = "=over 4\n\n$pod\n\n=back" if $pod =~ m/\A=item\b/;
-
-    my $parser = Review::Helper::Server::XHTML->new;
-    $parser->unaccept_targets(qw/html HTML/);
-    $parser->accept_targets('highlighter');
-    $parser->html_header('');
-    $parser->html_footer('');
-    $parser->no_errata_section(1);
-    $parser->complain_stderr(0);
-    $parser->output_string(\my $html);
-    $parser->parse_string_document("=pod\n\n$pod\n\n=cut\n");
-
-    $html =~ s/ id="[^"]*"//g;
-    return $parser->links($html);
+    my %html;
+    for my $i (0 .. $#docs) {
+        my ($name, $record) = ($docs[$i][0], $records->[$i]);
+        warn "review-helper serve: no docs for '$name' in $path at $rev: $record->{message}\n" if $record->{status} eq 'error';
+        next unless $record->{status} eq 'ok';
+        $html{$name} = $record->{html};
+    }
+    return %html ? \%html : undef;
 }
 
 # A comment's anchor: a note, or a file's content, with lines or a block.
@@ -551,74 +580,6 @@ sub _identity($self) {
     };
 }
 
-# Pod::Simple::XHTML configured through its link hooks: a link to POD
-# resolves to a marker, which links() turns into data-pod and data-section
-# for the page to follow; a man page resolves to nothing.
-package Review::Helper::Server::XHTML {
-    our @ISA = ('Pod::Simple::XHTML');
-
-    sub resolve_pod_page_link ($self, $to, $section = undef) {
-        return undef unless defined($to) || defined($section);
-        my $link = 'rh-pod:' . $self->encode_url(defined($to) ? "$to" : '');
-        $link .= '#' . $self->encode_url("$section") if defined $section;
-        return $link;
-    }
-
-    sub resolve_man_page_link ($self, @) { return undef }
-
-    # "=for highlighter language=X" names the language of the code examples
-    # after it, until the next one: they come out as
-    # <pre><code class="language-X">, the paragraph itself not at all.
-    sub start_for ($self, $flags) {
-        return $self->SUPER::start_for($flags) unless ($flags->{target} // '') eq 'highlighter';
-        $self->{rh_highlighter} = '';
-        return;
-    }
-
-    sub end_for ($self, @rest) {
-        my $text = delete $self->{rh_highlighter};
-        return $self->SUPER::end_for(@rest) unless defined $text;
-        ($self->{rh_language}) = $text =~ m/(?:\A|\s)language=([A-Za-z0-9_+#.-]+)/;
-        return;
-    }
-
-    sub handle_text ($self, $text) {
-        return $self->{rh_highlighter} .= $text if defined $self->{rh_highlighter};
-        return $self->SUPER::handle_text($text);
-    }
-
-    sub start_Verbatim ($self, @rest) {
-        $self->SUPER::start_Verbatim(@rest);
-        $self->{scratch} =~ s/<code>\z/<code class="language-$self->{rh_language}">/ if defined $self->{rh_language};
-        return;
-    }
-
-    # Each <a> as the page takes it: a link to POD as data-pod and
-    # data-section (the section's own text), a web link's href only when it
-    # is http or https, anything else with no attributes.
-    sub links ($self, $html) {
-        $html =~ s{<a\b([^>]*)>}{$self->_link($1)}ge;
-        return $html;
-    }
-
-    sub _link ($self, $attrs) {
-        my ($href) = $attrs =~ m/\bhref="([^"]*)"/;
-        my $url = defined($href) ? $self->decode_entities($href) : '';
-        if (my ($to, $section) = $url =~ m/\Arh-pod:([^#]*)(?:#(.*))?\z/s) {
-            my @data = grep { length $_->[1] } map { [$_->[0], _unescape($_->[1] // '')] } ([pod => $to], [section => $section]);
-            return '<a' . join('' => map { " data-$_->[0]=\"" . $self->encode_entities($_->[1]) . '"' } @data) . '>';
-        }
-        return '<a href="' . $self->encode_entities($url) . '">' if $url =~ m{\Ahttps?://}i;
-        return '<a>';
-    }
-
-    sub _unescape ($text) {
-        $text =~ s/%([0-9A-Fa-f]{2})/chr(hex($1))/ge;
-        utf8::decode($text);
-        return $text;
-    }
-}
-
 1;
 
 __END__
@@ -665,9 +626,11 @@ posting to the API.
     GET  /                       the page (ux/html/index.html in the share directory)
     GET  /static/PATH            a file under ux/css, ux/js or ux/html in the share directory
     GET  /api/review             the review, its commits, notes, discussion, guide and seen marks
-    GET  /api/tree?rev&base      every file at rev; with base, what changed since
+    GET  /api/tree?rev&base      every file at rev, with its kind; with base, what changed since
     GET  /api/file?rev&base&path one file at rev, and at base with the diff
     GET  /api/content/REV/PATH   a file's raw content at a revision
+    GET  /api/languages          the language plugins loaded, and the problems found loading them
+    GET  /languages/NAME/FILE    a loaded plugin's page module or highlighter grammar file
     POST /api/comment            add a comment: {body, kind, parent, anchor}
     POST /api/comment/ID         edit a comment: {body, status}, either or both
     POST /api/seen               mark a note seen or not: {note, seen}; or a file's content viewed: {file, seen}
@@ -679,18 +642,23 @@ C<< {"error": "..."} >>; unknown ids and revisions get 404, as does a path
 that names no file at either revision (a directory or a submodule
 included). A git failure other than an unknown revision is a 500.
 
+A file's C<kind> comes from the language plugins loaded
+(L<Review::Helper::Languages>). C<GET /api/tree> reads the C<#!> lines of
+the files no name or extension settles in one run of the VCS.
+
 A broken review still loads. Records that do not parse are left out, a
 F<guide.json> that does not parse (or is not a list) is served as no guide,
 and a breakdown that does not parse (or is not a list) as no breakdown; the
 server warns on standard error which file it skipped, and
 C<review-helper check> names the problem.
 
-POD is rendered with L<Pod::Simple::XHTML>, which ships with perl; a file's
-C<docs> are left out when it cannot be loaded. Its link hooks are configured
-so links come out as the standard allows in C<docs>: a link to POD as
-C<data-pod> and C<data-section>, for the page to follow, a web link's
-C<href> only when it is C<http> or C<https>, and any other link with no
-attributes.
+A file's C<docs> are rendered by its language plugin's render command
+(L<Review::Helper::Languages::Render>), one run per file side, when the
+plugin renders a documentation format in the backend and the command can
+run here; else they are left out, as they are when the run fails or times
+out, and the server says why on standard error. Each block's HTML is sent
+as the plugin wrote it: it is not safe to insert as it is, and the page
+sanitizes it.
 
 New comments record the server's C<reviewer>, and only that reviewer may
 edit them (403 otherwise). A comment on a note marks it seen by the
@@ -714,6 +682,11 @@ The review served, a L<Review::Helper::Store>. Required.
 =item $vcs = $server->vcs()
 
 Its repository. Default: the store's.
+
+=item $languages = $server->languages()
+
+The language plugins, a L<Review::Helper::Languages>. Default: the
+installed plugins, loaded when the server is made.
 
 =item $dir = $server->share_dir()
 

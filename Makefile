@@ -9,7 +9,7 @@ NODE = node
 
 all: go-build
 
-# Go embeds copies of ux/, skills/ and standards/, made by go generate.
+# Go embeds copies of ux/, skills/, standards/ and languages/, made by go generate.
 go:
 	cd go && $(GO) generate ./...
 

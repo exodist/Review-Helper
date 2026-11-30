@@ -14,7 +14,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/exodist/Review-Helper/go/internal/podhtml"
+	"github.com/exodist/Review-Helper/go/internal/languages"
 	"github.com/exodist/Review-Helper/go/internal/share"
 	"github.com/exodist/Review-Helper/go/internal/store"
 )
@@ -38,19 +38,20 @@ type Config struct {
 	// AllowHosts are the host names, beyond loopback's, that requests
 	// may address.
 	AllowHosts []string
-	// POD renders Perl files' documentation; nil sends no docs.
-	POD *podhtml.Renderer
+	// Languages are the language plugins files' kinds and documentation
+	// come from; nil is the shipped set alone.
+	Languages *languages.Languages
 	// Log gets the details of internal errors.
 	Log io.Writer
 }
 
 // Server serves one review.
 type Server struct {
-	store    *store.Store
-	identity Identity
-	access   *access
-	pod      *podhtml.Renderer
-	log      io.Writer
+	store     *store.Store
+	identity  Identity
+	access    *access
+	languages *languages.Languages
+	log       io.Writer
 }
 
 // New makes a server for cfg.
@@ -59,12 +60,16 @@ func New(cfg Config) *Server {
 	if log == nil {
 		log = io.Discard
 	}
+	langs := cfg.Languages
+	if langs == nil {
+		langs = languages.LoadShipped()
+	}
 	return &Server{
-		store:    cfg.Store,
-		identity: cfg.Identity,
-		access:   newAccess(cfg.Token, cfg.Port, cfg.AllowHosts),
-		pod:      cfg.POD,
-		log:      log,
+		store:     cfg.Store,
+		identity:  cfg.Identity,
+		access:    newAccess(cfg.Token, cfg.Port, cfg.AllowHosts),
+		languages: langs,
+		log:       log,
 	}
 }
 
@@ -77,6 +82,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/tree", s.handle(s.tree))
 	mux.Handle("GET /api/file", s.handle(s.file))
 	mux.Handle("GET /api/content/{rev}/{path...}", s.handle(s.content))
+	mux.Handle("GET /api/languages", s.handle(s.languagesList))
+	mux.Handle("GET /languages/{name}/{file...}", s.handle(s.languageFile))
 	mux.Handle("POST /api/comment", s.handle(postOnly(s.addComment)))
 	mux.Handle("POST /api/comment/{id}", s.handle(postOnly(s.editComment)))
 	mux.Handle("POST /api/seen", s.handle(postOnly(s.setSeen)))
@@ -167,9 +174,9 @@ func safePath(rel string) bool {
 }
 
 // cleanPaths answers 404 for a path with an empty, "." or ".." segment,
-// which the mux would otherwise redirect to its clean form; under /static/
-// and /api/content/, where the rest names a file, it may not end in "/"
-// either.
+// which the mux would otherwise redirect to its clean form; under /static/,
+// /api/content/ and /languages/, where the rest names a file, it may not
+// end in "/" either.
 func cleanPaths(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
@@ -177,6 +184,8 @@ func cleanPaths(next http.Handler) http.Handler {
 		if after, ok := strings.CutPrefix(p, "/static/"); ok {
 			rel = after
 		} else if after, ok := strings.CutPrefix(p, "/api/content/"); ok {
+			rel = after
+		} else if after, ok := strings.CutPrefix(p, "/languages/"); ok {
 			rel = after
 		}
 		if p != "/" && !safePath(rel) {
@@ -237,6 +246,22 @@ func sendShared(w http.ResponseWriter, name string) error {
 	}
 	w.Header().Set("Content-Type", ct)
 	_, _ = w.Write(b)
+	return nil
+}
+
+// languageFile serves a loaded plugin's page module or grammar file, and
+// nothing else of it.
+func (s *Server) languageFile(w http.ResponseWriter, r *http.Request) error {
+	file := r.PathValue("file")
+	if !safePath(file) {
+		return errNotFound
+	}
+	data, ct, ok := s.languages.StaticFile(r.PathValue("name"), file)
+	if !ok {
+		return errNotFound
+	}
+	w.Header().Set("Content-Type", ct)
+	_, _ = w.Write(data)
 	return nil
 }
 

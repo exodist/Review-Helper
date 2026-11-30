@@ -135,12 +135,12 @@ The review: what it covers, and every record in it.
 Every file at revision `R`; with `B`, what changed between `B` and `R`:
 
     { "rev": "<REV>", "base": "<REV or null>",
-      "files": [ { "path": "lib/Foo.pm", "blob": "<blob>", "status": "M" },
-                 { "path": "lib/New.pm", "blob": "<blob>", "status": "R", "old_path": "lib/Old.pm" },
+      "files": [ { "path": "lib/Foo.pm", "blob": "<blob>", "kind": "perl", "status": "M" },
+                 { "path": "lib/New.pm", "blob": "<blob>", "kind": "perl", "status": "R", "old_path": "lib/Old.pm" },
                  { "path": "lib/Gone.pm", "status": "D" },
-                 { "path": "README", "blob": "<blob>" } ] }
+                 { "path": "README", "blob": "<blob>", "kind": "text" } ] }
 
-Files sorted by path. `blob` is the content's id at `R` (a deleted file has none). With `base`, a changed file has `status` `A`, `M`, `R`
+Files sorted by path. `blob` is the content's id at `R` (a deleted file has none), and `kind` its kind, as in `GET /api/file` ("File kinds"). With `base`, a changed file has `status` `A`, `M`, `R`
 (with `old_path`) or `D` (a file deleted since `base`, listed too); an
 unchanged one has none. `R` and `B` may be any revision names; 400 without
 `rev`, 404 for an unknown revision.
@@ -159,42 +159,54 @@ diff between them:
 
 - `blob` is null when the file is not at `R` (deleted); `old` is there only
   with `base`, its `blob` null when the file was not at `B` (added).
-- `kind` is the file's kind (by extension, name, or `#!` line); `binary` true
-  when a NUL byte is in its first 8000 bytes. A binary file or an image has
+- `kind` is the file's kind ("File kinds", below); `binary` true when a NUL
+  byte is in its first 8000 bytes. A binary file or an image has
   no `content`, `breakdown` or `docs`; fetch it from `/api/content`.
 - `content` is the text, decoded as UTF-8 with replacements.
 - `breakdown` is the blob's breakdown ([FORMAT.md](FORMAT.md)), or null,
   as it is when the breakdown does not parse: the file is still served.
 - `docs` is optional, and depends on the tools installed where the backend
-  runs: a backend renders a block's documentation (Perl's POD, for one) only
-  when a renderer for it is installed (such as `pod2html`, or a library
-  that ships with the language), and carries no renderer of its own.
-  Without one it leaves `docs` out, and the page shows the documentation's
-  source. Given, it is HTML by block name, safe to insert into the page: no
-  raw HTML from the reviewed file, no element ids, and links only as these
-  `<a>` elements, with no other attributes:
-    - `<a data-pod="Foo::Bar" data-section="Section">` for a link to
-      documentation by name (POD's `L<Foo::Bar/Section>`), `data-section`
-      only when the link names a section, with its text as written;
+  runs: a backend renders a block's documentation only through the render
+  command of the file's language plugin ([PLUGINS.md](PLUGINS.md), section
+  6), when the plugin renders a documentation format in the backend and
+  the command can run there (Perl's POD, through `perl` and
+  Pod::Simple::XHTML), and carries no renderer of its own. Each file side
+  is rendered in one run, sent the side's path and revision. Without a
+  command that can run, or when its run fails or passes its timeout, the
+  side has no `docs`, and the page shows the documentation's source. Given,
+  it is HTML by block name, holding only blocks the command rendered.
+
+  A backend sends each block's HTML **as the command wrote it**; no
+  backend filters it. It is **not safe to insert as it is**: a client
+  must sanitize it before showing it. The page does, whoever rendered it,
+  with DOMPurify and then the link rules below ([PLUGINS.md](PLUGINS.md),
+  section 6.4). A render command should write plain markup (paragraphs,
+  headings, lists, tables, code, links) and no raw HTML from the
+  reviewed file. Links are these `<a>` elements (the **link rules**),
+  which are what the page follows; it keeps no other attribute on a link:
+    - `<a data-ref="Foo::Bar" data-section="Section">` for a link to a
+      component by name (POD's `L<Foo::Bar/Section>`), `data-section` only
+      when the link names a section, with its text as written;
     - `<a data-section="Section">` for a link to a section of the same
       document (`L</Section>`);
     - `<a href="URL">` for a web link, only when the URL is `http` or
       `https`;
     - `<a>` with no attributes for any other link (other schemes, man
-      pages), which shows only its text.
+      pages), which shows only its text; the page shows any other link so.
 
   A code example is `<pre><code>`; when the documentation names its
   language (POD's `=for highlighter language=X`, holding for the examples
-  after it until the next), `<code class="language-X">`, X made only of
-  letters, digits, `_`, `+`, `#`, `.` and `-`. The page highlights an
-  example in that language, else in the file's own.
+  after it until the next), `<code class="language-X">`. The page
+  highlights an example in that language, else in the file's own; it
+  keeps no other class on a `code` element.
 
-  The page follows them: a link by name to the file of that module in the
-  review's tree when there is one (to the named section's block when the
-  file's breakdown has one), else to its documentation on the web; a
+  The page follows them: a link by name is resolved by the rules of the
+  plugin of the file holding it (its kind), to that component's file in
+  the review's tree when there is one (to the named section's block when
+  the file's breakdown has one), else to its documentation on the web; a
   section link to the block of that name in the same file; a web link in a
   new tab. The page renders Markdown and JSDoc itself, keeping web links by
-  the same rule.
+  the same rule, and sanitizes that HTML the same way.
 - `hunks` is the diff from `B` to `R`, empty without `base` or when the
   content is the same. A hunk is `{old_start, old_count, new_start,
   new_count, lines}`; a line is `{type, text, old, new}` with `type` one of
@@ -207,6 +219,30 @@ diff between them:
 `B`) names no file at either revision, a directory or a submodule included;
 500 when the VCS fails otherwise.
 
+### File kinds
+
+A file's **kind** names its language: the name of the language plugin
+([PLUGINS.md](PLUGINS.md)) whose claims it matches, or one of the core
+kinds `image` and `text`. A backend picks it from the plugins it loaded:
+
+1. `image` when the file's extension (after its last `.`, in any case) is
+   `png`, `jpg`, `jpeg`, `gif`, `webp`, `bmp` or `ico`;
+2. else the plugin claiming the file's name (its path's last segment,
+   compared without regard to ASCII case);
+3. else the plugin claiming an extension the name ends with, the longest
+   when several do, compared without regard to ASCII case;
+4. else, for a file that is not binary, the plugin claiming the program its
+   first line runs when it starts with `#!` (through `env`, the first word
+   after it not starting with `-` and holding no `=`; a trailing run of
+   digits and `.` left out, so `perl5.36` is `perl`);
+5. else `text`.
+
+[PLUGINS.md](PLUGINS.md) sections 4 and 7 say what each plugin claims and
+how plugins of different sets combine. The page depends on no kind's name:
+it takes how to highlight, render and link each kind's files from the
+plugin of that name in `GET /api/languages` ([PLUGINS.md](PLUGINS.md),
+section 6.5).
+
 ### `GET /api/content/REV/PATH`
 
 A file's raw bytes at a revision: an image content type by extension
@@ -215,6 +251,49 @@ A file's raw bytes at a revision: an image content type by extension
 is in its first 8000 bytes. 404 for an unsafe path (as for `/static`) or a
 file not at that revision. Content fetches name a revision and a path, never
 a location on disk, so a backend without a checkout can serve them.
+
+### `GET /api/languages`
+
+The language plugins the server loaded ([PLUGINS.md](PLUGINS.md)), for the
+page:
+
+    { "format": 1,
+      "languages": [
+        { "name": "perl", "set": "shipped",
+          "files": { "extensions": [".pm", ".pl", ".t", ".psgi", ".pod"], "interpreters": ["perl"] },
+          "manifest": { "format": 1, "name": "perl", "title": "Perl", "highlighter": { "hljs": "perl" }, ... },
+          "render": "available", "data_only": false } ],
+      "problems": [ "shell-extra (user): claims .sh, which shell claims too" ] }
+
+- `format` is the plugin format version ([PLUGINS.md](PLUGINS.md), section
+  8).
+- `languages` holds each loaded plugin, sorted by name: `name`; `set`, where
+  it came from (`user`, `repository` or `shipped`; no path on disk is
+  sent); `files`, the claims it keeps once the sets are combined, in the
+  shape of its `files.json`, with only the fields it has claims in;
+  `manifest`, its `language.json` as written, less the fields naming
+  runnable parts for a repository plugin loaded without them
+  ([PLUGINS.md](PLUGINS.md), section 7.3.2); `render`, `available` or
+  `unavailable` when the manifest has a render command (whether it can run
+  where the server runs, [PLUGINS.md](PLUGINS.md) section 6.3), else null;
+  `data_only`, `true` for a repository plugin whose manifest names
+  runnable parts that did not load (the server was started without
+  `--repo-languages`, or the trust record does not trust it), else
+  `false`. A repository plugin whose choice is pending, or the human
+  answered `installed`, is not loaded.
+- `problems` are the load errors, claim conflicts, pending choices,
+  unknown highlighter names and render commands that cannot run, for
+  people; their wording may differ between backends.
+
+### `GET /languages/NAME/FILE`
+
+A file of the loaded plugin `NAME`: its manifest's `page` module, or its
+`highlighter.grammar` file, `FILE` being the path the manifest names (for
+a repository plugin loaded without its runnable parts, only a grammar
+ending `.json`). Sent
+as `text/javascript; charset=utf-8`, a grammar ending `.json` as
+`application/json; charset=utf-8`. Any other file, a plugin not loaded, and
+a path as `/static` refuses, are 404.
 
 ### `POST /api/comment`
 

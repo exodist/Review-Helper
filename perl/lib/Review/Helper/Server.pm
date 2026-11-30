@@ -179,11 +179,11 @@ sub api_tree($self, $req, $match) {
     $self->_fail(400, "'also' needs 'scope' of 'review'") if @also           && !defined($scope);
 
     my @files = @{$self->{+VCS}->files($rev)};
-    my @paths;
+    my (@paths, %review);
     if (defined $scope) {
-        @paths = map { $_->{path} } @files;
-        my %review = map { ($_ => 1) } @{$self->_review_paths}, @also;
-        @files = grep { $review{$_->{path}} } @files;
+        @paths  = map  { $_->{path} } @files;
+        %review = map  { ($_ => 1) } @{$self->_review_paths}, @also;
+        @files  = grep { $review{$_->{path}} } @files;
     }
     $self->_tree_kinds(\@files);
 
@@ -194,7 +194,7 @@ sub api_tree($self, $req, $match) {
             $file->{status}   = $change->{status};
             $file->{old_path} = $change->{old_path} if defined $change->{old_path};
         }
-        push @files => map { +{path => $_->{path}, status => 'D'} } grep { $_->{status} eq 'D' } values %change;
+        push @files => map { +{path => $_->{path}, status => 'D'} } grep { $_->{status} eq 'D' && (!defined($scope) || $review{$_->{path}}) } values %change;
     }
 
     return $self->_json({

@@ -159,8 +159,9 @@ page need not wait for all of them:
   or a comment's anchor names, or that a guide step's target names, and
   each path given as `also` (the page sends files outside them the reader
   opened). A review with no `base` (a whole project) has no commits'
-  files among them, only those its records name and `also`. With `B`, each has its `status` as above, and files deleted
-  between `B` and `R` are listed as above.
+  files among them, only those its records name and `also`.
+- With `B`, each has its `status` as above, and those deleted between
+  `B` and `R` are listed as above.
 - `paths` is every file's path at `R`, sorted, so names in code and
   documentation resolve against the whole repository.
 

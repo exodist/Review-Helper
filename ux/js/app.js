@@ -60,8 +60,8 @@ export const ui = {
     scope: 'review',
 };
 
-// Files outside the review opened this session (the browser tab), which
-// the review's tree shows too. Kept here as well, so a tab that cannot
+// Files outside the review open when the review's tree was drawn this
+// session (the browser tab), which the review's tree shows too. Kept here as well, so a tab that cannot
 // store them still shows them until it reloads.
 const ALSO_KEY = 'review-helper.also';
 const also = (() => {
@@ -186,7 +186,7 @@ async function apply() {
     syncHeader();
     try {
         let data = await treeData();
-        // A file outside the review, opened from a link, joins its tree.
+        // A file outside the review, open as its tree is drawn, joins it.
         if (data.paths && state.path && !data.files.some(f => f.path === state.path) && data.paths.includes(state.path)) {
             addAlso(state.path);
             data = await treeData();

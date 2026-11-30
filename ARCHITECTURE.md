@@ -240,15 +240,15 @@ URL set covers it.
 On the left, under a **Summary** node that goes back to the commits shown:
 the review's files, or with **All repo** every file. The review's files are
 those any of its commits changed, or a note, a comment or a guide step
-names, at the last revision shown (for a review with no base, a whole
-project, only those its records name). A directory with none under it is
-not listed. The server sends only those (`GET /api/tree` with
+names, at the last revision shown (for a review with no base, which tours
+a whole project, only those its records name). A directory with none under
+it is not listed. The server sends only those (`GET /api/tree` with
 `scope=review`), with every path for names in code and documentation to
 resolve against, so a large repository's page does not wait for every
-file. A file outside them that the reader opens (by a link, a URL, or from
-the whole repository's tree) joins them for the rest of the browser tab's
-session: the page keeps its path in
-`sessionStorage` and sends it as `also`.
+file. A file outside them that is open when the review's tree is drawn
+(opened by a link or a URL, or still open on switching back from **All
+repo**) joins them for the rest of the browser tab's session: the page
+keeps its path in `sessionStorage` and sends it as `also`.
 
 Directories and files are mixed, A–Z at every level by name without a
 file's extension (so `Foo.pm` sits just above `Foo/`), or in changed-first

@@ -127,6 +127,8 @@ test('GET /api/tree with scope=review gives only the review\'s files, and every 
         fs.writeFileSync(path.join(rdir, 'review.json'), JSON.stringify({ head: 'topic' }));
         const project = ok(await get(url, `api/tree?rev=${second}&scope=review&also=other.txt`), 'a review with no base');
         assert.deepEqual(files(project).map(([p]) => p), ['commented.txt', 'guided.txt', 'noted.txt', 'other.txt'], 'no commit\'s files, only those its records name, and each also');
+        const since = ok(await get(url, `api/tree?rev=${second}&base=main&scope=review`), 'a review with no base, with a base asked for');
+        assert.deepEqual(files(since), [['commented.txt', null], ['guided.txt', null], ['noted.txt', null]], 'no file the commits deleted or renamed either');
     });
 });
 

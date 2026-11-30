@@ -609,8 +609,9 @@ The page pins these details down; a page module may rely on them.
   the page asks `resolve` (else the `components` rule) for a file of the
   tree; `paths` is every path that has content at the last revision
   shown, whatever files the tree lists, one array object for each tree
-  the page loads, so a module may build what it needs once per array. A path not among them is no file. A code link to
-  the file it is in is not drawn. A name with no file opens at
+  the page loads, so a module may build what it needs once per array. A
+  path not among them is no file. A code link to the file it is in is not
+  drawn. A name with no file opens at
   `registryUrl`'s URL, else the `registry`, for a `data-ref` link and a
   code link of `how` `use`; a code link of `how` `name` with no file is not
   drawn.

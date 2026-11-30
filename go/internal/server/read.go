@@ -219,7 +219,7 @@ func (s *Server) tree(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 		for _, c := range byPath {
-			if c.Status == git.Deleted {
+			if c.Status == git.Deleted && (review == nil || review[c.Path]) {
 				files = append(files, treeFile{Path: c.Path, Status: git.Deleted})
 			}
 		}

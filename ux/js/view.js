@@ -609,8 +609,8 @@ function shownDocs(ctx, block) {
 // Where a link in the file's rendered documentation goes, for its href
 // (docs.js safeDocs): a component in the repository to its file
 // (sectionHrefs adds the block of its section once that file's breakdown
-// is in), one not in it to its registry, a section of this file to its block. kind and
-// path are the side's whose documentation holds the link.
+// is in), one not in it to its registry, a section of this file to its
+// block. kind and path are the side's whose documentation holds the link.
 function docTarget(ctx, kind, path) {
     return ({ ref, section }) => {
         if (!ref) {
@@ -642,9 +642,9 @@ async function sectionHrefs(box) {
 }
 
 // A link to documentation by name goes to that component's file in the
-// repository, at the block its section names when there is one; one not
-// in it opens at its registry, in a new tab, or is not followed
-// when the plugin has none. A section link alone goes to the block of that
+// repository, at the block its section names when there is one. One not
+// in it opens at its registry, in a new tab, or is not followed when the
+// plugin has none. A section link alone goes to the block of that
 // name in the file shown, if any.
 async function followDocLink(a) {
     const { ref, section } = a.dataset;

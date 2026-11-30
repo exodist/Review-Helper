@@ -122,10 +122,13 @@ export function contentUrl(rev, path) {
 
 // The review again from the server, after a write.
 export async function reloadReview() {
+    const records = r => [...r.notes, ...r.discussion].map(x => x.id).join();
+    const had = records(review);
     cache.delete('api/review');
-    // The review's files follow its records.
-    for (const url of cache.keys()) if (url.startsWith('api/tree?') && url.includes('scope=review')) cache.delete(url);
     review = await getJSON('api/review');
+    // The review's files follow its notes and comments, which the page writes.
+    if (records(review) === had) return;
+    for (const url of cache.keys()) if (url.startsWith('api/tree?') && url.includes('scope=review')) cache.delete(url);
 }
 
 // Draw the page again as it is.

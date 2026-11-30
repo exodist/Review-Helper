@@ -251,10 +251,11 @@ for the rest of the browser tab's session: the page keeps its path in
 Directories and files are mixed, A–Z at every level by name without a
 file's extension (so `Foo.pm` sits just above `Foo/`), or in changed-first
 order what changed first. Faint dotted lines join each entry to what holds
-it; a directory's open or closed arrow follows its name. In delta mode files are
-colored by what the commits did (added green, deleted red, changed or renamed blue,
-unchanged black), deleted files are listed, and a directory holding any
-change is blue and starts open. Directories open and close by hand. The file
+it, and a directory's open or closed arrow follows its name. In delta mode
+files are colored by what the commits did (added green, deleted red,
+changed or renamed blue, unchanged black), deleted files are listed, and
+a directory holding any change is blue and starts open. Directories open
+and close by hand. The file
 shown lists its breakdown's blocks under it, one level (an arrow after its
 name; clicking the file again folds them away, and again shows them; a file
 opened shows them), colored the same way

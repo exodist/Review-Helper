@@ -604,7 +604,10 @@ async function docLinks() {
     await js(`${link('a[data-ref="Basket"][data-section="sum"]')}.click()`);
     check(names[2], await waitFor(`${shownPath} === 'lib/Basket.pm' && new URLSearchParams(location.hash.slice(1)).get('b') === 'sum'`), await hash());
     // The fixture links no section of a module outside the review: one is
-    // made of this link, as the page reads where a link goes from it.
+    // made of this link, as the page reads where a link goes from it. The
+    // tab forgets the files opened from links so far, so Foo/Bar.pm is not
+    // in the tree.
+    await js(`sessionStorage.removeItem('review-helper.also')`);
     await fresh();
     await js(`(a => { a.dataset.ref = 'Foo::Bar'; a.click() })(${link('a[data-ref="Basket"][data-section="sum"]')})`);
     check('a link to a section of a module outside the review opens its file', await waitFor(`${shownPath} === 'lib/Foo/Bar.pm'`), await hash());
@@ -843,6 +846,9 @@ async function codeLinks() {
     const a = `${line('use Foo::Bar;')}.querySelector('a.code-link')`;
     check('a module link keeps the code\'s color, with no underline', await js(`(a => getComputedStyle(a).textDecorationLine === 'none' && getComputedStyle(a).color === getComputedStyle(a.parentElement).color && getComputedStyle(a).cursor === 'pointer')(${a})`));
     await otherClicks('a module link in code', a);
+    await js(`sessionStorage.removeItem('review-helper.also')`);
+    await load('#f=lib/Foo.pm');
+    check('a file outside the review is not in its tree', await waitFor(`!!${a}`) && S(await entries(dirList('lib'))) === S(['Basket.pm', 'Foo.pm', 'New.pm']), await entries(dirList('lib')));
     const tabs = await pages();
     await js(`${a}.click()`);
     check('a plain click on it opens the file here, with no comment box', await waitFor(`${shownPath} === 'lib/Foo/Bar.pm'`) && !(await js(`!!${q('#view .write-box')}`)) && await pages() === tabs, await hash());

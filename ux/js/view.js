@@ -34,9 +34,10 @@ narrow.addEventListener('change', () => lastRoot && redrawView());
 let lastRoot = null;
 // The file shown, as /api/file gave it, for links in its documentation.
 let shownData = null;
-// The paths of the files in the tree shown, by the revisions shown, one
-// list for each, which names in code and documentation resolve against
-// (plugins.js resolveName builds what it needs once per list).
+// The paths of the files in the tree shown (in the review scope, every
+// path at the revision), by the revisions shown, one list for each, which
+// names in code and documentation resolve against (plugins.js resolveName
+// builds what it needs once per list).
 const pathLists = new Map();
 let treePaths = [];
 
@@ -192,6 +193,7 @@ function findFile(dir, path) {
 }
 
 function pathsOf(root) {
+    if (root.paths) return root.paths;
     const { rev, base } = shown();
     const key = `${rev}|${base}`;
     if (!pathLists.has(key)) {

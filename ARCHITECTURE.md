@@ -228,6 +228,8 @@ URL set covers it.
 - **Mode:** **delta** (the default) shows what changed between those
   revisions; **as is** shows the files at the last one, nothing about
   changes.
+- **Tree files:** **Review** (the default, every visit) or **All repo**
+  (`RULINGS.md`, "The tree shows the review's files").
 - **Tree order:** A–Z, or changed first; remembered per browser. In as-is
   mode it is disabled, not hidden, so nothing in the header moves.
 - **Diff layout:** unified or side by side; remembered per browser.
@@ -236,9 +238,19 @@ URL set covers it.
 ### Tree
 
 On the left, under a **Summary** node that goes back to the commits shown:
-directories and files mixed, A–Z at every level by name without a file's
-extension (so `Foo.pm` sits just above `Foo/`), or in changed-first order
-what changed first. Faint dotted lines join each entry to what holds it; a
+the review's files, or with **All repo** every file. The review's files are
+those any of its commits changed, or a note, a comment or a guide step
+names, at the last revision shown; a directory with none under it is not
+listed. The server sends only those (`GET /api/tree` with
+`scope=review`), with every path for names in code and documentation to
+resolve against, so a large repository's page does not wait for every
+file. A file outside them that the reader opens (a link to it) joins them
+for the rest of the browser tab's session: the page keeps its path in
+`sessionStorage` and sends it as `also`.
+
+Directories and files are mixed, A–Z at every level by name without a
+file's extension (so `Foo.pm` sits just above `Foo/`), or in changed-first
+order what changed first. Faint dotted lines join each entry to what holds it; a
 directory's open or closed arrow follows its name. In delta mode files are
 colored by what the commits did (added green, deleted red, changed or renamed blue,
 unchanged black), deleted files are listed, and a directory holding any
@@ -710,6 +722,7 @@ GET  /                       index.html
 GET  /static/*               ux/css, ux/js, ux/html assets
 GET  /api/review             the review, its commits, notes, discussion, guide, seen marks, viewed files
 GET  /api/tree?rev&base      every file at rev, with its kind; with base, what changed since
+                             (scope=review&also=P: the review's files only, and every path)
 GET  /api/file?rev&base&path one file at rev, at base, the diff, breakdowns, rendered docs
 GET  /api/content/:rev/*path raw file content (text, image)
 GET  /api/languages          the language plugins loaded, and the problems loading them

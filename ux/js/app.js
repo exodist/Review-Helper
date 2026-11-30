@@ -55,7 +55,25 @@ export const ui = {
     docsPlace: pref.get('docs-place', 'beside'),
     docsFile: pref.get('docs-file', 'rendered'),
     docsDiff: pref.get('docs-diff', 'diff'),
+    // The review's files, or the whole repository. Not remembered, so a
+    // large repository's page always opens without waiting for every file.
+    scope: 'review',
 };
+
+// Files outside the review opened this session (the browser tab), which
+// the review's tree shows too. Kept here as well, so a tab that cannot
+// store them still shows them until it reloads.
+const ALSO_KEY = 'review-helper.also';
+const also = (() => {
+    try { return JSON.parse(sessionStorage.getItem(ALSO_KEY)) ?? [] }
+    catch { return [] }
+})();
+
+function addAlso(path) {
+    also.push(path);
+    try { sessionStorage.setItem(ALSO_KEY, JSON.stringify(also)) }
+    catch { /* not remembered */ }
+}
 
 const cache = new Map();
 
@@ -83,8 +101,15 @@ function query(params) {
     return new URLSearchParams(Object.entries(params).filter(([, v]) => v != null)).toString();
 }
 
-export function treeData() {
-    return getJSON('api/tree?' + query(shown()));
+// The tree at the revisions shown, or at others: in the review scope its
+// files and those opened from outside it, with every path.
+export function treeData(revs = shown()) {
+    const params = new URLSearchParams(query(revs));
+    if (ui.scope === 'review') {
+        params.set('scope', 'review');
+        for (const path of also) params.append('also', path);
+    }
+    return getJSON('api/tree?' + params);
 }
 
 export function fileData(path, oldPath = null) {
@@ -155,7 +180,14 @@ async function apply() {
     $('error').hidden = true;
     syncHeader();
     try {
-        const tree = buildTree((await treeData()).files);
+        let data = await treeData();
+        // A file outside the review, opened from a link, joins its tree.
+        if (data.paths && state.path && !data.files.some(f => f.path === state.path) && data.paths.includes(state.path)) {
+            addAlso(state.path);
+            data = await treeData();
+        }
+        const tree = buildTree(data.files);
+        tree.paths = data.paths ?? null;
         await Promise.all([renderTree(tree), renderView(tree)]);
         afterDraw();
         markViewed(tree).catch(() => null);
@@ -226,6 +258,10 @@ function setupHeader() {
     }
 
     switchGroup('mode_toggle', () => state.mode, mode => go({ mode }));
+    switchGroup('scope_toggle', () => ui.scope, scope => {
+        ui.scope = scope;
+        apply();
+    });
     switchGroup('order_toggle', () => ui.order, order => {
         ui.order = order;
         pref.set('order', order);
@@ -274,7 +310,7 @@ function syncHeader() {
     $('custom_range').hidden = pick.value !== 'range';
     $('range_from').value = String(state.from);
     $('range_to').value = String(state.to);
-    for (const id of ['mode_toggle', 'order_toggle', 'layout_toggle']) $(id).sync?.();
+    for (const id of ['mode_toggle', 'scope_toggle', 'order_toggle', 'layout_toggle']) $(id).sync?.();
     // Disabled, not hidden, so nothing in the header moves.
     for (const b of $('order_toggle').querySelectorAll('button')) b.disabled = state.mode !== 'delta';
     $('order_toggle').title = state.mode === 'delta' ? 'Order of the tree' : 'Order of the tree: as is, nothing changed comes first';

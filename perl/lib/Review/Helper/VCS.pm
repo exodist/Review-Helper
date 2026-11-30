@@ -151,6 +151,12 @@ C<subject>, C<message>, C<author> (C<< Name <email> >>) and C<authored>
 Arrayref of the changes (see L</DESCRIPTION>) between C<$from> and C<$to>,
 limited to the path specs when given.
 
+=item $paths = $vcs->commits_paths(\@revs)
+
+Arrayref of every path the revisions (as C<revisions> gives them) changed,
+each against its first parent, sorted. A rename gives its old path and its
+new.
+
 =item $bytes = $vcs->range_diff($from, $to, $path)
 
 =item $bytes = $vcs->range_diff($from, $to, $path, $old_path)

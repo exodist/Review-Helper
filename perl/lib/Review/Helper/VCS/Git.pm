@@ -121,6 +121,20 @@ sub range_changes($self, $from, $to, $paths = undef) {
     return $changes;
 }
 
+# Every path the commits ({revision, parents}) changed, each against its
+# first parent (a root commit against nothing), in one run; a rename counts
+# as its old path and its new.
+sub commits_paths($self, $commits) {
+    return [] unless @$commits;
+    my $in = File::Temp->new;
+    print $in map { join(' ' => $_->{revision}, $_->{parents}[0] // ()) . "\n" } @$commits;
+    close($in);
+    my ($out, $exit, $err) = $self->_run_input($self->{+ROOT}, $in->filename, qw/diff-tree --stdin --root -r -z --no-renames --name-only --no-commit-id/);
+    die "git diff-tree --stdin failed: $err" if $exit;
+    my %paths = map { (decode('UTF-8', $_) => 1) } grep { length } split /\0/ => $out;
+    return [sort keys %paths];
+}
+
 sub range_diff($self, $from, $to, $path, $old_path = undef) {
     return $self->_git('diff', @DIFF_OPTIONS, $from, $to, '--', $self->_file_pathspecs($path, $old_path));
 }

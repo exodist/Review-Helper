@@ -138,6 +138,8 @@ type treeResponse struct {
 	Rev   string     `json:"rev"`
 	Base  *string    `json:"base"`
 	Files []treeFile `json:"files"`
+	Scope string     `json:"scope,omitempty"`
+	Paths []string   `json:"paths,omitzero"`
 }
 
 type treeFile struct {
@@ -150,6 +152,8 @@ type treeFile struct {
 
 // tree lists every file at a revision; with a base, each changed one
 // carries its status, and files deleted since the base are listed too.
+// With scope=review, only the review's files, and every path at the
+// revision.
 func (s *Server) tree(w http.ResponseWriter, r *http.Request) error {
 	rev, err := s.revision(r, "rev")
 	if err != nil {
@@ -162,14 +166,39 @@ func (s *Server) tree(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	query := r.URL.Query()
+	scope, also := query.Get("scope"), query["also"]
+	if query.Has("scope") && scope != "review" {
+		return badRequest("'scope' must be 'review'")
+	}
+	if len(also) > 0 && scope == "" {
+		return badRequest("'also' needs 'scope' of 'review'")
+	}
 	repo := s.store.Repo()
 	entries, err := repo.Files(rev)
 	if err != nil {
 		return err
 	}
+	var paths []string
+	var review map[string]bool
+	if scope != "" {
+		paths = make([]string, 0, len(entries))
+		for _, e := range entries {
+			paths = append(paths, e.Path)
+		}
+		slices.Sort(paths)
+		if review, err = s.reviewPaths(); err != nil {
+			return err
+		}
+		for _, p := range also {
+			review[p] = true
+		}
+	}
 	files := make([]treeFile, 0, len(entries))
 	for _, e := range entries {
-		files = append(files, treeFile{Path: e.Path, Blob: e.ID})
+		if review == nil || review[e.Path] {
+			files = append(files, treeFile{Path: e.Path, Blob: e.ID})
+		}
 	}
 	if err := s.treeKinds(files); err != nil {
 		return err
@@ -196,7 +225,53 @@ func (s *Server) tree(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	slices.SortFunc(files, func(a, b treeFile) int { return cmp.Compare(a.Path, b.Path) })
-	return writeJSON(w, http.StatusOK, treeResponse{Rev: rev, Base: nonEmpty(base), Files: files})
+	return writeJSON(w, http.StatusOK, treeResponse{Rev: rev, Base: nonEmpty(base), Files: files, Scope: scope, Paths: paths})
+}
+
+// reviewPaths are the paths the review is about: those any of its commits
+// changed, and those a note, a comment or a guide step names.
+func (s *Server) reviewPaths() (map[string]bool, error) {
+	target, err := s.store.Target()
+	if err != nil {
+		return nil, err
+	}
+	changed, err := s.store.Repo().CommitsPaths(target.Commits)
+	if err != nil {
+		return nil, err
+	}
+	paths := map[string]bool{}
+	for _, p := range changed {
+		paths[p] = true
+	}
+	notes, err := s.store.Notes()
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range notes {
+		for _, a := range n.Anchors {
+			paths[a.Path] = true
+		}
+	}
+	comments, err := s.store.Discussion()
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range comments {
+		if c.Anchor != nil {
+			paths[c.Anchor.Path] = true
+		}
+	}
+	guide, err := s.store.Guide()
+	if err != nil {
+		return nil, err
+	}
+	for _, step := range guide {
+		if step.Target != nil {
+			paths[step.Target.Path] = true
+		}
+	}
+	delete(paths, "")
+	return paths, nil
 }
 
 // treeKinds gives each file its kind. The #! lines of the files no name

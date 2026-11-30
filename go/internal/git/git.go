@@ -242,6 +242,38 @@ func (r *Repo) Changes(from, to string) ([]Change, error) {
 	return parseRaw(raw)
 }
 
+// CommitsPaths lists every path the commits changed, each against its
+// first parent (a root commit against nothing), sorted, in one run; a
+// rename counts as its old path and its new.
+func (r *Repo) CommitsPaths(commits []Commit) ([]string, error) {
+	if len(commits) == 0 {
+		return []string{}, nil
+	}
+	var in bytes.Buffer
+	for _, c := range commits {
+		in.WriteString(c.Revision)
+		if len(c.Parents) > 0 {
+			in.WriteString(" " + c.Parents[0])
+		}
+		in.WriteString("\n")
+	}
+	out, code, errText, err := runInput(r.Root, &in, "diff-tree", "--stdin", "--root", "-r", "-z", "--no-renames", "--name-only", "--no-commit-id")
+	if err != nil {
+		return nil, err
+	}
+	if code != 0 {
+		return nil, fmt.Errorf("git diff-tree --stdin failed: %s", strings.TrimSpace(errText))
+	}
+	var paths []string
+	for p := range strings.SplitSeq(string(out), "\x00") {
+		if p != "" {
+			paths = append(paths, p)
+		}
+	}
+	slices.Sort(paths)
+	return slices.Compact(paths), nil
+}
+
 // Diff is one file's diff between two revisions, by the format's diff
 // convention; oldPath, when given, is its path at from.
 func (r *Repo) Diff(from, to, path, oldPath string) ([]byte, error) {

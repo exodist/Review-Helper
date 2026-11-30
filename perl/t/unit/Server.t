@@ -273,6 +273,26 @@ subtest tree => sub {
     is([$delta->{rev}, $delta->{base}],                   [$c2, $c0], 'the revisions, resolved');
     is(get_json("/api/tree?rev=HEAD&base=HEAD~1")->{rev}, $c2,        'any revision name');
 
+    my $scoped = get_json("/api/tree?rev=$c2&base=$c1&scope=review");
+    is(
+        $scoped->{files},
+        [
+            {path => 'gone.txt',       status => 'D'},
+            {path => 'lib/Foo.pm',     blob   => D(), kind => 'perl', status => 'M'},
+            {path => 'notes.txt',      blob   => D(), kind => 'text'},
+            {path => 'share/logo.png', blob   => D(), kind => 'image'},
+        ],
+        'the review scope: files any commit changed, only those the commit shown changed with a status',
+    );
+    is($scoped->{scope}, 'review',           'the scope');
+    is($scoped->{paths}, [sort keys %kinds], 'every path at the revision');
+
+    is([map { $_->{path} } @{get_json("/api/tree?rev=$c2&scope=review&also=README&also=nowhere.txt")->{files}}], ['README',   'lib/Foo.pm', 'notes.txt', 'share/logo.png'], 'also adds a file, one not there is left out');
+    is([map { $_->{path} } @{get_json("/api/tree?rev=$c1&scope=review")->{files}}],                              ['gone.txt', 'lib/Foo.pm', 'notes.txt', 'share/logo.png'], 'at an earlier commit, a file deleted later is there');
+    ok(!exists(get_json("/api/tree?rev=$c2")->{paths}), 'no paths without a scope');
+    is(request(GET "$HOST/api/tree?rev=$c2&scope=all")->code,   400, 'an unknown scope');
+    is(request(GET "$HOST/api/tree?rev=$c2&also=README")->code, 400, 'also without a scope');
+
     is(request(GET "$HOST/api/tree")->code,           400, 'needs a revision');
     is(request(GET "$HOST/api/tree?rev=nope")->code,  404, 'an unknown revision');
     is(request(GET "$HOST/api/tree?rev=--all")->code, 400, 'not an option');

@@ -3,7 +3,7 @@
 // changed blue) and can come first; as is, nothing is. In either, a file
 // whose content shown the reviewer has not viewed is bold, as is every
 // directory above it; opening the file marks its content viewed.
-import { $, el, state, ui, go, fileData, hideTreeOnPhone, review, getJSON, shown, postJSON, reloadReview, viewLink } from './app.js';
+import { $, el, state, ui, go, fileData, treeData, hideTreeOnPhone, review, shown, postJSON, reloadReview, viewLink } from './app.js';
 import { treeEntries, statusClass, parentDirs, changeRuns, blockStatuses, rangesOverlap, viewedBlobs, unviewedPaths } from './logic.js';
 import { flagBadge, isFlag, anchorsOn } from './notes.js';
 
@@ -88,7 +88,7 @@ async function deletedBlobs(root) {
     const { base } = shown();
     const deleted = dir => dir.files.some(f => !f.blob) || dir.dirs.some(deleted);
     if (!base || !deleted(root)) return null;
-    const { files } = await getJSON('api/tree?rev=' + encodeURIComponent(base));
+    const { files } = await treeData({ rev: base });
     return new Map(files.filter(f => f.blob).map(f => [f.path, f.blob]));
 }
 

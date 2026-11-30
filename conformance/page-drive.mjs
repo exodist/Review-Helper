@@ -269,6 +269,11 @@ async function summary() {
 }
 
 async function tree() {
+    check('the tree shows the review\'s files at first', await active('#scope_toggle') === 'Review'
+        && S(await entries(rootList)) === S(['data.bin', 'docs/', 'gone.txt', 'js/', 'lib/', 'README.md'])
+        && S(await entries(dirList('lib'))) === S(['Basket.pm', 'Foo.pm', 'New.pm']), [await entries(rootList), await entries(dirList('lib'))]);
+    await clickText('#scope_toggle button', 'All repo');
+    check('All repo shows every file', await waitFor(`!!${dirBtn('t')}`) && await active('#scope_toggle') === 'All repo');
     check('the tree lists files and directories A-Z', S(await entries(rootList)) === S(['data.bin', 'docs/', 'gone.txt', 'js/', 'lib/', 'README.md', 't/', 'ts/']), await entries(rootList));
     check('a file sits just above the directory of its name', S(await entries(dirList('lib'))) === S(['Basket.pm', 'Foo.pm', 'Foo/', 'New.pm', 'Util.pm']), await entries(dirList('lib')));
     check('a directory holding a change starts open', await js(`${dirBtn('lib')}.getAttribute('aria-expanded')`) === 'true' && await js(`${dirBtn('lib')}.classList.contains('changed')`));
@@ -294,6 +299,10 @@ async function tree() {
     check('and the order switch says so', await active('#order_toggle') === 'Changed first');
     await clickText('#order_toggle button', 'A–Z');
     await waitFor(`${S(['Basket.pm', 'Foo.pm', 'Foo/', 'New.pm', 'Util.pm'])}.join() === [...${dirList('lib')}.children].map(li => li.querySelector(':scope > .node').firstChild.textContent).join()`);
+    await clickText('#scope_toggle button', 'Review');
+    check('Review shows the review\'s files again', await waitFor(`!${dirBtn('t')}`));
+    await load();
+    check('the review\'s files again on the next visit', await active('#scope_toggle') === 'Review' && !(await js(`!!${dirBtn('t')}`)));
 }
 
 // Files not viewed are bold, and every directory above one; opening a file
@@ -302,7 +311,7 @@ async function viewed() {
     await load();
     const unviewed = btn => js(`(b => !!b && b.classList.contains('unviewed') && Number(getComputedStyle(b).fontWeight) >= 600)(${btn})`);
     const plain = btn => js(`(b => !!b && !b.classList.contains('unviewed'))(${btn})`);
-    check('a file not yet opened is bold', await unviewed(fileBtn('js/util.js')) && await unviewed(fileBtn('lib/Util.pm')));
+    check('a file not yet opened is bold', await unviewed(fileBtn('js/util.js')) && await unviewed(fileBtn('lib/New.pm')));
     check('a directory holding one is bold', await unviewed(dirBtn('js')) && await unviewed(dirBtn('lib')));
     await openFile('js/util.js');
     check('opening a file unbolds it', await waitFor(`(b => !!b && !b.classList.contains('unviewed'))(${fileBtn('js/util.js')})`));
@@ -594,6 +603,14 @@ async function docLinks() {
     await fresh();
     await js(`${link('a[data-ref="Basket"][data-section="sum"]')}.click()`);
     check(names[2], await waitFor(`${shownPath} === 'lib/Basket.pm' && new URLSearchParams(location.hash.slice(1)).get('b') === 'sum'`), await hash());
+    // The fixture links no section of a module outside the review: one is
+    // made of this link, as the page reads where a link goes from it. The
+    // tab forgets the files opened from links so far, so Foo/Bar.pm is not
+    // in the tree.
+    await js(`sessionStorage.removeItem('review-helper.also')`);
+    await fresh();
+    await js(`(a => { a.dataset.ref = 'Foo::Bar'; a.click() })(${link('a[data-ref="Basket"][data-section="sum"]')})`);
+    check('a link to a section of a module outside the review opens its file', await waitFor(`${shownPath} === 'lib/Foo/Bar.pm'`), await hash());
 
     await fresh();
     const where = link('a[data-ref="Some::Where"]');
@@ -770,7 +787,11 @@ async function viewLinks() {
     const hrefs = [await href(fileBtn('lib/Foo.pm')), await href(fileBtn('README.md')), await href(blockBtn('greet')), await href(q('#tree .node.root'))];
     check('tree files, blocks and the summary are links to their view', S(hrefs) === S(['#f=lib/Foo.pm', '#f=README.md', '#f=lib/Foo.pm&b=greet', '#']), hrefs);
     check('directories stay buttons', await js(`${qa('#tree .node.dir')}.length > 0 && ${qa('#tree .node.dir')}.every(b => b.matches('button'))`));
+    await clickText('#scope_toggle button', 'All repo');
+    await waitFor(`!!${fileBtn('lib/Util.pm')}`);
     check('tree links look as the buttons did: no underline, the tree\'s colors', await js(`(a => getComputedStyle(a).textDecorationLine === 'none' && getComputedStyle(a).color === getComputedStyle(document.querySelector('#tree .node.dir:not(.changed)') ?? a).color)(${fileBtn('lib/Util.pm')})`));
+    await clickText('#scope_toggle button', 'Review');
+    await waitFor(`!${fileBtn('lib/Util.pm')}`);
     const pointer = byText('#view .docs-pointer', '[... Docs for greet (changed) ...]');
     check('a docs pointer is a link to its block', await href(pointer) === '#f=lib/Foo.pm&b=greet', await href(pointer));
 
@@ -825,9 +846,15 @@ async function codeLinks() {
     const a = `${line('use Foo::Bar;')}.querySelector('a.code-link')`;
     check('a module link keeps the code\'s color, with no underline', await js(`(a => getComputedStyle(a).textDecorationLine === 'none' && getComputedStyle(a).color === getComputedStyle(a.parentElement).color && getComputedStyle(a).cursor === 'pointer')(${a})`));
     await otherClicks('a module link in code', a);
+    await js(`sessionStorage.removeItem('review-helper.also')`);
+    await load('#f=lib/Foo.pm');
+    check('a file outside the review is not in its tree', await waitFor(`!!${a}`) && S(await entries(dirList('lib'))) === S(['Basket.pm', 'Foo.pm', 'New.pm']), await entries(dirList('lib')));
     const tabs = await pages();
     await js(`${a}.click()`);
     check('a plain click on it opens the file here, with no comment box', await waitFor(`${shownPath} === 'lib/Foo/Bar.pm'`) && !(await js(`!!${q('#view .write-box')}`)) && await pages() === tabs, await hash());
+    check('a file outside the review opened from a link joins its tree', await waitFor(`!!${fileBtn('lib/Foo/Bar.pm')}`) && await active('#scope_toggle') === 'Review');
+    await load();
+    check('and stays there for the session', S(await entries(dirList('lib'))) === S(['Basket.pm', 'Foo.pm', 'Foo/', 'New.pm']), await entries(dirList('lib')));
     check('its href loads the file', await load('#f=lib/Foo.pm') && await load(inReview[0][1]) && await waitFor(`${shownPath} === 'lib/Foo/Bar.pm'`));
     await load('#f=lib/Foo.pm');
     await js(`${line('use Foo::Bar;')}.querySelector('td.num').click()`);

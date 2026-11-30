@@ -111,3 +111,25 @@ func TestRootsAndTree(t *testing.T) {
 		}
 	}
 }
+
+func TestCommitsPaths(t *testing.T) {
+	dir := testrepo.New(t)
+	root := testrepo.Commit(t, dir, "Start", map[string]*string{"a.txt": testrepo.Text("a\n"), "old.txt": testrepo.Text("moves\n")})
+	testrepo.Git(t, dir, "mv", "old.txt", "new.txt")
+	second := testrepo.Commit(t, dir, "Second", map[string]*string{"b.txt": testrepo.Text("b\n")})
+	third := testrepo.Commit(t, dir, "Third", map[string]*string{"a.txt": testrepo.Text("A\n")})
+	r, err := Find(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.CommitsPaths([]Commit{{Revision: root}, {Revision: second, Parents: []string{root}}, {Revision: third, Parents: []string{second}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"a.txt", "b.txt", "new.txt", "old.txt"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("CommitsPaths: got %v, want %v", got, want)
+	}
+	if got, err := r.CommitsPaths(nil); err != nil || len(got) != 0 {
+		t.Errorf("CommitsPaths(nil): got %v, %v", got, err)
+	}
+}

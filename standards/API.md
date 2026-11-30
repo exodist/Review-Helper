@@ -145,6 +145,32 @@ Files sorted by path. `blob` is the content's id at `R` (a deleted file has none
 unchanged one has none. `R` and `B` may be any revision names; 400 without
 `rev`, 404 for an unknown revision.
 
+With `scope=review`, only the review's files, so a large repository's
+page need not wait for all of them:
+
+    GET /api/tree?rev=R&base=B&scope=review&also=P&also=Q
+
+    { "rev": "<REV>", "base": "<REV or null>", "scope": "review",
+      "files": [ ...as above, the review's files only ],
+      "paths": [ "README", "lib/Foo.pm", ... ] }
+
+- The **review's files** are those at `R` that any of the review's commits
+  changed (a renamed file under its old name and its new), that a note's
+  or a comment's anchor names, or that a guide step's target names, and
+  each path given as `also` (the page sends each file outside them that
+  was open when it drew the review's tree this session). A review with no `base` (a whole
+  project) has no commits' files among them, only those its records name
+  and `also`.
+- With `B`, each has its `status` as above, and a file deleted between `B`
+  and `R` is listed as above when it is one of the review's files, named
+  the same way though it is not at `R`.
+- `paths` is every file's path at `R`, sorted, so names in code and
+  documentation resolve against the whole repository.
+
+Without `scope` there is no `scope` or `paths`. 400 for another `scope`,
+or for `also` without `scope=review`. An `also` path not at `R`, and not
+deleted between `B` and `R`, is left out.
+
 ### `GET /api/file?rev=R&base=B&path=P&old_path=O`
 
 One file at `R`, and with `B`, as it was there (at `O` for a rename) and the

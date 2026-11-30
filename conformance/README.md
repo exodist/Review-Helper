@@ -76,11 +76,12 @@ answers ([API.md](../standards/API.md)):
   as the plugin wrote it: no backend filters it, so every backend sends
   the same `docs`. Its plugins of a user set render with a script run by
   `node`.
-- `serve`: the URL it prints; `GET /api/review`, `/api/tree`, `/api/file`
-  and `/api/content` (a directory is 404, an unsafe `old_path` 400); a
-  broken review still loading (a `guide.json` or breakdown that does not
-  parse served as none); links in a Perl file's `docs`, when the server
-  sends them, only as the standard allows; the page and its assets; the
+- `serve`: the URL it prints; `GET /api/review`, `/api/tree` (with
+  `scope=review` and `also` too, for a review with a base and one
+  without), `/api/file` and `/api/content` (a directory is 404, an unsafe
+  `old_path` 400); a broken review still loading (a `guide.json` or
+  breakdown that does not parse served as none); links in a Perl file's
+  `docs`, when the server sends them, only as the standard allows; the page and its assets; the
   local access layer's
   host check, JSON-only and same-origin POSTs; and `POST /api/comment`,
   `/api/comment/ID`, `/api/archive` and `/api/seen` (a note seen, a file
@@ -138,7 +139,10 @@ What it checks:
 - the summary: the commits, flags red then yellow, the discussion with
   replies, Archived (N) showing and hiding archived threads, the journal with
   an unflagged flag and its reason, and the comments on code;
-- the tree: directories and files A–Z (a file above the directory of its
+- the tree: the review's files at first and at every visit, All repo
+  showing every file and Review again, a file outside the review joining
+  the tree when a link opens it and staying for the session, directories
+  and files A–Z (a file above the directory of its
   name), changed first, colors for added, deleted, changed and renamed files,
   directories open when they hold a change and by hand, flag badges, and the
   shown file's blocks with their colors and badges;

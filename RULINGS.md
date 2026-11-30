@@ -21,6 +21,27 @@ see `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-11-30 — The tree shows the review's files
+
+**Ruling (owner, asked which files the tree shows by default): the files
+the review is about — changed in any of its commits, or named by a note, a
+comment or a guide step — whatever commits are picked.** A review with no
+base (a whole project, toured) counts only the files its notes, comments
+and guide name, since its one commit is only where the project stands.
+Picking one commit or a range still shows every such file, as it is at
+the last revision shown, so the reader sees its state there for context.
+Only the files the commits picked changed are colored, the rest are
+black. A switch shows the whole repository instead, and the review's
+files are the default at every visit. A file outside them that is open
+when the review's tree is drawn (opened by a link or a URL, or still open
+on switching back from the whole repository) joins the tree for the rest
+of the session (the browser tab), with nothing to clear it. The server
+sends only the review's files unless the whole repository is asked for,
+so a large repository's page does not wait for every file. Rules out
+scoping the tree to the commits picked, which hides the rest of the
+change while reading one commit. Revisit if readers of long reviews find
+the uncolored files noise.
+
 ## 2026-11-27 — Plugin conflicts and judgment calls go to the human
 
 **Ruling (owner): where language plugins conflict, or a choice is to be

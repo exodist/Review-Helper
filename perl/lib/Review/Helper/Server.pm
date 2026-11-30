@@ -168,11 +168,23 @@ sub api_languages($self, $req, $match) {
 }
 
 # Every file at a revision, with its kind; with a base, each changed one
-# carries its status, and files deleted since the base are listed too.
+# carries its status, and files deleted since the base are listed too. With
+# scope=review, only the review's files, and every path at the revision.
 sub api_tree($self, $req, $match) {
     my $rev   = $self->_rev($req, 'rev') // $self->_fail(400, "'rev' is required");
     my $base  = $self->_rev($req, 'base');
+    my $scope = $req->query_parameters->get('scope');
+    my @also  = map { decode('UTF-8', $_, FB_DEFAULT) } $req->query_parameters->get_all('also');
+    $self->_fail(400, "'scope' must be 'review'")         if defined($scope) && $scope ne 'review';
+    $self->_fail(400, "'also' needs 'scope' of 'review'") if @also           && !defined($scope);
+
     my @files = @{$self->{+VCS}->files($rev)};
+    my (@paths, %review);
+    if (defined $scope) {
+        @paths  = map  { $_->{path} } @files;
+        %review = map  { ($_ => 1) } @{$self->_review_paths}, @also;
+        @files  = grep { $review{$_->{path}} } @files;
+    }
     $self->_tree_kinds(\@files);
 
     if (defined $base) {
@@ -182,10 +194,28 @@ sub api_tree($self, $req, $match) {
             $file->{status}   = $change->{status};
             $file->{old_path} = $change->{old_path} if defined $change->{old_path};
         }
-        push @files => map { +{path => $_->{path}, status => 'D'} } grep { $_->{status} eq 'D' } values %change;
+        push @files => map { +{path => $_->{path}, status => 'D'} } grep { $_->{status} eq 'D' && (!defined($scope) || $review{$_->{path}}) } values %change;
     }
 
-    return $self->_json({rev => $rev, base => $base, files => [sort { $a->{path} cmp $b->{path} } @files]});
+    return $self->_json({
+        rev   => $rev,
+        base  => $base,
+        files => [sort { $a->{path} cmp $b->{path} } @files],
+        (defined($scope) ? (scope => $scope, paths => \@paths) : ()),
+    });
+}
+
+# The paths the review is about: those any of its commits changed, and
+# those a note, a comment or a guide step names. A review with no base (a
+# whole project) has only the paths its records name.
+sub _review_paths($self) {
+    my $store   = $self->{+STORE};
+    my @paths   = defined($store->review->{base}) ? @{$self->{+VCS}->commits_paths($store->target->{commits})} : ();
+    my $path_of = sub ($thing) { ref($thing) eq 'HASH' && defined($thing->{path}) && !ref($thing->{path}) ? $thing->{path} : () };
+    push @paths => map { $path_of->($_) } map { ref($_->{anchors}) eq 'ARRAY' ? @{$_->{anchors}} : () } @{$store->notes};
+    push @paths => map { $path_of->($_->{anchor}) } @{$store->discussion};
+    push @paths => map { $path_of->(ref($_) eq 'HASH' ? $_->{target} : undef) } @{$self->_guide};
+    return \@paths;
 }
 
 # Each file's kind. The #! lines of the files no name or extension settles
@@ -627,6 +657,7 @@ posting to the API.
     GET  /static/PATH            a file under ux/css, ux/js or ux/html in the share directory
     GET  /api/review             the review, its commits, notes, discussion, guide and seen marks
     GET  /api/tree?rev&base      every file at rev, with its kind; with base, what changed since
+    GET  /api/tree?...&scope=review&also=PATH  only the review's files (and each also), and every path
     GET  /api/file?rev&base&path one file at rev, and at base with the diff
     GET  /api/content/REV/PATH   a file's raw content at a revision
     GET  /api/languages          the language plugins loaded, and the problems found loading them

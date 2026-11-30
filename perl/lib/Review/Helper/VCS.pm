@@ -8,7 +8,7 @@ use Role::Tiny;
 requires qw{
     find root main_root user
     resolve empty_revision has_revision merge_base revisions parents revision_info
-    range_changes range_diff
+    range_changes commits_paths range_diff
     file file_id files has_blob blob blob_heads hash_file
     roots tree
 };
@@ -150,6 +150,12 @@ C<subject>, C<message>, C<author> (C<< Name <email> >>) and C<authored>
 
 Arrayref of the changes (see L</DESCRIPTION>) between C<$from> and C<$to>,
 limited to the path specs when given.
+
+=item $paths = $vcs->commits_paths(\@revs)
+
+Arrayref of every path the revisions (as C<revisions> gives them) changed,
+each against its first parent, sorted. A rename gives its old path and its
+new.
 
 =item $bytes = $vcs->range_diff($from, $to, $path)
 

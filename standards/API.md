@@ -157,8 +157,9 @@ page need not wait for all of them:
 - The **review's files** are those at `R` that any of the review's commits
   changed (a renamed file under its old name and its new), that a note's
   or a comment's anchor names, or that a guide step's target names, and
-  each path given as `also` (the page sends files the reader opened from
-  a link). With `B`, each has its `status` as above, and files deleted
+  each path given as `also` (the page sends files outside them the reader
+  opened). A review with no `base` (a whole project) has no commits'
+  files among them, only those its records name and `also`. With `B`, each has its `status` as above, and files deleted
   between `B` and `R` are listed as above.
 - `paths` is every file's path at `R`, sorted, so names in code and
   documentation resolve against the whole repository.

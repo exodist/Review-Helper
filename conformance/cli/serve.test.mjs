@@ -122,6 +122,11 @@ test('GET /api/tree with scope=review gives only the review\'s files, and every 
         assert.ok(!('scope' in whole) && !('paths' in whole), 'no scope or paths without scope');
         errorOf(await get(url, `api/tree?rev=${second}&scope=all`), 400, 'an unknown scope');
         errorOf(await get(url, `api/tree?rev=${second}&also=README`), 400, 'also without scope');
+
+        // A whole project, with no base: only the files its records name.
+        fs.writeFileSync(path.join(rdir, 'review.json'), JSON.stringify({ head: 'topic' }));
+        const project = ok(await get(url, `api/tree?rev=${second}&scope=review&also=other.txt`), 'a review with no base');
+        assert.deepEqual(files(project).map(([p]) => p), ['commented.txt', 'guided.txt', 'noted.txt', 'other.txt'], 'no commit\'s files, only those its records name, and each also');
     });
 });
 

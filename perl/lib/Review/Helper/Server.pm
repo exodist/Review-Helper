@@ -206,10 +206,11 @@ sub api_tree($self, $req, $match) {
 }
 
 # The paths the review is about: those any of its commits changed, and
-# those a note, a comment or a guide step names.
+# those a note, a comment or a guide step names. A review with no base (a
+# whole project) has only the paths its records name.
 sub _review_paths($self) {
     my $store   = $self->{+STORE};
-    my @paths   = @{$self->{+VCS}->commits_paths($store->target->{commits})};
+    my @paths   = defined($store->review->{base}) ? @{$self->{+VCS}->commits_paths($store->target->{commits})} : ();
     my $path_of = sub ($thing) { ref($thing) eq 'HASH' && defined($thing->{path}) && !ref($thing->{path}) ? $thing->{path} : () };
     push @paths => map { $path_of->($_) } map { ref($_->{anchors}) eq 'ARRAY' ? @{$_->{anchors}} : () } @{$store->notes};
     push @paths => map { $path_of->($_->{anchor}) } @{$store->discussion};

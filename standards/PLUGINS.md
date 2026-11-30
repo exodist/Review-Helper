@@ -607,9 +607,9 @@ The page pins these details down; a page module may rely on them.
   linked (JavaScript links `lodash/fp` by the package name `lodash`).
 - **Following a name.** For a code link and for a `data-ref` link alike,
   the page asks `resolve` (else the `components` rule) for a file of the
-  tree; `paths` is every path of the tree shown that has content, one
-  array object for each choice of commits, so a module may build what it
-  needs once per array. A path not among them is no file. A code link to
+  tree; `paths` is every path that has content at the last revision
+  shown, whatever files the tree lists, one array object for each tree
+  the page loads, so a module may build what it needs once per array. A path not among them is no file. A code link to
   the file it is in is not drawn. A name with no file opens at
   `registryUrl`'s URL, else the `registry`, for a `data-ref` link and a
   code link of `how` `use`; a code link of `how` `name` with no file is not

@@ -76,8 +76,9 @@ answers ([API.md](../standards/API.md)):
   as the plugin wrote it: no backend filters it, so every backend sends
   the same `docs`. Its plugins of a user set render with a script run by
   `node`.
-- `serve`: the URL it prints; `GET /api/review`, `/api/tree`, `/api/file`
-  and `/api/content` (a directory is 404, an unsafe `old_path` 400); a
+- `serve`: the URL it prints; `GET /api/review`, `/api/tree` (with
+  `scope=review` and `also` too), `/api/file` and `/api/content` (a
+  directory is 404, an unsafe `old_path` 400); a
   broken review still loading (a `guide.json` or breakdown that does not
   parse served as none); links in a Perl file's `docs`, when the server
   sends them, only as the standard allows; the page and its assets; the

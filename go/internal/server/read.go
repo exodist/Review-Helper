@@ -229,19 +229,26 @@ func (s *Server) tree(w http.ResponseWriter, r *http.Request) error {
 }
 
 // reviewPaths are the paths the review is about: those any of its commits
-// changed, and those a note, a comment or a guide step names.
+// changed, and those a note, a comment or a guide step names. A review
+// with no base (a whole project) has only the paths its records name.
 func (s *Server) reviewPaths() (map[string]bool, error) {
-	target, err := s.store.Target()
-	if err != nil {
-		return nil, err
-	}
-	changed, err := s.store.Repo().CommitsPaths(target.Commits)
-	if err != nil {
-		return nil, err
-	}
 	paths := map[string]bool{}
-	for _, p := range changed {
-		paths[p] = true
+	review, err := s.store.Review()
+	if err != nil {
+		return nil, err
+	}
+	if review.Base != nil {
+		target, err := s.store.Target()
+		if err != nil {
+			return nil, err
+		}
+		changed, err := s.store.Repo().CommitsPaths(target.Commits)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range changed {
+			paths[p] = true
+		}
 	}
 	notes, err := s.store.Notes()
 	if err != nil {

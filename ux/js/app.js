@@ -123,6 +123,8 @@ export function contentUrl(rev, path) {
 // The review again from the server, after a write.
 export async function reloadReview() {
     cache.delete('api/review');
+    // The review's files follow its records.
+    for (const url of cache.keys()) if (url.startsWith('api/tree?') && url.includes('scope=review')) cache.delete(url);
     review = await getJSON('api/review');
 }
 

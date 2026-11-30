@@ -164,7 +164,7 @@ page need not wait for all of them:
   documentation resolve against the whole repository.
 
 Without `scope` there is no `scope` or `paths`. 400 for another `scope`,
-or for `also` without `scope=review`; an `also` path not at `R` is left
+or for `also` without `scope=review`. An `also` path not at `R` is left
 out.
 
 ### `GET /api/file?rev=R&base=B&path=P&old_path=O`

@@ -243,7 +243,7 @@ func (r *Repo) Changes(from, to string) ([]Change, error) {
 }
 
 // CommitsPaths lists every path the commits changed, each against its
-// first parent (a root commit against nothing), sorted, in one run; a
+// first parent (a root commit against nothing), sorted, in one run. A
 // rename counts as its old path and its new.
 func (r *Repo) CommitsPaths(commits []Commit) ([]string, error) {
 	if len(commits) == 0 {

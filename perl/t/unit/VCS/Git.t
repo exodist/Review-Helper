@@ -173,6 +173,12 @@ subtest changes => sub {
     );
 };
 
+subtest commits_paths => sub {
+    my $revs = [{revision => $root, parents => []}, @{$repo->revisions($root, $third)}];
+    is($repo->commits_paths($revs), ['a.txt', 'c.txt', 'img.bin', 'lib/b.txt'], 'every path any commit changed, a rename by both names, the root commit too');
+    is($repo->commits_paths([]),    [],                                         'no commits, no paths');
+};
+
 subtest ranges => sub {
     is($repo->empty_revision, run_git($dir, qw{hash-object -t tree /dev/null}) =~ s/\n//r, 'empty revision');
     is(

@@ -174,7 +174,7 @@ sub api_tree($self, $req, $match) {
     my $rev   = $self->_rev($req, 'rev') // $self->_fail(400, "'rev' is required");
     my $base  = $self->_rev($req, 'base');
     my $scope = $req->query_parameters->get('scope');
-    my @also  = $req->query_parameters->get_all('also');
+    my @also  = map { decode('UTF-8', $_, FB_DEFAULT) } $req->query_parameters->get_all('also');
     $self->_fail(400, "'scope' must be 'review'")         if defined($scope) && $scope ne 'review';
     $self->_fail(400, "'also' needs 'scope' of 'review'") if @also           && !defined($scope);
 

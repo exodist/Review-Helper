@@ -122,7 +122,7 @@ sub range_changes($self, $from, $to, $paths = undef) {
 }
 
 # Every path the commits ({revision, parents}) changed, each against its
-# first parent (a root commit against nothing), in one run; a rename counts
+# first parent (a root commit against nothing), in one run. A rename counts
 # as its old path and its new.
 sub commits_paths($self, $commits) {
     return [] unless @$commits;

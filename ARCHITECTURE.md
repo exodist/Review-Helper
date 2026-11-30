@@ -240,7 +240,7 @@ URL set covers it.
 On the left, under a **Summary** node that goes back to the commits shown:
 the review's files, or with **All repo** every file. The review's files are
 those any of its commits changed, or a note, a comment or a guide step
-names, at the last revision shown; a directory with none under it is not
+names, at the last revision shown. A directory with none under it is not
 listed. The server sends only those (`GET /api/tree` with
 `scope=review`), with every path for names in code and documentation to
 resolve against, so a large repository's page does not wait for every
@@ -250,8 +250,8 @@ for the rest of the browser tab's session: the page keeps its path in
 
 Directories and files are mixed, A–Z at every level by name without a
 file's extension (so `Foo.pm` sits just above `Foo/`), or in changed-first
-order what changed first. Faint dotted lines join each entry to what holds it; a
-directory's open or closed arrow follows its name. In delta mode files are
+order what changed first. Faint dotted lines join each entry to what holds
+it; a directory's open or closed arrow follows its name. In delta mode files are
 colored by what the commits did (added green, deleted red, changed or renamed blue,
 unchanged black), deleted files are listed, and a directory holding any
 change is blue and starts open. Directories open and close by hand. The file

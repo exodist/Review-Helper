@@ -3,7 +3,7 @@
 // tinted, each change able to show its diff in place; or as its diff. A
 // block's documentation shows beside its code, in the mode picked for it.
 import hljs from './languages.js';
-import { $, el, state, ui, go, review, shown, fileData, treeData, contentUrl, switchGroup, viewHref, viewLink } from './app.js';
+import { $, el, state, ui, go, review, shown, fileData, contentUrl, switchGroup, viewHref, viewLink } from './app.js';
 import {
     highlightChunks, changeRuns, splitRuns, fileSegments, escapeHtml, unifiedRows, splitRows, statusClass,
     DOC_PLACES, DOC_FORMS, DOC_ORDERS, docPlace, docForm, docStatus, groupUnits, arrangeGroups, dropDocGaps, docDiffRows, docText, blockAt,
@@ -602,14 +602,14 @@ function shownDocs(ctx, block) {
 // ---- links in rendered documentation ----
 
 // A link by name (data-ref) is resolved by the plugin of the file holding
-// it (standards/PLUGINS.md, 6.4): to a file of the tree shown by its page
-// module's resolve or its components rule, else to its registry
+// it (standards/PLUGINS.md, 6.4): to a file at the revision shown by its
+// page module's resolve or its components rule, else to its registry
 // (plugins.js resolveName, registryUrlOf).
 
 // Where a link in the file's rendered documentation goes, for its href
-// (docs.js safeDocs): a component in the tree to its file (sectionHrefs
-// adds the block of its section once that file's breakdown is in), one not
-// in it to its registry, a section of this file to its block. kind and
+// (docs.js safeDocs): a component in the repository to its file
+// (sectionHrefs adds the block of its section once that file's breakdown
+// is in), one not in it to its registry, a section of this file to its block. kind and
 // path are the side's whose documentation holds the link.
 function docTarget(ctx, kind, path) {
     return ({ ref, section }) => {
@@ -629,22 +629,21 @@ function shownKind(data) {
     return data?.kind ?? data?.old?.kind ?? null;
 }
 
-// The links to a component's section in the tree, with that block in their
-// href.
+// The links to a component's section in the repository, with that block in
+// their href.
 async function sectionHrefs(box) {
     for (const a of box.querySelectorAll('.rendered a.doc-link[data-ref][data-section][href^="#"]')) {
         const path = resolveName(shownKind(shownData), a.dataset.ref, treePaths, shownData?.path);
-        const file = path && findFile(lastRoot, path);
-        if (!file) continue;
-        const data = await fileData(path, file.old_path ?? null);
+        if (!path) continue;
+        const data = await fileData(path, findFile(lastRoot, path)?.old_path ?? null);
         const block = sectionBlock(data?.breakdown, a.dataset.section);
         if (block) a.setAttribute('href', viewHref({ path, block: block.name }));
     }
 }
 
 // A link to documentation by name goes to that component's file in the
-// review's tree, at the block its section names when there is one; one
-// not in the tree opens at its registry, in a new tab, or is not followed
+// repository, at the block its section names when there is one; one not
+// in it opens at its registry, in a new tab, or is not followed
 // when the plugin has none. A section link alone goes to the block of that
 // name in the file shown, if any.
 async function followDocLink(a) {
@@ -655,15 +654,13 @@ async function followDocLink(a) {
         return;
     }
     const kind = shownKind(shownData);
-    const files = (await treeData()).files.filter(f => f.blob);
     const path = resolveName(kind, ref, treePaths, shownData?.path);
     if (!path) {
         const url = registryUrlOf(kind, ref, shownData?.path, section);
         if (url) window.open(url, '_blank', 'noopener,noreferrer');
         return;
     }
-    const file = files.find(f => f.path === path);
-    const data = section ? await fileData(path, file.old_path ?? null) : null;
+    const data = section ? await fileData(path, findFile(lastRoot, path)?.old_path ?? null) : null;
     go({ path, block: sectionBlock(data?.breakdown, section)?.name ?? null });
 }
 

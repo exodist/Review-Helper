@@ -91,7 +91,7 @@ test('serve prints the URL first, and GET /api/review gives the review and its r
 test('GET /api/tree with scope=review gives only the review\'s files, and every path', { timeout: TIMEOUT }, async () => {
     const dir = makeRepo({
         'README': 'Scratch.\n', 'a.txt': 'a\n', 'b.txt': 'b\n', 'noted.txt': 'n\n',
-        'commented.txt': 'c\n', 'guided.txt': 'g\n', 'old.txt': 'moves\n', 'other.txt': 'o\n',
+        'commented.txt': 'c\n', 'guided.txt': 'g\n', 'old.txt': 'moves\n', 'other.txt': 'o\n', 'caf\u00e9.txt': 'e\n',
     });
     git(dir, 'checkout', '-q', '-b', 'topic');
     const first = commit(dir, 'First', { 'a.txt': 'A\n', 'b.txt': null });
@@ -101,7 +101,7 @@ test('GET /api/tree with scope=review gives only the review\'s files, and every 
     rhId(dir, ['note', 'r', '--path', 'noted.txt', '--rev', second, '--sentence', 'A note.']);
     rhId(dir, ['comment', 'r', '--path', 'commented.txt', '--rev', second, '--body', 'A comment.', '--author', 'Ann']);
     fs.writeFileSync(path.join(rdir, 'guide.json'), JSON.stringify([{ target: { path: 'guided.txt' }, commentary: 'Look.' }]));
-    const all = ['README', 'a.txt', 'c.txt', 'commented.txt', 'guided.txt', 'new.txt', 'noted.txt', 'other.txt'];
+    const all = ['README', 'a.txt', 'c.txt', 'caf\u00e9.txt', 'commented.txt', 'guided.txt', 'new.txt', 'noted.txt', 'other.txt'];
     await withServer(dir, ['serve', 'r'], async url => {
         const files = tree => tree.files.map(f => [f.path, f.status ?? null]);
         const one = ok(await get(url, `api/tree?rev=${second}&base=${first}&scope=review`), 'one commit');
@@ -113,8 +113,8 @@ test('GET /api/tree with scope=review gives only the review\'s files, and every 
         assert.deepEqual(one.paths, all, 'every path at the revision');
         assert.ok(one.files.every(f => f.blob && f.kind), 'each with its blob and kind');
 
-        const before = ok(await get(url, `api/tree?rev=${first}&scope=review&also=other.txt&also=nowhere.txt`), 'an earlier revision');
-        assert.deepEqual(files(before).map(([p]) => p), ['a.txt', 'commented.txt', 'guided.txt', 'noted.txt', 'old.txt', 'other.txt'],
+        const before = ok(await get(url, `api/tree?rev=${first}&scope=review&also=other.txt&also=${encodeURIComponent('caf\u00e9.txt')}&also=nowhere.txt`), 'an earlier revision');
+        assert.deepEqual(files(before).map(([p]) => p), ['a.txt', 'caf\u00e9.txt', 'commented.txt', 'guided.txt', 'noted.txt', 'old.txt', 'other.txt'],
             'a renamed file under its old name, and each also there');
         assert.equal(before.base, null);
 

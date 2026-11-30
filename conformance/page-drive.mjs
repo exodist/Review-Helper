@@ -603,6 +603,11 @@ async function docLinks() {
     await fresh();
     await js(`${link('a[data-ref="Basket"][data-section="sum"]')}.click()`);
     check(names[2], await waitFor(`${shownPath} === 'lib/Basket.pm' && new URLSearchParams(location.hash.slice(1)).get('b') === 'sum'`), await hash());
+    // The fixture links no section of a module outside the review: one is
+    // made of this link, as the page reads where a link goes from it.
+    await fresh();
+    await js(`(a => { a.dataset.ref = 'Foo::Bar'; a.click() })(${link('a[data-ref="Basket"][data-section="sum"]')})`);
+    check('a link to a section of a module outside the review opens its file', await waitFor(`${shownPath} === 'lib/Foo/Bar.pm'`), await hash());
 
     await fresh();
     const where = link('a[data-ref="Some::Where"]');

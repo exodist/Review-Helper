@@ -8,7 +8,7 @@ use Role::Tiny;
 requires qw{
     find root main_root user
     resolve empty_revision has_revision merge_base revisions parents revision_info
-    range_changes range_diff
+    range_changes commits_paths range_diff
     file file_id files has_blob blob blob_heads hash_file
     roots tree
 };

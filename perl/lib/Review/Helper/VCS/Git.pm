@@ -239,6 +239,16 @@ sub hash_file($self, $path) {
     return $out;
 }
 
+sub uncommitted($self, $dir) {
+    my $out = $self->_git(qw/status --porcelain=v1 -z --untracked-files=all --no-renames --/, ":(literal)$dir");
+    my @paths;
+    for my $entry (split /\0/ => $out) {
+        next unless length($entry) > 3;
+        push @paths => decode('UTF-8', substr($entry, 3));
+    }
+    return \@paths;
+}
+
 # Unlike every other git run here, this one reads the user's configuration:
 # that is where their name and email live.
 sub user($self) {

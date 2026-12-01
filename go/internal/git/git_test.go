@@ -2,6 +2,7 @@ package git
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -131,5 +132,40 @@ func TestCommitsPaths(t *testing.T) {
 	}
 	if got, err := r.CommitsPaths(nil); err != nil || len(got) != 0 {
 		t.Errorf("CommitsPaths(nil): got %v, %v", got, err)
+	}
+}
+
+func TestUncommitted(t *testing.T) {
+	dir := testrepo.New(t)
+	testrepo.Commit(t, dir, "Start", map[string]*string{
+		"d/same": testrepo.Text("same"), "d/changed": testrepo.Text("one"), "d/gone": testrepo.Text("gone"),
+		"d/staged": testrepo.Text("one"), "other": testrepo.Text("one"), ".gitignore": testrepo.Text("*.ign\n"),
+	})
+	testrepo.Write(t, dir, "d/changed", "two")
+	testrepo.Write(t, dir, "d/staged", "two")
+	testrepo.Git(t, dir, "add", "d/staged")
+	testrepo.Git(t, dir, "rm", "-q", "d/gone")
+	testrepo.Write(t, dir, "d/new dir/new file", "new")
+	testrepo.Write(t, dir, "d/skip.ign", "ignored")
+	testrepo.Write(t, dir, "other", "two")
+	testrepo.Write(t, dir, "d*", "a pathspec is literal")
+	r, err := Find(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		dir  string
+		want []string
+	}{
+		{"d", []string{"d/changed", "d/gone", "d/new dir/new file", "d/staged"}},
+		{"d*", []string{"d*"}},
+		{"none", nil},
+	}
+	for _, tt := range tests {
+		got, err := r.Uncommitted(tt.dir)
+		slices.Sort(got)
+		if err != nil || !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("Uncommitted(%q) = %q %v, want %q", tt.dir, got, err, tt.want)
+		}
 	}
 }

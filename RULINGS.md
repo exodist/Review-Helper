@@ -33,15 +33,22 @@ commit keeps them reachable by itself. The record shows its notes, flags,
 guide and discussion against those commits, or, when an agent retargets
 it, against the merge.
 
-**`review-helper unused-breakdowns [--delete] [--force]` is a required
-command** (owner, 2026-11-30: no external users yet, so no version bump).
+**`review-helper unused-breakdowns [--delete [--force]] [--dummy]` is a
+required command** (owner, 2026-11-30: no external users yet, so no version
+bump). `--dummy` shows what `--delete` would delete, so a run can be checked
+before it deletes.
 It lists, and with `--delete` deletes, the breakdowns no review uses: a
 review uses every content it shows and every blob its notes, comments and
 viewed files name, and each guide step's file. A review that is broken (an
 unknown revision, an empty range, a file that does not parse) gets one
 warning naming it and saying to fix it or ask an agent to, and nothing is
 deleted, since repairing it may need any breakdown. `--force` deletes
-anyway, still keeping the blobs its records name.
+anyway, still keeping the blobs its records name. When `reviews/` is a
+worktree of its own, a breakdown not committed there is never deleted, so
+whatever goes can be restored from history and one agent's work in
+progress does not block another's cleanup. A review naming a branch whose
+range shrinks (part of it landed) is left to the agent: no warning, since
+every open review names a branch.
 
 Evidence: DBIx-QuickORM's reviews held 1378 breakdowns, many for contents
 no review showed after rewrites, and eight closed reviews named deleted

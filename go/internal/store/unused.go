@@ -69,8 +69,9 @@ type Uses struct {
 // a field of another type is skipped, as a file that parses but does not
 // fit its shape breaks nothing here (check reports it).
 type (
-	blobRef struct {
+	anchorRef struct {
 		Blob string `json:"blob"`
+		Path string `json:"path"`
 	}
 	notesBlobs struct {
 		Anchors []json.RawMessage `json:"anchors"`
@@ -91,10 +92,12 @@ type (
 )
 
 // UsedBlobs is every blob the review uses: the contents it shows, the
-// blobs its notes, comments and viewed files name, and each guide step's
-// file at the step's commit (else the head) and at the start.
+// blobs its notes, comments and viewed files name, each file its notes and
+// comments name at the head and at the start, and each guide step's file
+// at the step's commit (else the head) and at the start.
 func (s *Store) UsedBlobs() (Uses, error) {
 	u := Uses{Blobs: map[string]bool{}}
+	paths := map[string]bool{} // the files the anchors name
 	broke := func(why string) {
 		if u.Broken == "" {
 			u.Broken = why
@@ -121,10 +124,13 @@ func (s *Store) UsedBlobs() (Uses, error) {
 		return true, nil
 	}
 	addRef := func(raw json.RawMessage) {
-		var ref blobRef
+		var ref anchorRef
 		_ = json.Unmarshal(raw, &ref) // lenient, as read is
 		if ref.Blob != "" {
 			u.Blobs[ref.Blob] = true
+		}
+		if ref.Path != "" {
+			paths[ref.Path] = true
 		}
 	}
 	each := func(kind string, use func(file string) error) error {
@@ -194,6 +200,17 @@ func (s *Store) UsedBlobs() (Uses, error) {
 	}
 	for blob := range shown {
 		u.Blobs[blob] = true
+	}
+	for _, path := range slices.Sorted(maps.Keys(paths)) {
+		for _, at := range []string{target.Head, target.Start} {
+			blob, err := s.repo.FileID(at, path)
+			if err != nil {
+				return Uses{}, err
+			}
+			if blob != "" {
+				u.Blobs[blob] = true
+			}
+		}
 	}
 	for _, raw := range steps {
 		// Lenient, as read is: raw parses, and what does not fit is
@@ -283,7 +300,11 @@ func UnusedBreakdowns(repo *git.Repo) (u Unused, found bool, err error) {
 	}
 	for _, f := range files {
 		blob, ok := strings.CutSuffix(f.Name(), ".json")
-		if ok && !f.IsDir() && blobID.MatchString(blob) && !used[blob] {
+		if !ok || !blobID.MatchString(blob) || used[blob] {
+			continue
+		}
+		// Only a file counts, a symbolic link to one too.
+		if st, err := os.Stat(u.File(blob)); err == nil && st.Mode().IsRegular() {
 			u.Blobs = append(u.Blobs, blob)
 		}
 	}
@@ -291,12 +312,66 @@ func UnusedBreakdowns(repo *git.Repo) (u Unused, found bool, err error) {
 	return u, true, nil
 }
 
-// Delete deletes the unused breakdowns.
-func (u Unused) Delete() error {
-	for _, blob := range u.Blobs {
-		if err := os.Remove(u.File(blob)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("delete %s: %w", u.File(blob), err)
-		}
+// Pruned is what pruning did with one unused breakdown.
+type Pruned struct {
+	Blob string
+	// Kept is true for a breakdown kept as not committed: reviews/ is a
+	// worktree of its own, and the breakdown is untracked there or changed
+	// since its last commit.
+	Kept bool
+}
+
+// Prune deletes the unused breakdowns, keeping those not committed when
+// reviews/ is a worktree of its own, so whatever is deleted can be
+// restored from its history. With dummy it deletes nothing, and returns
+// the same. The result is in the order of u.Blobs.
+func (u Unused) Prune(dummy bool) ([]Pruned, error) {
+	uncommitted, err := u.uncommitted()
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	pruned := make([]Pruned, 0, len(u.Blobs))
+	for _, blob := range u.Blobs {
+		p := Pruned{Blob: blob, Kept: uncommitted["breakdowns/"+blob+".json"]}
+		if !p.Kept && !dummy {
+			if err := os.Remove(u.File(blob)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return nil, fmt.Errorf("delete %s: %w", u.File(blob), err)
+			}
+		}
+		pruned = append(pruned, p)
+	}
+	return pruned, nil
+}
+
+// uncommitted is, when reviews/ is a worktree of its own (git's top
+// directory there is reviews/ itself), the files under its breakdowns/ not
+// committed as they are, by path relative to it. Otherwise none: reviews/
+// in no repository, or part of another one's worktree (ignored in it, say).
+func (u Unused) uncommitted() (map[string]bool, error) {
+	reviews := filepath.Dir(u.Dir)
+	repo, err := git.Find(reviews)
+	if err != nil {
+		// In no repository: nothing to guard.
+		return nil, nil
+	}
+	top, err := filepath.EvalSymlinks(repo.Root)
+	if err != nil {
+		return nil, fmt.Errorf("resolve %s: %w", repo.Root, err)
+	}
+	own, err := filepath.EvalSymlinks(reviews)
+	if err != nil {
+		return nil, fmt.Errorf("resolve %s: %w", reviews, err)
+	}
+	if top != own {
+		return nil, nil
+	}
+	paths, err := repo.Uncommitted("breakdowns")
+	if err != nil {
+		return nil, err
+	}
+	set := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		set[p] = true
+	}
+	return set, nil
 }

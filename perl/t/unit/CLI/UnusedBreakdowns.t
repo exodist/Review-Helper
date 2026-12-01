@@ -40,19 +40,27 @@ write_file($dir, 'reviews/r/notes/n1.json', qq{{"sentence": "Hmm.", "anchors": [
 ($exit, $out, $err) = cli($dir, 'unused-breakdowns');
 is($out, join('' => map { "$_\n" } @gone), "a note's blob is used");
 
-# A broken review: one warning, nothing deleted.
+sub lines($prefix, @names) { join('' => map { "$prefix$_\n" } @names) }
+
+# A broken review: one warning, nothing deleted, and nothing printed.
 make_review($dir, 'old', base => 'main', head => 'no-such-branch');
 write_file($dir, 'reviews/old/seen/ann.json', qq{{"reviewer": "Ann", "files": {"$blob{b}": 1}}});
 @gone = ("breakdowns/$blob{gone}.json");
-($exit, $out, $err) = cli($dir, qw/unused-breakdowns --delete/);
-is($exit, 0,                                   'warnings do not fail');
-is($out,  join('' => map { "$_\n" } @gone),    "its viewed files are still used");
-like($err, qr/\Areview 'old' is broken \(Unknown revision 'no-such-branch'\), not pruning: fix it, or ask your agent to fix it\n\z/, 'one warning naming it');
+($exit, $out, $err) = cli($dir, 'unused-breakdowns');
+is($out, lines('', @gone), "its viewed files are still used");
+for my $mode (['--delete'], ['--dummy']) {
+    ($exit, $out, $err) = cli($dir, 'unused-breakdowns', @$mode);
+    is([$exit, $out], [0, ''], "@$mode: warnings do not fail, and nothing is deleted");
+    like($err, qr/\Areview 'old' is broken \(Unknown revision 'no-such-branch'\), not pruning: fix it, or ask your agent to fix it\n\z/, "@$mode: one warning naming it");
+}
 ok(-f "$dir/reviews/$_", "$_ kept while a review is broken") for @gone;
 
-# --force deletes anyway, keeping what the broken review names.
+# --force deletes anyway, keeping what the broken review names; --dummy only says so.
+($exit, $out, $err) = cli($dir, qw/unused-breakdowns --dummy --force/);
+is([$exit, $out], [0, lines('would delete ', @gone)], 'a forced dummy run');
+ok(-f "$dir/reviews/$_", "$_ still there after --dummy") for @gone;
 ($exit, $out, $err) = cli($dir, qw/unused-breakdowns --delete --force/);
-is([$exit, $out], [0, join('' => map { "$_\n" } @gone)], 'forced');
+is([$exit, $out], [0, lines('deleted ', @gone)], 'forced');
 ok(!-e "$dir/reviews/$_", "$_ deleted") for @gone;
 ok(-f "$dir/reviews/breakdowns/$blob{b}.json", "the broken review's blob is kept");
 ok(-f "$dir/reviews/breakdowns/notes.txt",     'other files are left alone');
@@ -64,13 +72,44 @@ write_file($dir, 'reviews/r/notes/bad.json', '{');
 like($err, qr/^review 'old' is broken \(it covers no commits\)/m,           'an empty range');
 like($err, qr/^review 'r' is broken \(notes\/bad\.json does not parse\)/m, 'a file that does not parse');
 
-# With nothing broken, --delete deletes.
+# A note's file counts at the head and the start, whatever blob it names.
 unlink("$dir/reviews/r/notes/bad.json");
 make_review($dir, 'old', base => $c1, head => $c2);
 unlink("$dir/reviews/old/seen/ann.json");
+write_file($dir, 'reviews/r/notes/n2.json', qq{{"sentence": "On b.", "anchors": [{"path": "b.txt", "blob": "$blob{note}"}]}});
+($exit, $out, $err) = cli($dir, 'unused-breakdowns');
+is([$exit, $out, $err], [0, '', ''], "a note's file is used");
+
+# With nothing broken, --delete deletes.
+unlink("$dir/reviews/r/notes/n2.json");
+($exit, $out, $err) = cli($dir, qw/unused-breakdowns --dummy/);
+is([$exit, $out, $err], [0, lines('would delete ', "breakdowns/$blob{b}.json"), ''], 'what it would delete');
+ok(-f "$dir/reviews/breakdowns/$blob{b}.json", 'still there');
 ($exit, $out, $err) = cli($dir, qw/unused-breakdowns --delete/);
-is([$exit, $out, $err], [0, "breakdowns/$blob{b}.json\n", ''], 'deleted');
+is([$exit, $out, $err], [0, lines('deleted ', "breakdowns/$blob{b}.json"), ''], 'deleted');
 ok(!-e "$dir/reviews/breakdowns/$blob{b}.json", 'gone');
+
+# When reviews/ is a worktree of its own, what is not committed there is kept.
+{
+    my $rdir = "$dir/reviews";
+    run_git($rdir, qw/init -q -b reviews/);
+    run_git($rdir, qw/config user.name Tester/);
+    run_git($rdir, qw/config user.email tester@example.com/);
+    my $committed = 'c0ffee00' x 5;
+    my $changed   = 'c0ffee11' x 5;
+    my $untracked = 'c0ffee22' x 5;
+    write_file($rdir, "breakdowns/$_.json", "[]\n") for $committed, $changed;
+    run_git($rdir, qw/add -A/);
+    run_git($rdir, qw/commit -q -m Reviews/);
+    write_file($rdir, "breakdowns/$changed.json",   "[1]\n");
+    write_file($rdir, "breakdowns/$untracked.json", "[]\n");
+
+    my @kept = map { "kept breakdowns/$_.json (not committed)\n" } $changed, $untracked;
+    ($exit, $out, $err) = cli($dir, qw/unused-breakdowns --delete/);
+    is([$exit, $out, $err], [0, join('' => "deleted breakdowns/$committed.json\n", @kept), ''], 'what is not committed is kept');
+    ok(-f "$rdir/breakdowns/$_.json", "$_ kept") for $changed, $untracked;
+    ok(!-e "$rdir/breakdowns/$committed.json", 'the committed one deleted');
+}
 
 ($exit, $out, $err) = cli($dir, qw/unused-breakdowns extra/);
 is($exit, 1, 'no arguments');

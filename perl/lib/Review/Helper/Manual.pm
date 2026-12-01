@@ -396,11 +396,13 @@ Check a review's files and print C<ok>, with how many of the text file
 contents its commits change have no breakdown (not needed, or not written
 yet); or list every problem and fail.
 
-=item review-helper unused-breakdowns [--delete] [--force]
+=item review-helper unused-breakdowns [--delete [--force]] [--dummy]
 
 List the breakdowns no review uses any more, and with C<--delete> delete
-them. A review whose commits cannot be found, or whose files do not parse,
-is named in a warning, and then nothing is deleted unless C<--force>.
+them. C<--dummy> shows what C<--delete> would delete, and deletes nothing.
+A breakdown not yet committed in the reviews worktree is kept. A review
+whose commits cannot be found, or whose files do not parse, is named in a
+warning, and then nothing is deleted unless C<--force>.
 
 =item review-helper skills path
 

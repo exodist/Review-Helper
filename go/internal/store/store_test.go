@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -612,6 +613,55 @@ func TestUsedBlobs(t *testing.T) {
 			}
 			if !reflect.DeepEqual(uses.Blobs, want) || uses.Broken != tt.wantBroken {
 				t.Errorf("got %v %q, want %v %q", uses.Blobs, uses.Broken, want, tt.wantBroken)
+			}
+		})
+	}
+}
+
+// TestUsedBlobsAnchorPaths: each file a note or a comment names counts at
+// the head and at the start, for a review that is not broken.
+func TestUsedBlobsAnchorPaths(t *testing.T) {
+	tests := []struct {
+		name       string
+		review     string // review.json, %s the start
+		files      map[string]string
+		wantKept   bool // k.txt's blob is used
+		wantBroken string
+	}{
+		{name: "a note's path", review: `{"base":"%s","head":"main"}`, wantKept: true,
+			files: map[string]string{"notes/n.json": `{"sentence":"S.","anchors":[{"path":"k.txt","blob":"beef"}]}`}},
+		{name: "a comment's path", review: `{"base":"%s","head":"main"}`, wantKept: true,
+			files: map[string]string{"discussion/c.json": `{"author":"A","body":"B","anchor":{"path":"k.txt"}}`}},
+		{name: "paths naming nothing, or not strings", review: `{"base":"%s","head":"main"}`,
+			files: map[string]string{"notes/n.json": `{"anchors":[{"path":"nope"},{"path":""},{"path":["k.txt"]}]}`}},
+		{name: "a broken review's paths count for nothing", review: `{"base":"%s","head":"nope"}`,
+			wantBroken: "unknown revision 'nope'",
+			files:      map[string]string{"notes/n.json": `{"anchors":[{"path":"k.txt"}]}`}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := testrepo.New(t)
+			start := testrepo.Commit(t, dir, "Start", map[string]*string{"a.txt": testrepo.Text("one\n"), "k.txt": testrepo.Text("kept\n")})
+			testrepo.Commit(t, dir, "Change", map[string]*string{"a.txt": testrepo.Text("two\n")})
+			testrepo.Review(t, dir, "r", fmt.Sprintf(tt.review, start))
+			for path, content := range tt.files {
+				testrepo.Write(t, dir, "reviews/r/"+path, content)
+			}
+			repo, err := git.Find(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, err := Find(repo, "r")
+			if err != nil {
+				t.Fatal(err)
+			}
+			uses, err := s.UsedBlobs()
+			if err != nil {
+				t.Fatal(err)
+			}
+			k := testrepo.Git(t, dir, "rev-parse", "main:k.txt")
+			if uses.Blobs[k] != tt.wantKept || uses.Broken != tt.wantBroken {
+				t.Errorf("k.txt used %v, broken %q; want %v %q", uses.Blobs[k], uses.Broken, tt.wantKept, tt.wantBroken)
 			}
 		})
 	}

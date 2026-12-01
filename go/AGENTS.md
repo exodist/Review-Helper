@@ -37,8 +37,10 @@ One package per real boundary, under `internal/`:
   anchors (lines past a file's end refused), line lists, comment edits,
   archiving, `unflag`, seen marks and viewed files, `unused.go` the
   contents a review shows (`ShownContents`, which `check` counts too),
-  the blobs it uses and whether it is broken (`UsedBlobs`), and the
-  breakdowns no review uses (`UnusedBreakdowns`). `Store.Log`, when set,
+  the blobs it uses and whether it is broken (`UsedBlobs`), the
+  breakdowns no review uses (`UnusedBreakdowns`) and pruning them
+  (`Prune`: when `reviews/` is a worktree of its own, one not committed
+  there is kept). `Store.Log`, when set,
   gets each file (or guide step) left out because it does not parse.
 - `internal/check/`: `review-helper check`, the problems Perl's
   `Review::Helper::Check` reports, with its messages.
@@ -76,7 +78,8 @@ One package per real boundary, under `internal/`:
   methods on a `Repo`. Nothing else runs git. `BlobHeads` reads the start
   of many contents in one `cat-file --batch`, for the `#!` lines
   `GET /api/tree` needs; `Roots` and `Tree` give the repository set its
-  identity and its files with their modes.
+  identity and its files with their modes; `Uncommitted` the files not
+  committed as they are, for `unused-breakdowns`.
 - `internal/version/`: the implementation's name and version, and the
   standard's.
 - `internal/share/`: the embedded shared files, and `Dir`, which writes
@@ -168,8 +171,11 @@ it tests:
   (`languages` with a user set and `REVIEW_HELPER_LANGUAGES`, and with a
   repository set: `trust`, `choose`, `path`), `--lines`
   past a file's end writing nothing, `check`'s count line,
-  `unused-breakdowns` (what each review keeps, broken reviews' warnings
-  blocking `--delete`, and `--force`), the port command, and the URLs
+  `unused-breakdowns` (what each review keeps, anchor paths included,
+  broken reviews' warnings blocking `--delete` and `--dummy` and printing
+  nothing, `--force`, `--dummy` alone and with each, and the
+  not-committed guard with `reviews/` a repository of its own and none
+  with it ignored in the main one), the port command, and the URLs
   `serve` prints.
 - `store/store_test.go`: finding a review (by name, by directory, from a
   linked worktree), the target, record order and what is left out,
@@ -177,7 +183,8 @@ it tests:
   leaving archived threads as they are, comment edits, seen marks and
   viewed files, breakdowns, files left out and logged, anchors and lines
   past a file's end, line lists, reviewer file names, the blobs a review
-  uses (records that do not fit their shapes, a broken review and why),
+  uses (records that do not fit their shapes, a broken review and why,
+  the files anchors name),
   and the `Range` and `Time` types.
 - `check/check_test.go`: every problem `check` reports, with its message,
   line ranges, a comment's block when its breakdown does not parse, and
@@ -218,7 +225,8 @@ it tests:
 - `diff/diff_test.go`: hunks, counts left out, "No newline" markers,
   stripped blank context lines, malformed diffs.
 - `git/git_test.go`: reading `diff-tree --raw -z` output, the start of
-  many contents read in one run (`BlobHeads`), root commits and trees.
+  many contents read in one run (`BlobHeads`), root commits and trees,
+  and the files not committed under a directory (`Uncommitted`).
 
 A behavior every backend must have, that conformance misses, is added to
 `conformance/`.

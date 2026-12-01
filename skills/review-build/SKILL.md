@@ -1,7 +1,7 @@
 ---
 name: review-build
 description: Bring a review-helper review up to date for committed work (a commit, branch, or PR) - its target, the breakdowns of the files it changed, its flags' anchors, and a guided tour - then serve it so a human can review it. Use when a change made with the review-notes skill is committed and ready, after history is rewritten or a branch merged, or when the user asks for a review.
-allowed-tools: Bash(review-helper *) Bash(git show *) Bash(git log *) Bash(git diff *) Bash(git grep *) Bash(git rev-parse *) Bash(git rev-list *) Bash(git merge-base *) Bash(git ls-tree *) Bash(git worktree list *) Bash(git status *) Bash(git mktree *) Bash(git commit-tree *) Bash(git update-ref refs/reviews/*) Write Edit
+allowed-tools: Bash(review-helper *) Bash(git show *) Bash(git log *) Bash(git diff *) Bash(git grep *) Bash(git rev-parse *) Bash(git rev-list *) Bash(git merge-base *) Bash(git ls-tree *) Bash(git worktree list *) Bash(git status *) Bash(git cat-file *) Bash(git mktree *) Bash(git commit-tree *) Bash(git update-ref refs/reviews/*) Write Edit
 ---
 
 # Building a review
@@ -30,15 +30,18 @@ commits, or contents its notes, comments and seen marks name, will not stay
 reachable from the main branch (the work was squashed, rebased or folded
 rather than merged with a merge commit), pin them: a commit whose parent is
 `head` and whose tree holds each such blob, under `refs/reviews/<name>`,
-pushed where the reviews are pushed.
+pushed where the reviews are pushed. Records also name commit ids (a guide
+step's `commit`): keep only blobs (`git cat-file -t`). Create the ref only
+if it does not exist, and never force a push.
 
     printf '100644 blob %s\t%s\n' <blob> <blob> ... | git mktree
     git commit-tree <tree> -p <head> -m 'Record of the <name> review'
-    git update-ref refs/reviews/<name> <commit>
+    git update-ref refs/reviews/<name> <commit> ''
 
-Then `review-helper unused-breakdowns` lists the breakdowns no review uses
-any more, and `--delete` deletes them. A review it calls broken needs its
-target fixed first.
+Then `review-helper unused-breakdowns --dummy` shows which breakdowns no
+review uses any more. Check the list is sane, then `--delete` deletes
+them. A review it calls broken needs its target fixed first. Commit the
+reviews worktree before, since breakdowns not committed are kept.
 
 ## 2. Breakdowns
 

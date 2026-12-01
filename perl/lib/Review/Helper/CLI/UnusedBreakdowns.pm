@@ -14,9 +14,10 @@ use Getopt::Yath;
 option_group {group => 'unused_breakdowns', category => 'Unused Breakdowns Options'} => sub {
     option delete => (type => 'Bool', description => 'Delete the unused breakdowns.');
     option force  => (type => 'Bool', description => 'With --delete, delete even while a review is broken.');
+    option dummy  => (type => 'Bool', description => 'Do all --delete would, and delete nothing: print what it would delete.');
 };
 
-my $USAGE = 'review-helper unused-breakdowns [--delete] [--force]';
+my $USAGE = 'review-helper unused-breakdowns [--delete [--force]] [--dummy]';
 
 sub usage($class) { $USAGE }
 
@@ -42,12 +43,34 @@ sub run($class, $settings, @args) {
         print STDERR $warning;
     }
 
-    my @unused = sort { $a cmp $b } grep { !$used{$_->basename('.json')} } $dir->children(qr/\A[0-9a-f]{4,64}\.json\z/);
-    if ($opts->delete && (!$broken || $opts->force)) {
-        unlink($_) or die "Cannot delete $_: $!\n" for @unused;
+    my @unused = sort { $a cmp $b } grep { -f $_ && !$used{$_->basename('.json')} } $dir->children(qr/\A[0-9a-f]{4,64}\.json\z/);
+    unless ($opts->delete || $opts->dummy) {
+        print "breakdowns/" . $_->basename . "\n" for @unused;
+        return;
     }
-    print "breakdowns/" . $_->basename . "\n" for @unused;
+    return if $broken && !$opts->force;
+
+    my $uncommitted = $class->uncommitted($reviews);
+    my @lines;
+    for my $file (@unused) {
+        my $name = "breakdowns/" . $file->basename;
+        if ($uncommitted->{$name}) {
+            push @lines => "kept $name (not committed)";
+            next;
+        }
+        unlink($file) or die "Cannot delete $file: $!\n" unless $opts->dummy;
+        push @lines => ($opts->dummy ? 'would delete' : 'deleted') . " $name";
+    }
+    print map { "$_\n" } @lines;
     return;
+}
+
+# When reviews/ is a worktree of its own, the files in it not committed as
+# they are, relative to it: deleting one could not be undone.
+sub uncommitted($class, $reviews) {
+    my $vcs = eval { Review::Helper::VCS->detect($reviews->stringify) } // return {};
+    return {} unless path($vcs->root)->realpath eq $reviews->realpath;
+    return {map { ($_ => 1) } @{$vcs->uncommitted('breakdowns')}};
 }
 
 1;
@@ -64,10 +87,14 @@ Review::Helper::CLI::UnusedBreakdowns - The review-helper unused-breakdowns subc
 
 =head1 DESCRIPTION
 
-    review-helper unused-breakdowns [--delete] [--force]
+    review-helper unused-breakdowns [--delete [--force]] [--dummy]
 
 Lists the breakdowns no review uses, one C<breakdowns/E<lt>blobE<gt>.json>
-per line, and with C<--delete> deletes them. A review uses the contents it
+per line, and with C<--delete> deletes them, printing C<deleted> before
+each. C<--dummy> does all C<--delete> would, printing C<would delete>
+instead, and deletes nothing. When F<reviews/> is a worktree of its own, a
+breakdown not committed there is kept (C<kept ... (not committed)>), so
+whatever is deleted can be restored from its history. A review uses the contents it
 shows and every blob its records name (see
 L<Review::Helper::Store/used_blobs>).
 
@@ -85,8 +112,14 @@ anyway, keeping the blobs the broken review's records name.
 
 =item Review::Helper::CLI::UnusedBreakdowns->run($settings)
 
-List, and with C<--delete> delete, the breakdowns no review uses. Warns
-about each broken review.
+List, and with C<--delete> delete (or with C<--dummy> say it would delete),
+the breakdowns no review uses. Warns about each broken review.
+
+=item $paths = Review::Helper::CLI::UnusedBreakdowns->uncommitted($reviews)
+
+When C<$reviews> (a L<Path::Tiny>) is a worktree of its own, the files under
+its F<breakdowns/> not committed as they are, as a hash of paths relative to
+it. Otherwise an empty hash.
 
 =back
 

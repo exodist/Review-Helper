@@ -104,13 +104,14 @@ sub shown_contents($self, $target = $self->target) {
 }
 
 # Every content id the review uses: the contents it shows, the blobs its
-# notes, comments and viewed files name, and each guide step's file at the
+# notes, comments and viewed files name, each file its notes and comments
+# name at the head and at the start, and each guide step's file at the
 # step's commit (else the head) and at the start. Returns the blobs and,
 # for a broken review (its revisions unknown, no commits, or a file that
 # does not parse), why, with the blobs its files that parse name.
 sub used_blobs($self) {
     my $vcs = $self->{+VCS};
-    my (%used, $broken);
+    my (%used, %paths, $broken);
     my $why  = sub($err) { $broken //= $err =~ s/ at \S+ line \d+\.?\n\z//sr =~ s/\n\z//r };
     my $read = sub($file) {
         my $data;
@@ -119,7 +120,9 @@ sub used_blobs($self) {
         return undef;
     };
     my $add = sub($anchor) {
-        $used{$anchor->{blob}} = 1 if ref($anchor) eq 'HASH' && defined($anchor->{blob}) && !ref($anchor->{blob});
+        return unless ref($anchor) eq 'HASH';
+        $used{$anchor->{blob}}  = 1 if defined($anchor->{blob}) && !ref($anchor->{blob});
+        $paths{$anchor->{path}} = 1 if defined($anchor->{path}) && !ref($anchor->{path}) && length($anchor->{path});
     };
 
     for my $file ($self->_json_files('notes')) {
@@ -145,6 +148,12 @@ sub used_blobs($self) {
     return {blobs => \%used, broken => $broken} unless $target && !$broken;
 
     $used{$_} = 1 for keys %{$self->shown_contents($target)};
+    for my $path (sort keys %paths) {
+        for my $at ($target->{head}, $target->{start}) {
+            my $blob = $vcs->file_id($at, $path);
+            $used{$blob} = 1 if defined $blob;
+        }
+    }
     for my $step (ref($guide) eq 'ARRAY' ? @$guide : ()) {
         my $to   = ref($step) eq 'HASH' ? $step->{target} : undef;
         my $path = ref($to) eq 'HASH'   ? $to->{path}     : undef;
@@ -450,7 +459,8 @@ when the caller has it.
 
 The blobs the review uses, as C<< {blobs => {blob => 1}, broken => $why} >>:
 the contents it shows, the blobs its notes, comments and viewed files name,
-and each guide step's file at the step's C<commit> (else C<head>) and at
+each file its notes and comments name at C<head> and at C<start>, and each
+guide step's file at the step's C<commit> (else C<head>) and at
 C<start>. C<broken> is undef, or says why the review is broken: its
 revisions unknown, no commits, or a file that does not parse. A broken
 review's C<blobs> are only those its files that parse name.

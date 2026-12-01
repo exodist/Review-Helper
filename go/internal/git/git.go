@@ -509,6 +509,25 @@ func (r *Repo) HashFile(path string) (string, error) {
 	return strings.TrimRight(out, "\n"), err
 }
 
+// Uncommitted is the files under dir (relative to the worktree's top) that
+// are not committed as they are: untracked, added, or changed since the
+// last commit. Paths are relative to the worktree's top. Ignored files are
+// not listed.
+func (r *Repo) Uncommitted(dir string) ([]string, error) {
+	out, err := r.git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--", ":(literal)"+dir)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for entry := range strings.SplitSeq(out, "\x00") {
+		// "XY path": two status letters and a space.
+		if len(entry) > 3 {
+			paths = append(paths, entry[3:])
+		}
+	}
+	return paths, nil
+}
+
 // User is the user's identity in this repository, "Name <email>", either
 // part alone, or "". Unlike every other run it reads the user's own
 // configuration, where their name and email live.

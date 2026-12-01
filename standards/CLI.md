@@ -125,6 +125,30 @@ Every implementation provides these, with these options and this output.
     in the first 8000 bytes) and images ([API.md](API.md), `GET /api/file`)
     are not counted. Y is how many of those X have no breakdown.
 
+- `unused-breakdowns [--delete] [--force]`
+
+    Does: Find the breakdowns no review uses: the files
+    `reviews/breakdowns/<blob>.json` ([FORMAT.md](FORMAT.md)) whose blob no
+    review under `reviews/` (each directory holding a `review.json`, open
+    or closed) uses. A review uses every content its commits show (each
+    file they change, after each commit and at the review's start, as
+    `check` counts them, binary files and images included), every blob its
+    notes, comments and viewed files (`seen/`) name, and each guide step's
+    file at the step's `commit` (else the head) and at the start. With
+    `--delete`, delete them.
+
+    A review is broken when its `head` or `base` names no revision, it
+    covers no commits, or one of its files does not parse. Each broken
+    review gets one warning on standard error naming it, saying it is not
+    pruned and to fix it or have an agent fix it. While any review is
+    broken nothing is deleted, since repairing it may need any breakdown;
+    `--force` deletes anyway, still keeping every blob the broken review's
+    files that parse name. Warnings do not make the command fail.
+
+    Prints: Each unused breakdown, deleted or not, as
+    `breakdowns/<blob>.json`, one per line, sorted. Nothing when there are
+    none.
+
 - `serve REVIEW [--repo-languages] [--repo-languages-rev R]`, and `REVIEW` alone (any first argument that is not a command)
 
     Does: Serve the review page and the HTTP API ([API.md](API.md)) for

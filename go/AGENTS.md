@@ -17,8 +17,8 @@ One package per real boundary, under `internal/`:
   `COMMAND --help`, a first argument that is no command means `serve`) and
   holds back a command's output until it succeeds; `options.go` reads
   options into typed fields (`flag.Value`s); `commands.go` has `note`,
-  `comment`, `unflag`, `check`, `skills`, `languages` (with `path`,
-  `trust` and `choose`) and `version`, one
+  `comment`, `unflag`, `check`, `unused-breakdowns`, `skills`,
+  `languages` (with `path`, `trust` and `choose`) and `version`, one
   struct per command implementing the `command` interface, and
   `repositorySet`, the trusted revision a command reads the repository
   set from; `serve.go` picks the port,
@@ -35,7 +35,10 @@ One package per real boundary, under `internal/`:
   review, reading records and writing files (pretty-printed, sorted keys,
   renamed into place), `target.go` resolving `base` and `head`, `edit.go`
   anchors (lines past a file's end refused), line lists, comment edits,
-  archiving, `unflag`, seen marks and viewed files. `Store.Log`, when set,
+  archiving, `unflag`, seen marks and viewed files, `unused.go` the
+  contents a review shows (`ShownContents`, which `check` counts too),
+  the blobs it uses and whether it is broken (`UsedBlobs`), and the
+  breakdowns no review uses (`UnusedBreakdowns`). `Store.Log`, when set,
   gets each file (or guide step) left out because it does not parse.
 - `internal/check/`: `review-helper check`, the problems Perl's
   `Review::Helper::Check` reports, with its messages.
@@ -164,15 +167,18 @@ it tests:
   usage, error messages and exit codes, the commands end to end
   (`languages` with a user set and `REVIEW_HELPER_LANGUAGES`, and with a
   repository set: `trust`, `choose`, `path`), `--lines`
-  past a file's end writing nothing, `check`'s count line, the port
-  command, and the URLs `serve` prints.
+  past a file's end writing nothing, `check`'s count line,
+  `unused-breakdowns` (what each review keeps, broken reviews' warnings
+  blocking `--delete`, and `--force`), the port command, and the URLs
+  `serve` prints.
 - `store/store_test.go`: finding a review (by name, by directory, from a
   linked worktree), the target, record order and what is left out,
   written files' layout, every rewrite keeping unknown fields, `unflag`
   leaving archived threads as they are, comment edits, seen marks and
   viewed files, breakdowns, files left out and logged, anchors and lines
-  past a file's end, line lists, reviewer file names, and the `Range` and
-  `Time` types.
+  past a file's end, line lists, reviewer file names, the blobs a review
+  uses (records that do not fit their shapes, a broken review and why),
+  and the `Range` and `Time` types.
 - `check/check_test.go`: every problem `check` reports, with its message,
   line ranges, a comment's block when its breakdown does not parse, and
   counting only text contents.

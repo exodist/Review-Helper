@@ -1,7 +1,7 @@
 ---
 name: review-build
 description: Bring a review-helper review up to date for committed work (a commit, branch, or PR) - its target, the breakdowns of the files it changed, its flags' anchors, and a guided tour - then serve it so a human can review it. Use when a change made with the review-notes skill is committed and ready, after history is rewritten or a branch merged, or when the user asks for a review.
-allowed-tools: Bash(review-helper *) Bash(git show *) Bash(git log *) Bash(git diff *) Bash(git grep *) Bash(git rev-parse *) Bash(git rev-list *) Bash(git merge-base *) Bash(git ls-tree *) Bash(git worktree list *) Bash(git status *) Write Edit
+allowed-tools: Bash(review-helper *) Bash(git show *) Bash(git log *) Bash(git diff *) Bash(git grep *) Bash(git rev-parse *) Bash(git rev-list *) Bash(git merge-base *) Bash(git ls-tree *) Bash(git worktree list *) Bash(git status *) Bash(git mktree *) Bash(git commit-tree *) Bash(git update-ref refs/reviews/*) Write Edit
 ---
 
 # Building a review
@@ -20,9 +20,25 @@ unclear.
 ## 1. The target
 
 `review.json` names `head` (a branch or commit) and `base` (what it merges
-into). After a merge, the branch name may now cover other work: set `base`
-and `head` to the commits of the reviewed range. After a rebase, a branch
-name still works; commit ids must be updated.
+into). While the branch is open a branch name works. After a rebase,
+commit ids must be updated.
+
+When the branch merges the review becomes a record, read after the fact.
+Set `base` and `head` to the commit ids of the reviewed range, never a
+branch name, which may later cover other work or be deleted. When those
+commits, or contents its notes, comments and seen marks name, will not stay
+reachable from the main branch (the work was squashed, rebased or folded
+rather than merged with a merge commit), pin them: a commit whose parent is
+`head` and whose tree holds each such blob, under `refs/reviews/<name>`,
+pushed where the reviews are pushed.
+
+    printf '100644 blob %s\t%s\n' <blob> <blob> ... | git mktree
+    git commit-tree <tree> -p <head> -m 'Record of the <name> review'
+    git update-ref refs/reviews/<name> <commit>
+
+Then `review-helper unused-breakdowns` lists the breakdowns no review uses
+any more, and `--delete` deletes them. A review it calls broken needs its
+target fixed first.
 
 ## 2. Breakdowns
 

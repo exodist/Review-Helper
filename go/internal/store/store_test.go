@@ -558,3 +558,61 @@ func TestRangeAndTime(t *testing.T) {
 		}
 	}
 }
+
+func TestUsedBlobs(t *testing.T) {
+	tests := []struct {
+		name       string
+		files      map[string]string // under the review "range"
+		wantShown  bool              // the contents it shows are used
+		wantNamed  []string          // the blobs its records name
+		wantBroken string
+	}{
+		{name: "the contents it shows", wantShown: true},
+		{name: "records name blobs", wantShown: true, wantNamed: []string{"beef", "cafe", "f00d"},
+			files: map[string]string{
+				"notes/n.json":      `{"sentence":"S.","anchors":[{"blob":"beef"},"x",{"blob":1}]}`,
+				"discussion/c.json": `{"author":"A","body":"B","anchor":{"blob":"cafe"}}`,
+				"seen/s.json":       `{"reviewer":"R","files":{"f00d":1}}`,
+			}},
+		{name: "shapes that do not fit break nothing", wantShown: true,
+			files: map[string]string{
+				"notes/n.json":      `[1]`,
+				"notes/m.json":      `{"anchors":"x"}`,
+				"discussion/c.json": `{"anchor":"x"}`,
+				"seen/s.json":       `{"files":[1]}`,
+				"guide.json":        `{"x":1}`,
+			}},
+		{name: "a broken review keeps what its records name", wantNamed: []string{"beef"},
+			wantBroken: "unknown revision 'nope'",
+			files: map[string]string{
+				"review.json":  `{"head":"nope"}`,
+				"notes/n.json": `{"sentence":"S.","anchors":[{"blob":"beef"}]}`,
+			}},
+		{name: "the first file that does not parse is why", wantBroken: "discussion/c.json does not parse",
+			files: map[string]string{"discussion/c.json": `{`, "seen/s.json": `{`, "review.json": `{"head":"nope"}`}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t)
+			for path, content := range tt.files {
+				testrepo.Write(t, f.dir, "reviews/range/"+path, content)
+			}
+			uses, err := f.open(t, "range").UsedBlobs()
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]bool{}
+			if tt.wantShown {
+				for _, spec := range []string{f.c1 + ":a.txt", f.c2 + ":a.txt", f.c3 + ":b.txt"} {
+					want[testrepo.Git(t, f.dir, "rev-parse", spec)] = true
+				}
+			}
+			for _, blob := range tt.wantNamed {
+				want[blob] = true
+			}
+			if !reflect.DeepEqual(uses.Blobs, want) || uses.Broken != tt.wantBroken {
+				t.Errorf("got %v %q, want %v %q", uses.Blobs, uses.Broken, want, tt.wantBroken)
+			}
+		})
+	}
+}

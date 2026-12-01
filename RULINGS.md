@@ -21,6 +21,35 @@ see `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-11-30 — A closed review is a record, and unused breakdowns can go
+
+**Ruling (owner): a review is live until its branch merges, then it is a
+record, kept usable after the fact.** At close the agent writes fixed
+commit ids into `review.json` (never a branch name, and never a base that
+moves), and when those commits will not stay reachable from the main
+branch (a squash, a rebase, a fold) it pins them with a ref,
+`refs/reviews/<name>`, pushed where the reviews are pushed. A plain merge
+commit keeps them reachable by itself. The record shows its notes, flags,
+guide and discussion against those commits, or, when an agent retargets
+it, against the merge.
+
+**`review-helper unused-breakdowns [--delete] [--force]` is a required
+command** (owner, 2026-11-30: no external users yet, so no version bump).
+It lists, and with `--delete` deletes, the breakdowns no review uses: a
+review uses every content it shows and every blob its notes, comments and
+viewed files name, and each guide step's file. A review that is broken (an
+unknown revision, an empty range, a file that does not parse) gets one
+warning naming it and saying to fix it or ask an agent to, and nothing is
+deleted, since repairing it may need any breakdown. `--force` deletes
+anyway, still keeping the blobs its records name.
+
+Evidence: DBIx-QuickORM's reviews held 1378 breakdowns, many for contents
+no review showed after rewrites, and eight closed reviews named deleted
+branches (`base: master`, `head: <branch>`), so neither the page nor
+`check` could read them. Their anchored contents survived only in a
+reflog. Narrows the 2026-11-25 ruling's exclusion of `prune`, which meant
+the SQLite store's cleanup.
+
 ## 2026-11-30 — The tree shows the review's files
 
 **Ruling (owner, asked which files the tree shows by default): the files
@@ -534,8 +563,9 @@ directory and the breakdowns it uses.
 - File contents, diffs and images are still read live from the repository.
 
 Rules out: the SQLite file and its schema, the fill sheet and `fill`,
-iterations and carry-forward, pins, the registry, `prune` and
-`review-cleanup`, the JSON export, and `format_version` checks, and any converter
+iterations and carry-forward, pins, the registry, the SQLite store's
+`prune` and `review-cleanup` (deleting unused breakdowns is allowed: see
+2026-11-30, "A closed review is a record"), the JSON export, and `format_version` checks, and any converter
 from the old SQLite reviews (owner, 2026-11-25: an agent carries old flags
 over by hand once, with `note --rev`, where they are wanted) (a version in
 `review.json` may return when needed). Caveat: an anchor on a commit a

@@ -84,7 +84,7 @@ func TestParseOptions(t *testing.T) {
 func TestHelp(t *testing.T) {
 	code, _, stderr := run(t)
 	if code != 1 || !strings.HasPrefix(stderr, "Usage: review-helper <command>") ||
-		!strings.Contains(stderr, "Commands: check, comment, languages, note, serve, skills, unflag, version\n") {
+		!strings.Contains(stderr, "Commands: check, comment, languages, note, serve, skills, unflag, unused-breakdowns, version\n") {
 		t.Errorf("no arguments: %d %q", code, stderr)
 	}
 	for _, args := range [][]string{{"help"}, {"--help"}, {"help", "nope"}} {
@@ -405,4 +405,162 @@ func TestRepositoryLanguages(t *testing.T) {
 	if err != nil || strings.Count(string(data), `"use"`) != 1 {
 		t.Errorf("one choice for the plugin and hash: %s %v", data, err)
 	}
+}
+
+func TestUnusedBreakdowns(t *testing.T) {
+	type blobs struct{ one, two, guide, note string }
+	const usageLine = "review-helper unused-breakdowns [--delete] [--force]"
+	warning := func(name, why string) string {
+		return "review '" + name + "' is broken (" + why + "), not pruning: fix it, or ask your agent to fix it\n"
+	}
+	tests := []struct {
+		name  string
+		files func(b blobs) map[string]string // review files to write, under reviews/
+		args  []string
+		// unused lists the breakdowns printed; kept, those left after.
+		unused, kept func(b blobs) []string
+		wantErr      string
+		noDir        bool
+	}{
+		{name: "unused listed, shown contents kept",
+			unused: func(b blobs) []string { return []string{"abcd", b.guide, b.note} },
+			kept:   func(b blobs) []string { return []string{"abcd", b.guide, b.note, b.one, b.two} }},
+		{name: "a note's anchor keeps its blob",
+			files: func(b blobs) map[string]string {
+				return map[string]string{"r/notes/n.json": `{"sentence":"S.","anchors":[{"path":"x","blob":"` + b.note + `"}]}`}
+			},
+			unused: func(b blobs) []string { return []string{"abcd", b.guide} },
+			kept:   func(b blobs) []string { return []string{"abcd", b.guide, b.note, b.one, b.two} }},
+		{name: "a comment's anchor and a viewed file keep their blobs",
+			files: func(b blobs) map[string]string {
+				return map[string]string{
+					"r/discussion/c.json": `{"author":"A","body":"B","anchor":{"path":"x","blob":"` + b.note + `"}}`,
+					"r/seen/tess.json":    `{"reviewer":"Tess","files":{"` + b.guide + `":1}}`,
+				}
+			},
+			unused: func(b blobs) []string { return []string{"abcd"} },
+			kept:   func(b blobs) []string { return []string{"abcd", b.guide, b.note, b.one, b.two} }},
+		{name: "a guide step's file kept",
+			files: func(b blobs) map[string]string {
+				return map[string]string{"r/guide.json": `[{"commentary":"C.","target":{"path":"g.txt"}}]`}
+			},
+			unused: func(b blobs) []string { return []string{"abcd", b.note} },
+			kept:   func(b blobs) []string { return []string{"abcd", b.guide, b.note, b.one, b.two} }},
+		{name: "a guide step at an unknown commit keeps nothing",
+			files: func(b blobs) map[string]string {
+				return map[string]string{"r/guide.json": `[{"commentary":"C.","target":{"path":"g.txt","commit":"nope"}}]`}
+			},
+			unused: func(b blobs) []string { return []string{"abcd", b.guide, b.note} },
+			kept:   func(b blobs) []string { return []string{"abcd", b.guide, b.note, b.one, b.two} }},
+		{name: "--delete deletes", args: []string{"--delete"},
+			unused: func(b blobs) []string { return []string{"abcd", b.guide, b.note} },
+			kept:   func(b blobs) []string { return []string{b.one, b.two} }},
+		{name: "a broken review warns once and blocks --delete", args: []string{"--delete"},
+			files: func(b blobs) map[string]string {
+				return map[string]string{
+					"b/review.json":  `{"base":"main","head":"auto-omit"}`,
+					"b/notes/n.json": `{"sentence":"S.","anchors":[{"path":"x","blob":"` + b.note + `"}]}`,
+				}
+			},
+			wantErr: warning("b", "unknown revision 'auto-omit'"),
+			unused:  func(b blobs) []string { return []string{"abcd", b.guide} },
+			kept:    func(b blobs) []string { return []string{"abcd", b.guide, b.note, b.one, b.two} }},
+		{name: "--force deletes, keeping the broken review's blobs", args: []string{"--delete", "--force"},
+			files: func(b blobs) map[string]string {
+				return map[string]string{
+					"b/review.json":  `{"base":"main","head":"auto-omit"}`,
+					"b/notes/n.json": `{"sentence":"S.","anchors":[{"path":"x","blob":"` + b.note + `"}]}`,
+				}
+			},
+			wantErr: warning("b", "unknown revision 'auto-omit'"),
+			unused:  func(b blobs) []string { return []string{"abcd", b.guide} },
+			kept:    func(b blobs) []string { return []string{b.note, b.one, b.two} }},
+		{name: "--force alone deletes nothing", args: []string{"--force"},
+			unused: func(b blobs) []string { return []string{"abcd", b.guide, b.note} },
+			kept:   func(b blobs) []string { return []string{"abcd", b.guide, b.note, b.one, b.two} }},
+		{name: "an empty range is broken", args: []string{"--delete"},
+			files: func(b blobs) map[string]string {
+				return map[string]string{"e/review.json": `{"base":"main","head":"main"}`}
+			},
+			wantErr: warning("e", "it covers no commits"),
+			unused:  func(b blobs) []string { return []string{"abcd", b.guide, b.note} },
+			kept:    func(b blobs) []string { return []string{"abcd", b.guide, b.note, b.one, b.two} }},
+		{name: "a note that does not parse is broken", args: []string{"--delete"},
+			files: func(b blobs) map[string]string {
+				return map[string]string{"r/notes/x.json": `{`, "r/guide.json": `{`}
+			},
+			wantErr: warning("r", "notes/x.json does not parse"),
+			unused:  func(b blobs) []string { return []string{"abcd", b.guide, b.note, b.one, b.two} },
+			kept:    func(b blobs) []string { return []string{"abcd", b.guide, b.note, b.one, b.two} }},
+		{name: "a guide that does not parse is broken",
+			files: func(b blobs) map[string]string {
+				return map[string]string{"r/guide.json": `[`}
+			},
+			wantErr: warning("r", "guide.json does not parse"),
+			unused:  func(b blobs) []string { return []string{"abcd", b.guide, b.note, b.one, b.two} },
+			kept:    func(b blobs) []string { return []string{"abcd", b.guide, b.note, b.one, b.two} }},
+		{name: "no breakdowns directory", noDir: true,
+			unused: func(b blobs) []string { return nil },
+			kept:   func(b blobs) []string { return nil }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := testrepo.New(t)
+			start := testrepo.Commit(t, dir, "Start", map[string]*string{"a.txt": testrepo.Text("one\n"), "g.txt": testrepo.Text("guide\n")})
+			testrepo.Commit(t, dir, "Change", map[string]*string{"a.txt": testrepo.Text("two\n")})
+			testrepo.Write(t, dir, "note.txt", "note\n")
+			b := blobs{
+				one:   testrepo.Git(t, dir, "rev-parse", start+":a.txt"),
+				two:   testrepo.Git(t, dir, "rev-parse", "main:a.txt"),
+				guide: testrepo.Git(t, dir, "rev-parse", "main:g.txt"),
+				note:  testrepo.Git(t, dir, "hash-object", "-w", "note.txt"),
+			}
+			testrepo.Review(t, dir, "r", `{"base":"`+start+`","head":"main"}`)
+			if !tt.noDir {
+				for _, blob := range []string{"abcd", b.one, b.two, b.guide, b.note} {
+					testrepo.Write(t, dir, "reviews/breakdowns/"+blob+".json", "[]")
+				}
+				testrepo.Write(t, dir, "reviews/breakdowns/README", "not a breakdown")
+			}
+			if tt.files != nil {
+				for path, content := range tt.files(b) {
+					testrepo.Write(t, dir, "reviews/"+path, content)
+				}
+			}
+			t.Chdir(dir)
+
+			code, stdout, stderr := run(t, append([]string{"unused-breakdowns"}, tt.args...)...)
+			want := ""
+			for _, blob := range slices.Sorted(slices.Values(tt.unused(b))) {
+				want += "breakdowns/" + blob + ".json\n"
+			}
+			if code != 0 || stdout != want || stderr != tt.wantErr {
+				t.Errorf("got %d %q %q\nwant 0 %q %q", code, stdout, stderr, want, tt.wantErr)
+			}
+			var left []string
+			entries, _ := os.ReadDir(filepath.Join(dir, "reviews", "breakdowns"))
+			for _, e := range entries {
+				if blob, ok := strings.CutSuffix(e.Name(), ".json"); ok {
+					left = append(left, blob)
+				}
+			}
+			if wantLeft := slices.Sorted(slices.Values(tt.kept(b))); !slices.Equal(left, wantLeft) {
+				t.Errorf("left %q, want %q", left, wantLeft)
+			}
+		})
+	}
+
+	t.Run("an argument is a usage error", func(t *testing.T) {
+		dir := testrepo.New(t)
+		testrepo.Commit(t, dir, "Start", nil)
+		t.Chdir(dir)
+		code, stdout, stderr := run(t, "unused-breakdowns", "r")
+		if code != 1 || stdout != "" || stderr != "review-helper unused-breakdowns: usage: "+usageLine+"\n" {
+			t.Errorf("%d %q %q", code, stdout, stderr)
+		}
+		if code, stdout, _ := run(t, "help", "unused-breakdowns"); code != 0 ||
+			!strings.HasPrefix(stdout, "Usage: "+usageLine+"\n") || !strings.Contains(stdout, "--force") {
+			t.Errorf("help: %d %q", code, stdout)
+		}
+	})
 }

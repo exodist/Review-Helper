@@ -1,12 +1,13 @@
 // The view on the right: the commits shown when no file is picked, else the
 // file. In delta mode a changed file shows as the file, its changed lines
 // tinted, each change able to show its diff in place; or as its diff. A
-// block's documentation shows beside its code, in the mode picked for it.
+// block's documentation shows before or after its code, as lines beside its
+// rendered form.
 import hljs from './languages.js';
 import { $, el, state, ui, go, review, shown, fileData, contentUrl, switchGroup, viewHref, viewLink } from './app.js';
 import {
     highlightChunks, changeRuns, splitRuns, fileSegments, escapeHtml, unifiedRows, splitRows, statusClass,
-    DOC_PLACES, DOC_FORMS, DOC_ORDERS, docPlace, docForm, docStatus, groupUnits, arrangeGroups, dropDocGaps, docDiffRows, docText, blockAt,
+    DOC_ORDERS, docStatus, groupUnits, arrangeGroups, dropDocGaps, docText, blockAt,
     sectionBlock, linkRefs, plainClick,
 } from './logic.js';
 import { renderDocs, safeDocs, markDocChanges, toggleRemoved } from './docs.js';
@@ -16,9 +17,8 @@ import { decorate, listenLines, archivedToggle, fileFlags, blockComments, blockC
 // The changes shown as their diff, by file and revisions: a set of run
 // indexes.
 const openRuns = new Map();
-// The documentation place and form picked for a block, by path and block
-// name.
-const docPlaces = new Map();
+// The form picked for a block's documentation on a narrow screen,
+// 'rendered' or 'source', by path and block name.
 const docForms = new Map();
 // The blocks whose documentation is closed (true) or open (false), by path
 // and block name.
@@ -26,10 +26,6 @@ const docClosed = new Map();
 // Every block's documentation opened or closed at once ('open' or
 // 'closed'), until one is picked again; null when not.
 let docsAll = null;
-// On a narrow screen a block's documentation starts closed, and opens
-// inlined; docs sections of their own still start open.
-const narrow = matchMedia('(max-width: 999px)');
-narrow.addEventListener('change', () => lastRoot && redrawView());
 // The tree last drawn, so a mode change can draw the view again.
 let lastRoot = null;
 // The file shown, as /api/file gave it, for links in its documentation.
@@ -104,7 +100,7 @@ function stripe(box) {
 // Where each change starts, among what is drawn: a changed line or diff row
 // after one that is not, a line saying lines were removed, the bar of
 // documentation the change touched (a dot on it). Rows inside documentation
-// count through its bar, which sits above the block's code; a line pointing
+// count through its bar, which heads them; a line pointing
 // to docs elsewhere is not a change of its own.
 const CHANGE = 'tr.line.chg, tr.line.add, tr.line.del, tr.line.removed, tr.line:has(> td.add, > td.del), .docs-bar:has(.docs-dot)';
 
@@ -112,7 +108,7 @@ function changeStops() {
     const body = document.querySelector('#view .file-body');
     if (!body) return [];
     return [...body.querySelectorAll(CHANGE)].filter(e => {
-        if (e.matches('tr') && e.closest('.docs-inline, table.doc-lines, aside.docs')) return false;
+        if (e.matches('tr') && e.closest('.docs-pane')) return false;
         const prev = e.matches('tr') ? e.previousElementSibling : null;
         return !(prev && prev.matches(CHANGE));
     });
@@ -418,11 +414,11 @@ function runBody(run, showDiff, newHtml, oldHtml, toggle) {
 
 const CLS = { ' ': 'ctx', '-': 'del', '+': 'add' };
 
-// The diff, unified or side by side, as units.
-function diffUnits(ctx) {
+// The diff, unified or side by side (layout), as units.
+function diffUnits(ctx, layout = ui.layout) {
     const { data, newHtml, oldHtml } = ctx;
     const units = [];
-    if (ui.layout === 'split') {
+    if (layout === 'split') {
         for (const r of splitRows(data.hunks)) {
             if (r.kind === 'hunk') {
                 units.push({ new: null, old: null, node: el('tr', { class: 'hunk' }, el('td', { colspan: '4' }, r.header)) });
@@ -467,17 +463,12 @@ function key(ctx, name) {
     return `${ctx.data.path}|${name}`;
 }
 
-function placeOf(ctx, name) {
-    return docPlace(docPlaces.get(key(ctx, name)), narrow.matches ? 'inlined' : ui.docsPlace);
-}
-
 // Whether a block's documentation shows: as picked for it, else as picked
-// for all, else open, except a block's own on a narrow screen.
+// for all, else open.
 function isOpen(ctx, block) {
     const closed = docClosed.get(key(ctx, block.name));
     if (closed != null) return !closed;
-    if (docsAll) return docsAll === 'open';
-    return !(narrow.matches && (block.lines ?? []).length);
+    return docsAll !== 'closed';
 }
 
 // Open or close every block's documentation, in every file.
@@ -487,17 +478,10 @@ function setAllDocs(how) {
     redrawView();
 }
 
-// Rendered only where the documentation can be; else its source.
-function formOf(ctx, block) {
-    // A free-standing docs section starts rendered, in either view.
-    const dflt = !(block.lines ?? []).length ? 'rendered' : ctx.view === 'diff' ? ui.docsDiff : ui.docsFile;
-    const form = docForm(docForms.get(key(ctx, block.name)), dflt, ctx.canDiff);
-    return form === 'rendered' && renderedDocs(ctx, block) == null ? 'source' : form;
-}
-
-// Pick a block's place or form; the block stays where it is on screen.
+// Open or close a block's documentation, or pick its form; its docs stay
+// where they are on screen.
 async function choose(ctx, name, choices, value) {
-    const find = () => document.querySelector(`.region[data-block="${CSS.escape(name)}"]`);
+    const find = () => document.querySelector(`.docs-pane[data-docs="${CSS.escape(name)}"]`);
     const before = find()?.getBoundingClientRect().top;
     choices.set(key(ctx, name), value);
     await redrawView();
@@ -505,22 +489,26 @@ async function choose(ctx, name, choices, value) {
     if (before != null && after != null) scrollBy(0, after - before);
 }
 
-function switchOf(ctx, block, values, current, choices, label) {
-    return el('span', { class: 'switch doc-modes', role: 'radiogroup', 'aria-label': `${label} of the documentation of ${block.name}` },
-        values.map(v => el('button', {
-            type: 'button',
-            role: 'radio',
-            'aria-checked': String(v === current),
-            class: v === current ? 'active' : null,
-            disabled: v === 'diff' && !ctx.canDiff,
-            onclick: () => choose(ctx, block.name, choices, v),
-        }, v)));
+// The switch between the rendered documentation and its lines, which only
+// a narrow screen shows (the stylesheet): a wide one shows both.
+function formSwitch(ctx, block, showSource) {
+    return el('span', { class: 'switch doc-modes', role: 'radiogroup', 'aria-label': `Form of the documentation of ${block.name}` },
+        ['rendered', 'source'].map(v => {
+            const on = v === (showSource ? 'source' : 'rendered');
+            return el('button', {
+                type: 'button',
+                role: 'radio',
+                'aria-checked': String(on),
+                class: on ? 'active' : null,
+                onclick: () => choose(ctx, block.name, docForms, v),
+            }, v);
+        }));
 }
 
-// The bar over a block that has documentation: across, as a line. Clicking
-// it opens or closes the documentation; its switches pick the place and form.
-function docsBar(ctx, block, open, place, form) {
-    // A free-standing docs section (no code) has nothing to sit beside.
+// The bar over a block's documentation: across, as a line. Clicking it
+// opens or closes the documentation. showSource is whether a narrow screen
+// shows its lines rather than its rendered form, null when it has only one.
+function docsBar(ctx, block, open, showSource) {
     const free = !(block.lines ?? []).length;
     const name = block.name;
     return el('div', {
@@ -542,11 +530,10 @@ function docsBar(ctx, block, open, place, form) {
     el('span', { class: 'twisty', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
     docsDot(ctx.docStatus?.(block)),
     el('span', { class: 'docs-name' }, free ? name : `Docs for ${name}`),
-    // The switches and comment button show only while the documentation
-    // does, at the bar's right end so they sit in the same place on every bar.
+    // The switch and comment button show only while the documentation does,
+    // at the bar's right end so they sit in the same place on every bar.
     open ? el('span', { class: 'docs-controls' },
-        free ? null : switchOf(ctx, block, DOC_PLACES, place, docPlaces, 'Place'),
-        switchOf(ctx, block, DOC_FORMS.filter(f => f !== 'rendered' || renderedDocs(ctx, block) != null), form, docForms, 'Form'),
+        showSource == null ? null : formSwitch(ctx, block, showSource),
         blockCommentButton(block)) : null);
 }
 
@@ -685,62 +672,51 @@ document.getElementById('view').addEventListener('click', codeLinkClick);
 document.getElementById('view').addEventListener('click', toggleRemoved);
 document.getElementById('view').addEventListener('keydown', toggleRemoved);
 
-// The block's documentation as lines, { type, old, new }: its diff, or its
-// source.
-function docLines(ctx, block, form) {
-    const isNew = isNewBlock(ctx, block);
-    if (form === 'diff' && isNew) {
-        const oldBlock = (ctx.data.old?.breakdown ?? []).find(b => b.name === (block.renamed_from ?? block.name));
-        return docDiffRows(ctx.data.hunks, block, oldBlock);
+// A block's documentation: its bar, then its lines (units, as the view
+// shows code) beside its rendered form; then pointers, the lines or panes
+// of the blocks documented within a docs section of its own. Closing it
+// hides them all. A narrow screen shows one form at a time (the
+// stylesheet); a side the block lacks leaves the other the whole width.
+function docsPane(ctx, block, units, table, pointers = []) {
+    const free = !(block.lines ?? []).length;
+    const open = isOpen(ctx, block);
+    const html = open ? shownDocs(ctx, block) : null;
+    const both = html != null && units.length > 0;
+    const showSource = both && docForms.get(key(ctx, block.name)) === 'source';
+    const pane = el('div', { class: free ? 'docs-pane region free-docs' : 'docs-pane', 'data-docs': block.name, 'data-block': free ? block.name : null },
+        docsBar(ctx, block, open, both ? showSource : null),
+        blockComments(ctx, block, isNewBlock(ctx, block) ? ctx.data.blob : ctx.data.old?.blob));
+    if (!open) return pane;
+    if (units.length || html != null) {
+        pane.append(el('div', { class: `docs-cols ${both ? '' : 'single'} ${showSource ? 'show-source' : ''}` },
+            units.length ? el('div', { class: 'docs-source' }, table(units)) : null,
+            html != null ? el('div', { class: 'rendered', html }) : null));
     }
-    return (block.doc_lines ?? []).flatMap(([a, z]) => Array.from({ length: z - a + 1 }, (_, i) => ({ type: ' ', old: isNew ? null : a + i, new: isNew ? a + i : null })));
+    pane.append(...pointers);
+    return pane;
 }
 
-function lineHtml(ctx, r) {
-    return (r.new != null ? ctx.newHtml[r.new - 1] : ctx.oldHtml[r.old - 1]) ?? '';
+// A copy of rows shown a second time (documentation blocks share): no ids,
+// its toggles working the first's.
+function copyRows(node) {
+    const copy = node.cloneNode(true);
+    for (const e of [copy, ...copy.querySelectorAll('[id]')]) e.removeAttribute('id');
+    const from = node.querySelectorAll('.run-toggle');
+    copy.querySelectorAll('.run-toggle').forEach((b, i) => b.addEventListener('click', () => from[i].click()));
+    return copy;
 }
 
-// A block's documentation inlined, across: rendered, or as rows of the view's
-// table at their own line numbers.
-function inlinedDocs(ctx, block, form) {
-    const html = form === 'rendered' ? shownDocs(ctx, block) : null;
-    if (html != null) return { div: el('div', { class: 'docs-inline rendered', html }) };
-    const body = el('tbody', { class: 'docs-inline' });
-    for (const r of docLines(ctx, block, form)) {
-        const cls = `line docs-inline ${r.type === ' ' ? '' : CLS[r.type]}`;
-        const at = { 'data-new': r.new, 'data-old': r.old };
-        if (ctx.view !== 'diff') body.append(row(cls, r.new ?? r.old, lineHtml(ctx, r), null, null, { new: r.new, old: r.old }));
-        else if (ui.layout === 'split') {
-            body.append(el('tr', { class: cls, ...at },
-                el('td', { class: 'num' }, r.type !== '+' ? r.old ?? '' : ''), el('td', { class: 'src', html: r.type !== '+' ? lineHtml(ctx, r) : '' }),
-                el('td', { class: 'num' }, r.type !== '-' ? r.new ?? '' : ''), el('td', { class: 'src', html: r.type !== '-' ? lineHtml(ctx, r) : '' })));
-        }
-        else body.append(el('tr', { class: cls, ...at }, el('td', { class: 'num' }, r.old ?? ''), el('td', { class: 'num' }, r.new ?? ''), el('td', { class: 'src', html: lineHtml(ctx, r) })));
-    }
-    return { body };
-}
-
-// A block's documentation beside it, in the right half.
-function docsPanel(ctx, block, form) {
-    const html = form === 'rendered' ? shownDocs(ctx, block) : null;
-    const body = html != null
-        ? el('div', { class: 'rendered', html })
-        : el('table', { class: 'doc-lines' }, el('tbody', {}, docLines(ctx, block, form).map(r => el('tr', { class: `line ${CLS[r.type]}`, 'data-new': r.new, 'data-old': r.old },
-            el('td', { class: 'num' }, r.new ?? r.old),
-            el('td', { class: 'src', html: lineHtml(ctx, r) })))));
-    return el('aside', { class: 'docs' }, body);
-}
-
-// The view's units in regions: a block's code under the bar of its
-// documentation, which shows below the bar, beside the code or across above
-// it, and a line pointing to a block where its documentation sits in the
-// file.
+// The view's units in regions: a block's code with its documentation's pane
+// before or after it, or the pane where the documentation sits in the file
+// with docs in place; free-standing docs sections; and lines pointing to a
+// block where its documentation sits in the file. A block whose code or
+// documentation the view leaves out (a diff) has its pane at the other.
 function regions(ctx, units) {
     const blocks = ctx.data.breakdown ?? [];
     const oldBlocks = ctx.data.old?.breakdown ?? [];
-    const tableClass = ctx.view === 'diff' ? `diff ${ui.layout === 'split' ? 'split' : 'unified'}` : 'code';
-    const table = (us, head = null) => {
-        const t = el('table', { class: tableClass }, head);
+    const tableClass = layout => (ctx.view === 'diff' ? `diff ${layout === 'split' ? 'split' : 'unified'}` : 'code');
+    const table = (us, cls = tableClass(ui.layout)) => {
+        const t = el('table', { class: cls });
         let body = null;
         for (const u of us) {
             if (u.body) {
@@ -753,30 +729,47 @@ function regions(ctx, units) {
         }
         return el('div', { class: 'scroll' }, t);
     };
+    // Documentation lines are unified, even in a side by side diff; blocks
+    // sharing them each show a copy.
+    const placed = new Set();
+    const take = u => {
+        const n = u.body ?? u.node;
+        if (!placed.has(n)) {
+            placed.add(n);
+            return u;
+        }
+        return u.body ? { ...u, body: copyRows(u.body) } : { ...u, node: copyRows(u.node) };
+    };
+    const docsTable = us => table(us.map(take), tableClass('unified'));
 
     // Blank lines that only separate pieces of documentation are left out.
     const isBlank = u => !u.changed && !u.body && u.new != null && !(ctx.newLines[u.new - 1] ?? '').trim();
-    return arrangeGroups(dropDocGaps(groupUnits(units, blocks, oldBlocks), isBlank), orderOf(ctx)).map(g => {
-        if (g.free) return freeSection(ctx, blocks.find(b => b.name === g.free) ?? oldBlocks.find(b => b.name === g.free), table, g.pointers);
-        if (g.docs) return docsPointer(ctx, g);
+    const order = orderOf(ctx);
+    const groups = arrangeGroups(dropDocGaps(groupUnits(units, blocks, oldBlocks), isBlank), order);
+    const withPointers = gs => gs.flatMap(g => [g, ...(g.pointers ?? [])]);
+    const source = ctx.view === 'diff' && ui.layout === 'split' ? groupUnits(diffUnits(ctx, 'unified'), blocks, oldBlocks) : groups;
+    const docUnits = new Map(withPointers(source).filter(g => g.docs || g.free).map(g => [g.docs ?? g.free, g.units]));
+    const docsShown = new Set(withPointers(groups).filter(g => g.docs).map(g => g.docs));
+    const codeAt = new Map();
+    groups.forEach((g, i) => {
+        if (g.code) codeAt.set(g.code, [codeAt.get(g.code)?.[0] ?? i, i]);
+    });
+    const named = name => blocks.find(b => b.name === name) ?? oldBlocks.find(b => b.name === name);
+    const pane = (name, pointers) => docsPane(ctx, named(name), docUnits.get(name) ?? [], docsTable, pointers);
+    const docsGroup = g => (order === 'inplace' || !codeAt.has(g.docs) ? pane(g.docs) : docsPointer(ctx, g));
+
+    return groups.map((g, i) => {
+        if (g.free) return pane(g.free, g.pointers.map(docsGroup));
+        if (g.docs) return docsGroup(g);
         if (!g.code) return table(g.units);
 
-        const block = blocks.find(b => b.name === g.code) ?? oldBlocks.find(b => b.name === g.code);
-        const region = el('div', { class: 'region', 'data-block': block.name });
-        if (!(block.doc_lines ?? []).length) {
-            region.append(table(g.units));
-            return region;
-        }
-        const open = isOpen(ctx, block);
-        const place = placeOf(ctx, block.name);
-        const form = formOf(ctx, block);
-        region.append(docsBar(ctx, block, open, place, form), blockComments(ctx, block, isNewBlock(ctx, block) ? ctx.data.blob : ctx.data.old?.blob));
-        if (!open) region.append(table(g.units));
-        else if (place === 'inlined') {
-            const docs = inlinedDocs(ctx, block, form);
-            region.append(...(docs.div ? [docs.div, table(g.units)] : [table(g.units, docs.body)]));
-        }
-        else region.append(el('div', { class: 'with-docs' }, table(g.units), docsPanel(ctx, block, form)));
+        const block = named(g.code);
+        const region = el('div', { class: 'region', 'data-block': block.name }, table(g.units));
+        if (!(block.doc_lines ?? []).length || (order === 'inplace' && docsShown.has(block.name))) return region;
+        const [first, last] = codeAt.get(block.name);
+        if (order === 'second' ? i !== last : i !== first) return region;
+        if (order === 'second') region.append(pane(block.name));
+        else region.prepend(pane(block.name));
         return region;
     });
 }
@@ -796,7 +789,7 @@ function showBlock(data) {
     (region ?? (first && document.getElementById(`${prefix}${first}`)))?.scrollIntoView({ block: 'start' });
 }
 
-// ---- free-standing documentation ----
+// ---- where documentation goes ----
 
 const ORDER_LABEL = { first: 'Docs first', second: 'Docs second', inplace: 'Docs in place' };
 // The order picked for a file, by path; else the header's default.
@@ -839,18 +832,4 @@ function docsPointer(ctx, g) {
     g.changed &&= !!ctx.data.old?.blob;
     return viewLink({ class: `docs-pointer ${g.changed ? 'changed' : ''}`, title: 'Go to the block these document' }, { block: g.docs }, () => go({ block: g.docs }),
         `[... Docs for ${g.docs}${g.changed ? ' (changed)' : ''} ...]`);
-}
-
-// A docs section of its own: its bar, then the documentation, rendered or as
-// rows of the view's table, then the lines pointing to the blocks documented
-// within it. Closing it hides them all.
-function freeSection(ctx, block, table, pointers) {
-    const region = el('div', { class: 'region free-docs', 'data-block': block.name });
-    const open = isOpen(ctx, block);
-    const form = formOf(ctx, block);
-    region.append(docsBar(ctx, block, open, 'inlined', form), blockComments(ctx, block, isNewBlock(ctx, block) ? ctx.data.blob : ctx.data.old?.blob));
-    if (!open) return region;
-    const docs = inlinedDocs(ctx, block, form);
-    region.append(docs.div ?? table([], docs.body), ...(pointers ?? []).map(p => docsPointer(ctx, p)));
-    return region;
 }

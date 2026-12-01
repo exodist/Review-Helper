@@ -137,11 +137,10 @@ is `ARCHITECTURE.md` section 3. The agent writes them.
 
 ### 3.4 Documentation rendering
 
-- **Reader sees:** a unit's or section's documentation rendered beside its
-  code, or inlined; switchable to source or to the **docs diff** (its lines
-  now, with removed lines where they were). The docs diff and source forms
-  are the same for every language: they come from the file's lines and
-  hunks. Rendered documentation the change changed shows what changed
+- **Reader sees:** a unit's or section's documentation as its lines (as
+  the view shows code: as they are now with each change tinted, or as the
+  diff) beside it rendered. The lines are the same for every language:
+  they come from the file's lines and hunks. Rendered documentation the change changed shows what changed
   (elements added, changed with their added words, removed), for every
   language alike: the page compares the old and new sides' rendered HTML,
   whoever rendered it (`ARCHITECTURE.md`, "Documentation beside the

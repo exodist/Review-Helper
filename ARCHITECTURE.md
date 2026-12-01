@@ -302,7 +302,8 @@ for a changed text file in delta mode, a **File | Diff** switch.
   split where its lines belong to different blocks (`logic.js` `splitRuns`):
   git pairs any removed lines with the added lines after them, so a sub
   deleted beside a new one would read as one change (a change that only
-  adds or only removes lines is never split); split, the deleted sub
+  adds or only removes lines is never split), and a block's documentation
+  apart from its code; split, the deleted sub
   shows as its own line, `pin_name removed here (9 lines)`.
 - **Diff:** the diff from the base to the last revision, unified or side by
   side. A deleted file shows only this.
@@ -316,38 +317,44 @@ scrolls the page.
 
 ### Documentation beside the code
 
-A block of the file's breakdown that has `doc_lines` has a documentation bar
-across the top of its code, like a line: `▾ Docs for foo` and two switches.
-Clicking the bar opens or closes the documentation below it; closed, only
-the bar shows. It starts open, except on a screen narrower than 1000px,
-where it starts closed and opens inlined (a choice for the block, or the
-file head's **Expand docs | Collapse docs**, which opens or closes every
-block's documentation at once in every file, overrides that). Where the documentation sits in the file (POD
-after `__END__`, say), a line `[... Docs for foo ...]` stands in for it and
-goes to the block; it says "changed" when a change touches those lines; it
-stays wherever the docs show. In delta mode a dot before the bar's name
-says the change touched the documentation (`logic.js` `docStatus`): green
-added, red removed, blue changed; the diff form shows how. While it is open, the bar shows, at its right
-end, a comment button and switches that pick a place and a form apart (a
-change keeps the block where it is on screen):
+A block of the file's breakdown that has `doc_lines` has a docs pane, before
+or after its code (where documentation goes, below): a documentation bar
+across its top, like a line, `▾ Docs for foo`, then the documentation's
+lines on the left and the documentation rendered on the right, half the
+width each, so its source and its rendered form read together. Clicking the
+bar opens or closes the pane. Closed, only the bar shows, and the code stays.
+Panes start open on any screen (the file head's **Expand docs | Collapse
+docs** opens or closes every block's documentation at once in every file, and
+a choice for a block overrides it). Where the documentation sits in the file
+(POD after `__END__`, say), a line `[... Docs for foo ...]` stands in for it
+and goes to the block. It says "changed" when a change touches those lines.
+In delta mode a dot before the bar's name says the change touched the
+documentation (`logic.js` `docStatus`): green added, red removed, blue
+changed. While it is open, the bar shows a comment button at its right end.
 
-- **Place:** **beside** (the default), in the right half next to the code, a
-  panel that stays in view while its block scrolls by; or **inlined**,
-  across, above the code, out of place: as code at its own line numbers, or
-  rendered.
-- **Form:** **rendered**, first, offered only where the documentation can
-  be rendered (else the form is source): POD by the server (the Perl
+- **The lines** are the view's own rows for them, as its code shows
+  (`logic.js` `groupUnits` keeps them in their block's docs group): in the
+  file view the lines as they are now, each change tinted with its own
+  toggle to its diff, and in the diff view the diff's rows, which show only
+  what changed, so documentation the change left alone has no lines there.
+  They are always unified, even when the diff is side by side (its half
+  would be a quarter of the screen). Blocks sharing documentation each show
+  its lines, a copy after the first, with no ids, whose toggles work the
+  first's.
+- **Rendered,** where the documentation can be: POD by the server (the Perl
   plugin's render command), Markdown and JSDoc by the page, through the
   Markdown and JavaScript plugins' page modules and the page's own marked
   (`docs.js` `markdown`), raw HTML shown as text and images as their alt
-  text; **source**, its lines
-  highlighted; or **diff**, from the file's hunks: its lines now, as context
-  or added, with the lines removed from the old block's documentation (by
-  name, or `renamed_from`) where they were, only with an old side to compare.
+  text. Where it cannot be, or the view has no lines for it, the other side
+  takes the whole width.
+- **A narrow screen** (under 1000px) shows one side at a time, rendered
+  first, and the bar a **rendered | source** switch, picked per block while
+  the page lives. Which shows is the stylesheet's, so the layout follows the
+  width as it changes.
 
 In delta mode, documentation the change changed (a blue dot) shows what
-changed in its rendered form too, for a block's documentation, beside or
-inlined, and a free-standing section alike (`docs.js` `markDocChanges`,
+changed in its rendered form too, for a block's documentation and a
+free-standing section alike (`docs.js` `markDocChanges`,
 `logic.js` `docElementDiff` and `wordDiff`). The page renders the old
 block's documentation as it renders the new (the old side's `docs`, or
 its plugin's page module on the old text), sanitizes both, and compares
@@ -366,7 +373,7 @@ a struck line where it was, `removed: ` and its first words, which a
 click, Enter or Space opens to the old element, dimmed (`aria-expanded`
 says which). A screen reader hears "Added" or "Changed" before a marked
 element. Documentation added or removed whole is not marked (its dot says
-so), nor anything in the source or diff forms, or as is. Marked
+so), nor its lines, nor anything as is. Marked
 documentation is kept per block for the revisions shown.
 
 Backends send rendered documentation as the plugin's render command
@@ -407,11 +414,10 @@ and is reached by Tab and followed by Enter all the same. A web link (an `http`
 or `https` `href`, the only kind kept) opens in a new tab with
 `rel="noopener noreferrer"`; any other link is only its text.
 
-The header's **Docs** menu sets the defaults: where documentation goes (first), the place (beside), the form
-in the file view (rendered) and in the diff view (diff), remembered per
-browser; a place or form picked for a block holds for it while the page
-lives. Rows are grouped into blocks by `logic.js` `groupUnits`; a change
-shown as it is now splits into its lines so each stays with its block.
+Rows are grouped into blocks by `logic.js` `groupUnits`. A change shown as
+it is now splits into its lines so each stays with its block, and a change
+to a block's documentation and its code together is two changes (`logic.js`
+`splitRuns`), so each shows in its place.
 
 ### Flags, comments and the journal
 
@@ -422,9 +428,7 @@ two sides shown (the last revision, or the base in delta mode).
   color in the line-number gutter, and its first line shown a `⚑` icon,
   which opens a panel in a row right above that line: color, kind,
   sentence, detail, the reason for the last color change, who has seen it,
-  **Mark seen / Mark unseen**, its comments and a box to add one. While a
-  panel, a comment box or an open thread sits in a block whose docs are
-  beside it, those docs step aside so it has the whole width. Opening a
+  **Mark seen / Mark unseen**, its comments and a box to add one. Opening a
   panel marks the flag seen. Open panels are held by the page, not the URL.
   The file's flags no line shows (on the whole file, on lines the view
   leaves out, or on another version of the file) are listed under the
@@ -497,20 +501,26 @@ not know, stays plain.
 ### Free-standing documentation and where documentation goes
 
 A breakdown block with `doc_lines` and no `lines` is documentation that
-belongs to no sub (NAME, DESCRIPTION, a chapter of POD). It shows as a
-section of its own under the same bar, with no place switch, rendered by
-default in either view, and can switch to source or diff. A switch at the
-top of a file that has documentation, **Docs first | Docs second | Docs in
-place** (`logic.js` `arrangeGroups`), moves every free-standing section, and
-the lines pointing to a block's docs, before the code, after it, or leaves
-them where they are in the file; a block's own docs stay with it in all
-three. A section shows once, where its documentation starts, though its
-lines may come in stretches (a chapter owns the lines between its items);
-the lines pointing to blocks documented within its span (the chapter's
-items) show inside it, after its documentation, and close with it. Blocks
-sharing documentation each get a pointing line. Sections start open on any
-screen. Blank lines that only separate pieces of documentation are left out
-(`logic.js` `dropDocGaps`). The header's Docs menu sets the default, first.
+belongs to no sub (NAME, DESCRIPTION, a chapter of POD). It shows as a pane
+of its own, as a block's does. A switch at the top of a file that has
+documentation, **Docs first | Docs second | Docs in place** (`logic.js`
+`arrangeGroups`), says where documentation goes:
+
+- **Docs first** and **Docs second** put every free-standing section, and
+  the lines pointing to a block's docs, at the top of the file or the
+  bottom, and each block's pane right before or after its code.
+- **Docs in place** moves nothing: sections and blocks' panes show where
+  their documentation sits in the file, with no line pointing to it.
+
+A block whose code or documentation the view leaves out (a diff that
+touches only one) has its pane at the other. A section shows once, where
+its documentation starts, though its lines may come in stretches (a chapter
+owns the lines between its items). What stands for blocks documented within
+its span (the chapter's items), their pointing lines or, in place, their
+panes, shows inside it, after its documentation, and closes with it. Blocks
+sharing documentation each get a pointing line. Blank lines that only
+separate pieces of documentation are left out (`logic.js` `dropDocGaps`).
+The header's **Docs** menu sets the default, first, remembered per browser.
 
 ### Moving between files
 
@@ -529,13 +539,13 @@ being looked at (the last whose start is at or above the head's lower edge;
 "–" above the first) of how many, and buttons to the previous and next,
 wrapping around. A change is what is drawn: a run of changed lines or diff
 rows, a line saying lines were removed, or a docs bar with a dot; rows
-inside documentation count through its bar, and a line pointing to a
-block's docs is not one.
+inside a docs pane count through its bar, and a line pointing to a block's
+docs is not one.
 
 ### Highlighting and diffs
 
-- Every other line of a table drawn (code, a diff, documentation as source
-  or diff) is a shade darker, counted across the table's bodies (`view.js`
+- Every other line of a table drawn (code, a diff, documentation's lines)
+  is a shade darker, counted across the table's bodies (`view.js`
   `stripe`); added, removed and changed lines alternate between two shades
   of their own color. Rendered documentation is not striped.
 

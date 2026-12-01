@@ -179,9 +179,13 @@ async function openFile(p) {
 
 // A switch's active button's label.
 const active = sel => text(`${sel} button.active`);
-// A docs region and its bar, by block name.
+// A block's region (its code, or a docs section of its own), its docs pane
+// and the pane's bar, by block name.
 const region = name => `#view .region[data-block="${name}"]`;
-const bar = name => `${region(name)} > .docs-bar`;
+const pane = name => `#view .docs-pane[data-docs="${name}"]`;
+const bar = name => `${pane(name)} > .docs-bar`;
+// Whether an element shows.
+const shows = sel => js(`(e => !!e && e.getClientRects().length > 0)(${q(sel)})`);
 // Click a docs bar's switch button by label.
 const docSwitch = (name, label) => js(`${byText(`${bar(name)} .doc-modes button`, label)}.click()`);
 // The rows of the view at a new-side line.
@@ -452,7 +456,8 @@ async function fileView() {
     check('Diff shows the diff, unified', await waitFor(`!!${q('#view table.diff.unified')}`) && await param('v') === 'diff' && await active('#view_toggle') === 'Diff');
     await shot('diff');
     await clickText('#layout_toggle button', 'Side by side');
-    check('side by side', await waitFor(`!!${q('#view table.diff.split')} && !${q('#view table.diff.unified')}`));
+    check('side by side', await waitFor(`!!${q('#view table.diff.split')} && !${qa('#view table.diff.unified')}.some(t => !t.closest('.docs-pane'))`));
+    check('documentation lines stay unified', await js(`(ts => ts.length > 0 && ts.every(t => t.matches('.diff.unified')))(${qa('#view .docs-source table')})`));
     await clickText('#layout_toggle button', 'Unified');
     await waitFor(`!!${q('#view table.diff.unified')}`);
     await clickText('#view_toggle button', 'File');
@@ -512,39 +517,56 @@ async function docs() {
     check('a dot says the change touched the docs: added, changed, none',
         /\badded\b/.test(await dot('greet')) && /\bchanged\b/.test(await dot('name')) && /\bchanged\b/.test(await dot('Description')) && await dot('new') === null,
         [await dot('greet'), await dot('name'), await dot('Description'), await dot('new')]);
-    check('docs start open, beside the code',
-        await js(`(r => !!r && !!r.querySelector('.with-docs > aside.docs') && r.querySelector('.docs-bar').getAttribute('aria-expanded') === 'true')(${q(region('name'))})`)
-        && await active(`${bar('name')} .doc-modes[aria-label^="Place"]`) === 'beside');
+    check('docs start open, before the code, their lines on the left',
+        await js(`(r => !!r && r.firstElementChild.matches('.docs-pane') && !!r.querySelector('.docs-cols > .docs-source:first-child tr') && r.querySelector('.docs-bar').getAttribute('aria-expanded') === 'true')(${q(region('name'))})`));
     if (pod) {
-        check('POD starts rendered',
-            await js(`!!${q(region('name') + ' .with-docs > aside.docs .rendered')}`)
-            && await active(`${bar('name')} .doc-modes[aria-label^="Form"]`) === 'rendered');
-        check('the server renders POD', await js(`${q(region('name') + ' aside.docs .rendered')}.textContent.includes('Accessors')`));
-        check('blocks sharing documentation each show it', await js(`${q(region('size') + ' aside.docs .rendered')}?.textContent.includes('Accessors')`));
+        check('and rendered on the right', await js(`!!${q(pane('name') + ' .docs-cols > .docs-source + .rendered')}`));
+        check('the server renders POD', await js(`${q(pane('name') + ' .rendered')}.textContent.includes('Accessors')`));
+        check('blocks sharing documentation each show it', await js(`${q(pane('size') + ' .rendered')}?.textContent.includes('Accessors')`));
     }
     else {
-        for (const name of ['POD starts rendered', 'the server renders POD', 'blocks sharing documentation each show it']) skip(name, NO_DOCS);
+        for (const name of ['and rendered on the right', 'the server renders POD', 'blocks sharing documentation each show it']) skip(name, NO_DOCS);
     }
+    check('shared documentation\'s lines show again, with no id twice',
+        await js(`${qa(pane('size') + ' .docs-source tr')}.some(r => r.textContent.includes('=head2 name'))`)
+        && await js(`(ids => ids.length === new Set(ids).size)(${qa('#view [id]')}.map(e => e.id))`));
     const pointers = await js(`${qa('#view .docs-pointer')}.map(p => p.textContent)`);
     check('where the docs sit, a line points to their block', pointers.includes('[... Docs for greet (changed) ...]') && pointers.some(p => p.startsWith('[... Docs for name')), pointers);
 
-    await docSwitch('name', 'inlined');
-    check('inlined shows the docs across, above the code', await waitFor(`!!${q(region('name') + ' .docs-inline')} && !${q(region('name') + ' aside.docs')}`)
-        && await active(`${bar('name')} .doc-modes[aria-label^="Place"]`) === 'inlined');
-    check('only for that block', await js(`!!${q(region('size') + ' aside.docs')}`));
-    await docSwitch('name', 'source');
-    check('source shows its lines', await waitFor(`(r => r.length > 0 && r.some(x => x.textContent.includes('=head2 name')))(${qa(region('name') + ' tr.docs-inline')})`));
-    await docSwitch('name', 'diff');
-    check('diff shows how the change touched them', await waitFor(`!!${q(region('name') + ' tr.docs-inline.add')} && !!${q(region('name') + ' tr.docs-inline.del')}`));
-    await docSwitch('name', pod ? 'rendered' : 'source');
-    await docSwitch('name', 'beside');
-    await waitFor(`!!${q(region('name') + (pod ? ' aside.docs .rendered' : ' aside.docs'))}`);
+    const source = n => `${pane(n)} .docs-source`;
+    check('the lines show as the code does: a change tinted, with its diff toggle',
+        await js(`!!${q(source('name') + ' tr.chg')} && !!${q(source('name') + ' .run-toggle')}`));
+    await js(`${q(source('size') + ' .run-toggle')}.click()`);
+    check('its toggle shows the diff, in each block sharing the docs',
+        await waitFor(`!!${q(source('name') + ' tbody.run.as-diff tr.del')} && !!${q(source('size') + ' tbody.run.as-diff tr.del')}`));
+    await js(`${q(source('name') + ' .run-toggle')}.click()`);
+    await waitFor(`!${q(source('name') + ' tbody.run.as-diff')}`);
+
+    // A narrow screen shows one form at a time, rendered first; the layout
+    // follows the width as it changes.
+    if (pod) {
+        await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 900, deviceScaleFactor: 1, mobile: false });
+        check('a narrow screen shows the docs rendered, not their lines',
+            await waitFor(`(${q(pane('name') + ' .rendered')}?.getClientRects().length ?? 0) > 0 && ${q(source('name'))}.getClientRects().length === 0`)
+            && await shows(bar('name') + ' .doc-modes'));
+        await docSwitch('name', 'source');
+        check('and its switch shows the lines instead', await waitFor(`${q(source('name'))}?.getClientRects().length > 0 && ${q(pane('name') + ' .rendered')}.getClientRects().length === 0`));
+        await send('Emulation.clearDeviceMetricsOverride');
+        check('wide again, both show, the switch hidden',
+            await waitFor(`${q(source('name'))}.getClientRects().length > 0 && ${q(pane('name') + ' .rendered')}.getClientRects().length > 0`)
+            && !(await shows(bar('name') + ' .doc-modes')));
+        await docSwitch('name', 'rendered');
+    }
+    else {
+        for (const name of ['a narrow screen shows the docs rendered, not their lines', 'and its switch shows the lines instead', 'wide again, both show, the switch hidden']) skip(name, NO_DOCS);
+    }
 
     await js(`${q(bar('name') + ' .docs-name')}.click()`);
-    check('clicking the bar closes the docs', await waitFor(`${q(bar('name'))}.getAttribute('aria-expanded') === 'false' && !${q(region('name') + ' aside.docs')}`));
+    check('clicking the bar closes the docs', await waitFor(`${q(bar('name'))}.getAttribute('aria-expanded') === 'false' && !${q(pane('name') + ' .docs-cols')}`));
     check('closed, the bar has no switches', !(await js(`!!${q(bar('name') + ' .docs-controls')}`)));
+    check('and the code shows still', await js(`!!${q(region('name') + ' table tr.line')}`));
     await js(`${q(bar('name') + ' .docs-name')}.click()`);
-    check('and opens them', await waitFor(`${q(bar('name'))}.getAttribute('aria-expanded') === 'true' && !!${q(region('name') + ' aside.docs')}`));
+    check('and opens them', await waitFor(`${q(bar('name'))}.getAttribute('aria-expanded') === 'true' && !!${q(pane('name') + ' .docs-cols')}`));
 
     await clickText('#view .all-docs button', 'Collapse docs');
     check('Collapse docs closes every block\'s docs', await waitFor(`${qa('#view .docs-bar')}.every(b => b.getAttribute('aria-expanded') === 'false')`));
@@ -553,9 +575,12 @@ async function docs() {
 
     await clickText('#view .doc-order button', 'Docs second');
     check('Docs second puts the sections after the code', await waitFor(`(b => !b.firstElementChild.matches('.free-docs, .docs-pointer') && b.lastElementChild.matches('.free-docs, .docs-pointer') && b.querySelector('.free-docs').previousElementSibling.matches('.region:not(.free-docs), .scroll'))(${q('#view .file-body')})`));
+    check('and a block\'s docs after its code', await js(`(r => r.lastElementChild.matches('.docs-pane') && !r.firstElementChild.matches('.docs-pane'))(${q(region('name'))})`));
     await clickText('#view .doc-order button', 'Docs in place');
     check('Docs in place leaves them where they are', await waitFor(`(b => !b.firstElementChild.matches('.free-docs') && b.lastElementChild.matches('.free-docs, .scroll, .docs-pointer'))(${q('#view .file-body')})`)
         && await active('#view .doc-order') === 'Docs in place');
+    check('a block\'s docs too: where they sit in the file, with no line pointing to them',
+        await js(`!${q(region('name') + ' .docs-pane')} && !!${q(region('Methods') + ' .docs-pane[data-docs="name"]')} && !${qa('#view .docs-pointer')}.some(p => p.textContent.startsWith('[... Docs for name'))`));
     await clickText('#view .doc-order button', 'Docs first');
     await waitFor(`${q('#view .file-body')}.firstElementChild.matches('.free-docs')`);
 
@@ -655,10 +680,9 @@ async function docChanges() {
         'a removed element is a struck line where it was',
         'which shows the old element, dimmed, on a click',
         'and hides it on Enter',
-        'docs beside the code are marked too',
-        'and inlined',
+        'a block\'s docs are marked too',
         'documentation added whole, or unchanged, is not marked',
-        'nothing is marked in the source form',
+        'nothing is marked in the lines',
         'nothing is marked as is',
     ];
     if (!(await serverDocs())) {
@@ -698,27 +722,20 @@ async function docChanges() {
     check(names[5], await waitFor(`(s => s.getAttribute('aria-expanded') === 'false' && !${q(desc + ' .doc-old')})(${stub})`));
 
     const words = sel => js(`(e => e && [...e.querySelectorAll('.doc-changed ins.doc-word')].map(i => i.textContent).join(''))(${q(sel)})`);
-    check(names[6], await words(region('name') + ' aside.docs .rendered') === '(or anon)' && await words(region('size') + ' aside.docs .rendered') === '(or anon)'
-        && await js(`!!${q(region('name') + ' aside.docs .rendered code ins.doc-word')}`), await js(`${q(region('name') + ' aside.docs .rendered')}?.innerHTML ?? null`));
+    check(names[6], await words(pane('name') + ' .rendered') === '(or anon)' && await words(pane('size') + ' .rendered') === '(or anon)'
+        && await js(`!!${q(pane('name') + ' .rendered code ins.doc-word')}`), await js(`${q(pane('name') + ' .rendered')}?.innerHTML ?? null`));
     await js(`${q(region('name'))}.scrollIntoView(); scrollBy(0, -110)`);
-    await shot('docs-changes-beside');
-    await docSwitch('name', 'inlined');
-    check(names[7], await waitFor(`!!${q(region('name') + ' .docs-inline.rendered .doc-changed')}`) && await words(region('name') + ' .docs-inline.rendered') === '(or anon)');
-    await js(`${q(region('name'))}.scrollIntoView(); scrollBy(0, -110)`);
-    await shot('docs-changes-inlined');
-    await docSwitch('name', 'beside');
+    await shot('docs-changes-block');
 
     const marks = '.doc-added, .doc-changed, .doc-removed, ins.doc-word';
     const marked = sel => js(`${qa(sel)}.some(e => !!e.querySelector(${S(marks)}))`);
-    check(names[8], await js(`!!${q(region('greet') + ' .rendered')} && !!${q(region('new') + ' .rendered')} && !!${q(region('Name') + ' .rendered')}`)
+    check(names[7], await js(`!!${q(region('greet') + ' .rendered')} && !!${q(region('new') + ' .rendered')} && !!${q(region('Name') + ' .rendered')}`)
         && !(await marked(`${region('greet')} .rendered, ${region('new')} .rendered, ${region('Name')} .rendered, ${region('Methods')} .rendered`))
         && !(await js(`${q(desc + ' h1')}.matches(${S(marks)})`)));
-    await docSwitch('Description', 'source');
-    check(names[9], await waitFor(`!${q(desc)} && ${qa(region('Description') + ' tr.docs-inline')}.length > 0`) && !(await marked(region('Description'))));
-    await docSwitch('Description', 'rendered');
+    check(names[8], await js(`${qa(region('Description') + ' .docs-source tr')}.length > 0`) && !(await marked(region('Description') + ' .docs-source')));
 
     await load('#f=lib/Foo.pm&m=asis');
-    check(names[10], await waitFor(`!!${q(desc)} && !!${q(region('name') + ' .rendered')}`) && !(await marked('#view')), await hash());
+    check(names[9], await waitFor(`!!${q(desc)} && !!${q(region('name') + ' .rendered')}`) && !(await marked('#view')), await hash());
 }
 
 // The page sanitizes all rendered documentation (API.md, `docs`;
@@ -898,7 +915,6 @@ async function flags() {
         await waitFor(`(p => !!p && p.closest('tr').nextElementSibling === ${q(rowAt(greetLine))})(${q(panel)})`));
     check('the panel shows the color, kind, sentence, detail and its thread',
         await js(`(p => p.textContent.includes('red') && p.textContent.includes('deviation') && p.textContent.includes(${S(NOTE.greet.sentence)}) && p.textContent.includes('Escape it') && p.textContent.includes(${S(COMMENT.flag.body)}))(${q(panel)})`));
-    check('docs beside step aside for the panel', await js(`!!${q(region('greet') + ' .with-docs.docs-covered')}`));
     check('the panel says who has seen it', await js(`${q(panel + ' .seen-by')}?.textContent.includes(${S(REVIEWER)})`));
     await shot('flag-panel');
     await clickText(`${panel} .flag-head button`, 'Mark unseen');

@@ -66,8 +66,9 @@ agent when you need it. Nothing leaves your machine unless you ask.
   shows the code as it is.
 - **Each file as it is.** Changes are tinted, and each has its own toggle to
   show its diff in place; or read the whole diff, unified or side by side.
-- **Documentation beside the code.** Each sub's docs sit beside it or above
-  it, rendered, as source, or as a diff, under a bar that folds them away.
+- **Documentation beside the code.** Each sub's docs sit before or after it,
+  their source and their rendered form side by side, under a bar that folds
+  them away.
 - **Flags** mark what the agent thinks needs you: yellow for a decision you
   may question, red for a probable problem. **Walk new** visits the ones you
   have not seen yet; **Walk all** visits every one.

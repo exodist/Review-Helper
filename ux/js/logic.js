@@ -421,25 +421,6 @@ export function identityLine(identity) {
 
 // ---- documentation beside the code ----
 
-// Where a block's documentation shows, under its bar: beside the block, or
-// inlined above it, across; and in what form: rendered, its source lines, or
-// its diff.
-export const DOC_PLACES = ['beside', 'inlined'];
-export const DOC_FORMS = ['rendered', 'source', 'diff'];
-
-// The place a block's documentation shows in: the reader's choice for it,
-// else the default.
-export function docPlace(chosen, dflt) {
-    return DOC_PLACES.includes(chosen) ? chosen : DOC_PLACES.includes(dflt) ? dflt : 'beside';
-}
-
-// The form likewise, the default being the view's; diff only where there is
-// an old side.
-export function docForm(chosen, dflt, canDiff) {
-    const form = DOC_FORMS.includes(chosen) ? chosen : DOC_FORMS.includes(dflt) ? dflt : 'rendered';
-    return form === 'diff' && !canDiff ? 'rendered' : form;
-}
-
 function inRanges(line, ranges) {
     return line != null && (ranges ?? []).some(([a, z]) => line >= a && line <= z);
 }
@@ -452,25 +433,31 @@ function ownerOf(line, blocks, field) {
 // The rows of a view grouped for showing documentation beside the code. A
 // unit is a row or a change, { new, old, changed }: its first line on each
 // side (null where it has none). Units of a block's code group as { code:
-// name, units }; units of its documentation as one { docs: name, changed }
-// per stretch, which the page shows as a line pointing to the block; the
-// documentation of a block with no code (a free-standing docs section) as
-// { free: name, changed }; the rest as { units }. Each docs or free group
-// appears once, where its block's documentation starts (blocks sharing
-// documentation each get one, in breakdown order): the section shows
-// all of it there, so its later stretches (such as the lines between a
-// chapter's items) fold into it. A line pointing to a block's docs that sit
-// within a section's span, such as an item of a chapter, goes in that
-// section's pointers, to show and hide with it. A unit with a new line is
-// placed by the new breakdown, one with only an old line by the old.
+// name, units }; units of its documentation as one { docs: name, changed,
+// units } (the page shows the block's docs pane there, or a line pointing to
+// the block); the documentation of a block with no code (a free-standing
+// docs section) as { free: name, changed, units }; the rest as { units }.
+// Each docs or free group appears once, where its block's documentation
+// starts, and holds every unit of that documentation (blocks sharing
+// documentation each get one, in breakdown order, holding the same units):
+// the section shows all of it there, so its later stretches (such as the
+// lines between a chapter's items) fold into it. A group pointing to a
+// block's docs that sit within a section's span, such as an item of a
+// chapter, goes in that section's pointers, to show and hide with it. A
+// unit with a new line is placed by the new breakdown, one with only an old
+// line by the old, an old block renamed counting as the one it became.
 export function groupUnits(units, blocks, oldBlocks) {
     const groups = [];
     const docGroups = new Map();
     const span = b => [Math.min(...b.doc_lines.map(r => r[0])), Math.max(...b.doc_lines.map(r => r[1]))];
     const sectionAround = (line, list) => list.find(b => !(b.lines ?? []).length && (b.doc_lines ?? []).length
         && line >= span(b)[0] && line <= span(b)[1] && docGroups.has(`free\0${b.name}`));
+    const renamed = new Map((blocks ?? []).filter(b => b.renamed_from).map(b => [b.renamed_from, b.name]));
+    const nameOf = (b, isOld) => (isOld ? renamed.get(b.name) ?? b.name : b.name);
+    const plain = g => g?.units && !g.code && !g.docs && !g.free;
     for (const u of units) {
-        const [line, list] = u.new != null ? [u.new, blocks] : [u.old, oldBlocks];
+        const isOld = u.new == null;
+        const [line, list] = isOld ? [u.old, oldBlocks] : [u.new, blocks];
         const code = ownerOf(line, list, 'lines');
         // Blocks may share documentation, so a line may document several.
         const docs = code ? [] : list.filter(b => inRanges(line, b.doc_lines));
@@ -478,57 +465,31 @@ export function groupUnits(units, blocks, oldBlocks) {
         if (docs.length) {
             for (const doc of docs) {
                 const kind = (doc.lines ?? []).length ? 'docs' : 'free';
-                const id = `${kind}\0${doc.name}`;
+                const name = nameOf(doc, isOld);
+                const id = `${kind}\0${name}`;
                 const seen = docGroups.get(id);
-                if (seen) seen.changed ||= !!u.changed;
-                else {
-                    const g = { [kind]: doc.name, changed: !!u.changed };
-                    docGroups.set(id, g);
-                    const section = kind === 'docs' ? sectionAround(line, list) : null;
-                    if (section) docGroups.get(`free\0${section.name}`).pointers.push(g);
-                    else groups.push(kind === 'free' ? { ...g, pointers: [] } : g);
-                    if (kind === 'free') docGroups.set(id, groups.at(-1));
+                if (seen) {
+                    seen.changed ||= !!u.changed;
+                    seen.units.push(u);
+                    continue;
                 }
+                const g = { [kind]: name, changed: !!u.changed, units: [u] };
+                if (kind === 'free') g.pointers = [];
+                docGroups.set(id, g);
+                const section = kind === 'docs' ? sectionAround(line, list) : null;
+                if (section) docGroups.get(`free\0${section.name}`).pointers.push(g);
+                else groups.push(g);
             }
         }
         else if (code) {
-            if (last?.code === code.name) last.units.push(u);
-            else groups.push({ code: code.name, units: [u] });
+            const name = nameOf(code, isOld);
+            if (last?.code === name) last.units.push(u);
+            else groups.push({ code: name, units: [u] });
         }
-        else if (last?.units && !last.code) last.units.push(u);
+        else if (plain(last)) last.units.push(u);
         else groups.push({ units: [u] });
     }
     return groups;
-}
-
-// A block's documentation as a diff, from the file's hunks: its lines now,
-// as context or added, with the lines removed from its old documentation
-// before the line they sat before. [{ type, old, new }].
-export function docDiffRows(hunks, block, oldBlock) {
-    const added = new Set();
-    const removed = [];
-    for (const h of hunks ?? []) {
-        let next = h.new_count === 0 ? h.new_start + 1 : h.new_start;
-        for (const l of h.lines) {
-            if (l.type === '+') added.add(l.new);
-            if (l.type === '-' && inRanges(l.old, oldBlock?.doc_lines)) removed.push({ type: '-', old: l.old, new: null, at: next });
-            if (l.type !== '-') next = l.new + 1;
-        }
-    }
-    const rows = [];
-    let r = 0;
-    for (const [a, z] of block?.doc_lines ?? []) {
-        for (let n = a; n <= z; n++) {
-            while (r < removed.length && removed[r].at <= n) rows.push(strip(removed[r++]));
-            rows.push({ type: added.has(n) ? '+' : ' ', old: null, new: n });
-        }
-    }
-    while (r < removed.length) rows.push(strip(removed[r++]));
-    return rows;
-}
-
-function strip({ type, old, new: n }) {
-    return { type, old, new: n };
 }
 
 // The text of a block's documentation, from the file's lines.
@@ -564,15 +525,19 @@ export function highlightChunks(hljs, text, lang, blocks) {
 // lines with the added lines after them, so a sub deleted next to a new one
 // reads as one change. Each line's block (a removed line's in the old
 // breakdown, an added line's in the new, a renamed block counting as the
-// one it was) makes a run of its own, in order; a run left only removing
-// lines sits before the run's first added line. A run that removes lines of
-// one block only carries its name as `removed`.
+// one it was) makes a run of its own, in order, its code and its
+// documentation apart, as the page shows them apart; a run left only
+// removing lines sits before the run's first added line. A run that removes
+// lines of one block only carries its name as `removed`.
 export function splitRuns(runs, blocks, oldBlocks) {
-    const ownerOld = l => ownerOf(l.old, oldBlocks, 'lines')?.name ?? ownerOf(l.old, oldBlocks, 'doc_lines')?.name ?? '';
-    const ownerNew = l => {
-        const b = ownerOf(l.new, blocks, 'lines') ?? ownerOf(l.new, blocks, 'doc_lines');
-        return b ? (b.renamed_from ?? b.name) : '';
+    // A line's owner as [block name, 'code' or 'docs'] joined; '' for none.
+    const owner = (line, list, rename) => {
+        const code = ownerOf(line, list, 'lines');
+        const b = code ?? ownerOf(line, list, 'doc_lines');
+        return b ? `${rename ? b.renamed_from ?? b.name : b.name}\0${code ? 'code' : 'docs'}` : '';
     };
+    const ownerOld = l => owner(l.old, oldBlocks, false);
+    const ownerNew = l => owner(l.new, blocks, true);
     const out = [];
     for (const run of runs) {
         // Only a change that both removes and adds lines can pair unrelated ones.
@@ -599,7 +564,8 @@ export function splitRuns(runs, blocks, oldBlocks) {
                 at: add.length ? add[0] : run.new?.[0] ?? run.at,
                 lines,
             };
-            if (!add.length && k && !(blocks ?? []).some(b => (b.renamed_from ?? b.name) === k)) part.removed = k;
+            const name = k.split('\0')[0];
+            if (!add.length && name && !(blocks ?? []).some(b => (b.renamed_from ?? b.name) === name)) part.removed = name;
             out.push(part);
         }
     }
@@ -820,7 +786,8 @@ export function unviewedPaths(root, viewed, oldBlobs) {
 
 // Where a file's documentation goes: first, before the code; second, after
 // it; or in place. Free-standing docs sections and the lines pointing to a
-// block's docs move; a block's code, with its own docs, stays.
+// block's docs move to the top or the bottom (the page puts a block's own
+// docs before or after its code); in place, nothing moves.
 export const DOC_ORDERS = ['first', 'second', 'inplace'];
 
 export function arrangeGroups(groups, order) {
@@ -837,7 +804,7 @@ export function arrangeGroups(groups, order) {
 export function dropDocGaps(groups, isBlank) {
     const docish = g => !g || g.free || g.docs;
     return groups.filter((g, i) => {
-        if (!g.units || g.code || !g.units.every(isBlank)) return true;
+        if (!g.units || g.code || docish(g) || !g.units.every(isBlank)) return true;
         const prev = groups[i - 1];
         const next = groups[i + 1];
         return !(docish(prev) && docish(next) && (prev || next));

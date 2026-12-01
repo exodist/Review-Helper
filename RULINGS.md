@@ -21,6 +21,28 @@ see `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-01 — Documentation shows its lines and its rendered form side by side
+
+**Ruling (owner): a block's documentation, and a free-standing section,
+shows as a pane: its lines on the left, as the view shows code (in the file
+view as they are now, each change tinted with its diff toggle, in the diff
+view the diff's rows, always unified), and rendered on the right, half the
+width each. A block's pane goes right before or after its code by the same
+Docs first | Docs second switch as free-standing sections, and with Docs
+in place nothing moves.** The owner: "we should have source/diff on the
+left and rendered on the right, that way we can see the docs rendered and
+their source at the same time." Under 1000px one side shows at a time,
+rendered first, with a rendered | source switch, and the layout follows the
+width as it changes. Docs start open on every screen.
+
+Rules out: docs beside the code or inlined above it (the place switch), a
+per-block rendered | source | diff form switch on wide screens and the Docs
+menu's place and form defaults, a separate builder for documentation's lines
+(the owner: "write it once instead of twice"), and in the diff view
+documentation's whole text with changes marked (its lines are the diff's
+hunks, as code's are). Revisit if reviewers miss reading the code and its
+documentation in one view.
+
 ## 2026-11-30 — A closed review is a record, and unused breakdowns can go
 
 **Ruling (owner): a review is live until its branch merges, then it is a

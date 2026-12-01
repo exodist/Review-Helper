@@ -157,8 +157,9 @@ What it checks:
 - a file: File | Diff, each change's toggle, unified and side by side diffs,
   the change stepper's count and wrapping, and added, deleted, renamed (a
   renamed block too), image and binary files;
-- documentation: docs bars, beside or inlined, rendered, source or diff,
-  closing a bar, Expand docs and Collapse docs, Docs first, second and in
+- documentation: docs panes before and after the code, their lines (tinted,
+  with toggles, unified in a side by side diff) beside them rendered, one
+  at a time on a narrow screen, closing a bar, Expand docs and Collapse docs, Docs first, second and in
   place, the dot for a change, shared documentation, free-standing sections,
   the lines pointing to a block's docs, POD rendered by the server and JSDoc
   by the page, and links in rendered POD: to a module in the review (at a
@@ -167,9 +168,9 @@ What it checks:
   opener), and to anything else (only text), each with the href of the
   view it opens; what changed marked in rendered documentation the change
   changed (an element added, one changed with its added words, its links
-  still links, one removed shown on a click and hidden on Enter), beside,
-  inlined and in a free-standing section, and nothing marked in
-  documentation added whole or unchanged, in the source form or as is
+  still links, one removed shown on a click and hidden on Enter), in a
+  block's pane and in a free-standing section, and nothing marked in
+  documentation added whole or unchanged, in its lines or as is
   (rendered docs are optional:
   when the server sends no `docs` for the fixture's Perl module, the checks
   of rendered POD are skipped, `# SKIP` in the TAP), POD's `S<>` keeping

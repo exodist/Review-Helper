@@ -13,7 +13,7 @@ import {
     identityLine, speechSentences, SPEECH_MAX,
     buildTree, treeEntries, statusClass, parentDirs, changeRuns, fileSegments, blockStatuses, blockAt, rangeOf,
     emptyState, encodeState, decodeState,
-    DOC_PLACES, DOC_FORMS, docPlace, docForm, groupUnits, docDiffRows, docText, chunkRanges, highlightChunks, splitRuns, stepState, walkOrder, DOC_ORDERS, arrangeGroups, dropDocGaps, docStatus,
+    groupUnits, docText, chunkRanges, highlightChunks, splitRuns, stepState, walkOrder, DOC_ORDERS, arrangeGroups, dropDocGaps, docStatus,
     webLink, docLink, codeClass, sectionBlock, viewedBlobs, shownBlob, fileViewed, unviewedPaths,
     plainClick, componentIndex, componentPath, registryLink, linkRefs,
     normText, wordTokens, textSimilarity, DOC_SIMILAR, docElementDiff, wordDiff,
@@ -278,41 +278,13 @@ test('state round trip', () => {
     assert.deepEqual(decodeState('#c=9-1&m=x&v=y&b=z', 3), { ...emptyState(3), from: 2, to: 2 }, 'junk is clamped or dropped; a block needs a file');
 });
 
-test('docPlace and docForm: the reader\'s choice, else the default; diff only with an old side', () => {
-    assert.deepEqual([DOC_PLACES, DOC_FORMS], [['beside', 'inlined'], ['rendered', 'source', 'diff']]);
-    assert.equal(docPlace(undefined, 'beside'), 'beside');
-    assert.equal(docPlace('inlined', 'beside'), 'inlined');
-    assert.equal(docPlace('junk', 'junk'), 'beside');
-    assert.equal(docPlace('collapsed', 'collapsed'), 'beside', 'collapsed is no place');
-    assert.equal(docForm(undefined, 'rendered', true), 'rendered');
-    assert.equal(docForm('source', 'rendered', true), 'source');
-    assert.equal(docForm(undefined, 'diff', false), 'rendered');
-    assert.equal(docForm('raw', 'junk', true), 'rendered');
-});
-
-test('groupUnits: code beside its docs, docs elsewhere as one line each', () => {
+test('groupUnits: code beside its docs, docs elsewhere as one group each, holding their units', () => {
     const blocks = [{ name: 'foo', lines: [[3, 5]], doc_lines: [[10, 12]] }, { name: 'bar', lines: [[6, 7]] }];
     const old = [{ name: 'gone', lines: [[20, 21]] }];
     const u = n => ({ new: n, old: null });
     const units = [u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(10), { new: 11, old: 11, changed: true }, u(12), u(13), { new: null, old: 20 }];
-    const sig = g => (g.code ? `code ${g.code} ${g.units.map(x => x.new ?? 'o' + x.old).join(',')}` : g.docs ? `docs ${g.docs}${g.changed ? ' changed' : ''}` : `plain ${g.units.map(x => x.new ?? 'o' + x.old).join(',')}`);
-    assert.deepEqual(groupUnits(units, blocks, old).map(sig), ['plain 1,2', 'code foo 3,4,5', 'code bar 6,7', 'plain 8', 'docs foo changed', 'plain 13', 'code gone o20']);
-});
-
-test('docDiffRows: a block\'s docs now, with what was removed from them', () => {
-    const hunks = [{
-        old_start: 9, old_count: 4, new_start: 9, new_count: 4,
-        lines: [
-            { type: ' ', old: 9, new: 9 },
-            { type: '-', old: 10 },
-            { type: '+', new: 10 },
-            { type: ' ', old: 11, new: 11 },
-            { type: ' ', old: 12, new: 12 },
-        ],
-    }];
-    const rows = docDiffRows(hunks, { doc_lines: [[10, 13]] }, { doc_lines: [[10, 12]] });
-    assert.deepEqual(rows.map(r => `${r.type}${r.new ?? 'o' + r.old}`), ['-o10', '+10', ' 11', ' 12', ' 13']);
-    assert.deepEqual(docDiffRows([], { doc_lines: [[2, 3]] }, null).map(r => r.type), [' ', ' '], 'unchanged docs are all context');
+    const sig = g => (g.code ? `code ${g.code} ${g.units.map(x => x.new ?? 'o' + x.old).join(',')}` : g.docs ? `docs ${g.docs}${g.changed ? ' changed' : ''} ${g.units.map(x => x.new).join(',')}` : `plain ${g.units.map(x => x.new ?? 'o' + x.old).join(',')}`);
+    assert.deepEqual(groupUnits(units, blocks, old).map(sig), ['plain 1,2', 'code foo 3,4,5', 'code bar 6,7', 'plain 8', 'docs foo changed 10,11,12', 'plain 13', 'code gone o20']);
 });
 
 test('docText', () => {
@@ -421,18 +393,16 @@ test('groupUnits: a docs section split by other blocks docs shows once, where it
     assert.deepEqual(sig(groups[0].pointers), ['docs a', 'docs b'], 'the items point from inside the chapter');
 });
 
-test('groupUnits: blocks sharing documentation each get a line pointing to it', () => {
+test('groupUnits: blocks sharing documentation each get a group of it', () => {
     const blocks = [
         { name: 'a', lines: [[5, 5]], doc_lines: [[1, 3]] },
         { name: 'b', lines: [[6, 6]], doc_lines: [[2, 3]] },
         { name: 'c', lines: [[7, 7]], doc_lines: [[2, 3]] },
     ];
     const units = [1, 2, 3].map(n => ({ new: n, old: null, changed: n === 3 }));
-    assert.deepEqual(groupUnits(units, blocks, []), [
-        { docs: 'a', changed: true },
-        { docs: 'b', changed: true },
-        { docs: 'c', changed: true },
-    ]);
+    const groups = groupUnits(units, blocks, []);
+    assert.deepEqual(groups.map(g => [g.docs, g.changed, g.units.map(u => u.new)]), [['a', true, [1, 2, 3]], ['b', true, [2, 3]], ['c', true, [2, 3]]]);
+    assert.equal(groups[1].units[0], groups[2].units[0], 'sharing blocks hold the same units');
 });
 
 test('docStatus: added, deleted, changed or unchanged documentation', () => {
@@ -455,6 +425,33 @@ test('dropDocGaps: blank lines only between documentation go', () => {
     const kept = dropDocGaps(groups, isBlank).map(g => g.free ?? g.docs ?? g.code ?? `blank ${g.units[0].new}`);
     assert.deepEqual(kept, ['NAME', 'foo', 'blank 5', 'foo', 'blank 7', 'END'], 'blanks next to code stay');
     assert.deepEqual(dropDocGaps([blank(1)], isBlank).length, 1, 'a file of nothing but blanks keeps them');
+});
+
+test('splitRuns: a block\'s docs and code changed together are two changes', () => {
+    const runs = changeRuns([{
+        old_start: 1, old_count: 2, new_start: 1, new_count: 2,
+        lines: [
+            { type: '-', old: 1, text: '=head2 foo' },
+            { type: '-', old: 2, text: 'sub foo {}' },
+            { type: '+', new: 1, text: '=head2 foo (new)' },
+            { type: '+', new: 2, text: 'sub foo { 1 }' },
+        ],
+    }]);
+    const blocks = [{ name: 'foo', lines: [[2, 2]], doc_lines: [[1, 1]] }];
+    assert.deepEqual(splitRuns(runs, blocks, blocks).map(p => [p.old, p.new]), [[[1, 1], [1, 1]], [[2, 2], [2, 2]]]);
+});
+
+test('groupUnits: an old block\'s lines group under the block it was renamed to', () => {
+    const old = [{ name: 'pin', lines: [[2, 2]], doc_lines: [[1, 1]] }];
+    const now = [{ name: 'files', renamed_from: 'pin', lines: [[2, 2]], doc_lines: [[1, 1]] }];
+    const units = [{ new: null, old: 1, changed: true }, { new: 1, old: null, changed: true }, { new: null, old: 2, changed: true }, { new: 2, old: null, changed: true }];
+    const sig = g => (g.docs ? `docs ${g.docs} ${g.units.length}` : `code ${g.code} ${g.units.length}`);
+    assert.deepEqual(groupUnits(units, now, old).map(sig), ['docs files 2', 'code files 2']);
+});
+
+test('dropDocGaps keeps a block\'s documentation, blank lines and all', () => {
+    const groups = [{ docs: 'a', units: [{ new: 1 }] }, { units: [{ new: 2 }] }, { free: 'B', units: [{ new: 3 }], pointers: [] }];
+    assert.deepEqual(dropDocGaps(groups, () => true).map(g => g.docs ?? g.free ?? 'gap'), ['a', 'B']);
 });
 
 test('splitRuns leaves a change that only adds or only removes whole', () => {

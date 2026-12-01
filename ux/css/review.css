@@ -499,7 +499,6 @@ tr.line.add.alt td.src, tr.line.alt td.src.add, tr.line.alt td.num.add { backgro
 tr.line.del.alt td.src, tr.line.alt td.src.del, tr.line.alt td.num.del { background-color: var(--del-alt-bg); }
 tr.line.alt td.src.empty, tr.line.alt td.num.empty { background-color: var(--alt-bg); }
 tr.line.removed.alt td.src { background-color: var(--del-alt-bg); }
-tr.line.docs-inline.alt:not(.add):not(.del) td.src { background-color: #F7F2E2; }
 
 tbody.run.as-diff tr td.mark {
     border-left: 3px solid var(--chg-bar);
@@ -656,29 +655,47 @@ table.diff.split td.src {
     white-space: nowrap;
 }
 
-.with-docs {
-    display: flex;
-    align-items: flex-start;
+/* A block's documentation: its lines on the left, rendered on the right;
+   a side it lacks leaves the other the whole width. */
+.docs-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 10px;
+    align-items: start;
+    margin-top: 4px;
 }
 
-.with-docs > .scroll {
-    flex: 1 1 50%;
-    min-width: 0;
+.docs-cols.single {
+    grid-template-columns: minmax(0, 1fr);
 }
 
-aside.docs {
-    flex: 0 0 calc(50% - 10px);
-    min-width: 0;
-    position: sticky;
-    top: calc(var(--header-h) + 48px);
-    max-height: calc(100vh - var(--header-h) - 60px);
-    overflow: auto;
-    margin-top: 6px;
+.docs-cols > .rendered {
+    padding: 4px 12px;
     border: 1px solid #CDAE72;
     border-radius: 6px;
     background: #FFFDF6;
     font-size: 0.92em;
+}
+
+/* The bar's rendered | source switch is for a narrow screen, which shows
+   one form at a time. */
+.docs-bar .doc-modes {
+    display: none;
+}
+
+@media (max-width: 999px) {
+    .docs-cols {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .docs-cols:not(.single):not(.show-source) > .docs-source,
+    .docs-cols.show-source > .rendered {
+        display: none;
+    }
+
+    .docs-bar .doc-modes {
+        display: inline-flex;
+    }
 }
 
 .docs-name {
@@ -689,25 +706,6 @@ aside.docs {
 .doc-modes button {
     font-size: 0.85em;
     padding: 0 5px;
-}
-
-aside.docs .rendered {
-    padding: 4px 12px;
-}
-
-aside.docs table {
-    border-collapse: collapse;
-    width: 100%;
-    font-family: monospace;
-}
-
-aside.docs td {
-    padding: 0 6px;
-}
-
-aside.docs td.src {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
 }
 
 .docs-pointer {
@@ -753,12 +751,6 @@ aside.docs td.src {
 
 table.code td.num, table.diff.unified td.num {
     min-width: 3em;
-}
-
-/* Beside documentation, code wraps rather than give each block a scrollbar. */
-.with-docs td.src {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
 }
 
 /* The toggle column has one width, toggle or not, so code lines up. */
@@ -809,22 +801,8 @@ table.code td.mark {
     margin-left: auto;
 }
 
-tr.docs-inline td.src {
-    background: #FFFDF6;
-}
-
-tr.docs-inline.add td.src { background: var(--add-bg); }
-tr.docs-inline.del td.src { background: var(--del-bg); }
-
 .region {
     scroll-margin-top: calc(var(--header-h) + 48px);
-}
-
-.docs-inline.rendered {
-    margin-top: 4px;
-    padding: 2px 12px 2px 4em;
-    background: #FFFDF6;
-    border-left: 3px solid #CDAE72;
 }
 
 /* ---- flags and comments ---- */
@@ -1427,16 +1405,6 @@ a.code-link {
 
 a.code-link:hover {
     text-decoration: underline;
-}
-
-/* A flag panel, comment box or open thread in the code covers the docs
-   beside it, so it has the whole width. */
-.with-docs.docs-covered > aside.docs {
-    display: none;
-}
-
-.with-docs.docs-covered > .scroll {
-    flex-basis: 100%;
 }
 
 .thread-one.archived {

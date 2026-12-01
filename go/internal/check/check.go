@@ -533,38 +533,9 @@ func (c *checker) target(where string, step fields) {
 // changed file at each commit, and as it was where the review starts.
 func (c *checker) breakdowns(target store.Target) error {
 	repo := c.store.Repo()
-	empty, err := repo.EmptyRevision()
+	paths, err := c.store.ShownContents(target) // content id => the path it is shown for
 	if err != nil {
 		return err
-	}
-	atStart, err := repo.IDs(target.Start)
-	if err != nil {
-		return err
-	}
-	paths := map[string]string{} // content id => the path it is shown for
-	for _, commit := range target.Commits {
-		from := empty
-		if len(commit.Parents) > 0 {
-			from = commit.Parents[0]
-		}
-		changes, err := repo.Changes(from, commit.Revision)
-		if err != nil {
-			return err
-		}
-		for _, ch := range changes {
-			if ch.NewID != "" {
-				paths[ch.NewID] = ch.Path
-			}
-			old := ch.OldPath
-			if old == "" {
-				old = ch.Path
-			}
-			if id := atStart[old]; id != "" {
-				if _, seen := paths[id]; !seen {
-					paths[id] = ch.Path
-				}
-			}
-		}
 	}
 	for _, blob := range slices.Sorted(maps.Keys(paths)) {
 		where := fmt.Sprintf("breakdowns/%s.json (%s)", blob, paths[blob])

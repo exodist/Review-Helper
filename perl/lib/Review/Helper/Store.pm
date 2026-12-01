@@ -87,6 +87,90 @@ sub target($self) {
     return {start => $start, head => $head, commits => $commits};
 }
 
+# Every file content the review shows: each file its commits change, as it is
+# after each commit and at the start. Content id => path.
+sub shown_contents($self, $target = $self->target) {
+    my $vcs = $self->{+VCS};
+    my %blobs;
+    for my $commit (@{$target->{commits}}) {
+        my $from = $commit->{parents}[0] // $vcs->empty_revision;
+        for my $change (@{$vcs->range_changes($from, $commit->{revision})}) {
+            $blobs{$vcs->file_id($commit->{revision}, $change->{path}) // ''} = $change->{path};
+            $blobs{$vcs->file_id($target->{start}, $change->{old_path} // $change->{path}) // ''} //= $change->{path};
+        }
+    }
+    delete $blobs{''};
+    return \%blobs;
+}
+
+# Every content id the review uses: the contents it shows, the blobs its
+# notes, comments and viewed files name, each file its notes and comments
+# name at the head and at the start, and each guide step's file at the
+# step's commit (else the head) and at the start. Returns the blobs and,
+# for a broken review (its revisions unknown, no commits, or a file that
+# does not parse), why, with the blobs its files that parse name.
+sub used_blobs($self) {
+    my $vcs = $self->{+VCS};
+    my (%used, %paths, $broken);
+    my $why  = sub($err) { $broken //= $err =~ s/ at \S+ line \d+\.?\n\z//sr =~ s/\n\z//r };
+    my $read = sub($file) {
+        my $data;
+        return $data if eval { $data = $self->read_json($file); 1 };
+        $why->(path($file)->relative($self->{+DIR}) . " does not parse");
+        return undef;
+    };
+    my $add = sub($anchor) {
+        return unless ref($anchor) eq 'HASH';
+        $used{$anchor->{blob}}  = 1 if defined($anchor->{blob}) && !ref($anchor->{blob});
+        $paths{$anchor->{path}} = 1 if defined($anchor->{path}) && !ref($anchor->{path}) && length($anchor->{path});
+    };
+
+    for my $file ($self->_json_files('notes')) {
+        my $note = $read->($file);
+        next unless ref($note) eq 'HASH' && ref($note->{anchors}) eq 'ARRAY';
+        $add->($_) for @{$note->{anchors}};
+    }
+    for my $file ($self->_json_files('discussion')) {
+        my $comment = $read->($file);
+        $add->($comment->{anchor}) if ref($comment) eq 'HASH';
+    }
+    for my $file ($self->_json_files('seen')) {
+        my $marks = $read->($file);
+        next unless ref($marks) eq 'HASH' && ref($marks->{files}) eq 'HASH';
+        $used{$_} = 1 for keys %{$marks->{files}};
+    }
+
+    my $target;
+    $why->($@) unless eval { $target = $self->target; 1 };
+    $why->('it covers no commits') if $target && !@{$target->{commits}};
+    my $guide_file = path($self->{+DIR})->child('guide.json');
+    my $guide      = -f $guide_file ? $read->($guide_file) : [];
+    return {blobs => \%used, broken => $broken} unless $target && !$broken;
+
+    $used{$_} = 1 for keys %{$self->shown_contents($target)};
+    for my $path (sort keys %paths) {
+        for my $at ($target->{head}, $target->{start}) {
+            my $blob = $vcs->file_id($at, $path);
+            $used{$blob} = 1 if defined $blob;
+        }
+    }
+    for my $step (ref($guide) eq 'ARRAY' ? @$guide : ()) {
+        my $to   = ref($step) eq 'HASH' ? $step->{target} : undef;
+        my $path = ref($to) eq 'HASH'   ? $to->{path}     : undef;
+        next unless defined($path) && !ref($path) && length($path);
+        my $rev = $target->{head};
+        if (defined($to->{commit}) && !ref($to->{commit})) {
+            $rev = eval { $vcs->resolve($to->{commit}) } // next;
+        }
+        for my $at ($rev, $target->{start}) {
+            my $blob = $vcs->file_id($at, $path);
+            $used{$blob} = 1 if defined $blob;
+        }
+    }
+
+    return {blobs => \%used, broken => undef};
+}
+
 # Every reviewer's seen marks: note id => [{reviewer, time}].
 sub seen($self) {
     my %seen;
@@ -362,6 +446,24 @@ those in C<head> but not C<base>, oldest first, as
 L<Review::Helper::VCS/revisions> gives them, and C<start> is where C<head>
 left C<base>. Without one, C<commits> is C<head> alone and C<start> its
 first parent. C<start> is the empty revision when there is nothing before.
+
+=item $blobs = $store->shown_contents()
+
+=item $blobs = $store->shown_contents($target)
+
+Every file content the review shows, blob => path: each file its commits
+change, as it is after each commit and at C<start>. Takes the C<target>
+when the caller has it.
+
+=item $uses = $store->used_blobs()
+
+The blobs the review uses, as C<< {blobs => {blob => 1}, broken => $why} >>:
+the contents it shows, the blobs its notes, comments and viewed files name,
+each file its notes and comments name at C<head> and at C<start>, and each
+guide step's file at the step's C<commit> (else C<head>) and at
+C<start>. C<broken> is undef, or says why the review is broken: its
+revisions unknown, no commits, or a file that does not parse. A broken
+review's C<blobs> are only those its files that parse name.
 
 =item $seen = $store->seen()
 

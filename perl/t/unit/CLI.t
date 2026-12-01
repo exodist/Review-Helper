@@ -13,7 +13,7 @@ subtest usage => sub {
     my ($exit, $out, $err) = cli($dir);
     is($exit, 1, 'no arguments fails');
     like($err,                       qr/^Usage: review-helper <command>/,                                             'usage on stderr');
-    like(Review::Helper::CLI->usage, qr/Commands: check, comment, languages, note, serve, skills, unflag, version$/m, 'lists every subcommand');
+    like(Review::Helper::CLI->usage, qr/Commands: check, comment, languages, note, serve, skills, unflag, unused-breakdowns, version$/m, 'lists every subcommand');
 };
 
 subtest help => sub {

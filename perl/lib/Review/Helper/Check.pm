@@ -295,24 +295,10 @@ sub _check_target($self, $where, $step) {
     return;
 }
 
-# The breakdown of each content the review shows: every changed file at each
-# commit, and before the first.
+# The breakdown of each content the review shows (Review::Helper::Store's
+# shown_contents).
 sub _check_breakdowns($self, $target) {
-    my $vcs = $self->{+STORE}->vcs;
-    my %blobs;
-    for my $commit (@{$target->{commits}}) {
-        my $from = $commit->{parents}[0] // $vcs->empty_revision;
-        for my $change (@{$vcs->range_changes($from, $commit->{revision})}) {
-            $blobs{$vcs->file_id($commit->{revision}, $change->{path}) // ''} = $change->{path};
-            $blobs{
-                $vcs->file_id(
-                    $target->{start},
-                    $change->{old_path} // $change->{path}
-                ) // ''
-            } //= $change->{path};
-        }
-    }
-    delete $blobs{''};
+    my %blobs = %{$self->{+STORE}->shown_contents($target)};
     $self->{+CONTENTS} = 0;
     $self->{+UNBROKEN} = 0;
 

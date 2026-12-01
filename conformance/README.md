@@ -33,6 +33,14 @@ answers ([API.md](../standards/API.md)):
   breakdown (binary files and images not counted); and one review per
   problem the format names (in `review.json`, notes, the discussion,
   `guide.json`, a reviewer's viewed files and breakdowns) fails, with the problems on standard error.
+- `unused-breakdowns`: the breakdowns no review uses listed, sorted,
+  deleted with `--delete` and only reported with `--dummy` (other files
+  left alone); the contents a review shows, its guide's files, the files
+  its notes name and the blobs its notes, comments and viewed files name
+  all used; when `reviews/` is a worktree of its own, a breakdown not
+  committed there kept; a broken review (an unknown revision, no commits, a
+  file that does not parse) warned about once by name, blocking deletion
+  but for `--force`, which keeps the blobs it names.
 - `languages`: the listing of the shipped set (each plugin, its title and
   claims, no conflicts), `languages path` (a shipped plugin's files, a user
   plugin's own directory, an unknown name refused), a user set replacing a

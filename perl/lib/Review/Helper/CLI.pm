@@ -8,14 +8,15 @@ use Encode qw/decode FB_CROAK LEAVE_SRC/;
 # Subcommand => class implementing it. Classes load only when their
 # subcommand runs.
 my %COMMANDS = (
-    check     => 'Review::Helper::CLI::Check',
-    comment   => 'Review::Helper::CLI::Comment',
-    languages => 'Review::Helper::CLI::Languages',
-    note      => 'Review::Helper::CLI::Note',
-    unflag    => 'Review::Helper::CLI::Unflag',
-    serve     => 'Review::Helper::CLI::Serve',
-    skills    => 'Review::Helper::CLI::Skills',
-    version   => 'Review::Helper::CLI::Version',
+    check               => 'Review::Helper::CLI::Check',
+    comment             => 'Review::Helper::CLI::Comment',
+    languages           => 'Review::Helper::CLI::Languages',
+    note                => 'Review::Helper::CLI::Note',
+    unflag              => 'Review::Helper::CLI::Unflag',
+    'unused-breakdowns' => 'Review::Helper::CLI::UnusedBreakdowns',
+    serve               => 'Review::Helper::CLI::Serve',
+    skills              => 'Review::Helper::CLI::Skills',
+    version             => 'Review::Helper::CLI::Version',
 );
 
 # Option values are text bound for JSON and git, so they become

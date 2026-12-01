@@ -125,6 +125,43 @@ Every implementation provides these, with these options and this output.
     in the first 8000 bytes) and images ([API.md](API.md), `GET /api/file`)
     are not counted. Y is how many of those X have no breakdown.
 
+- `unused-breakdowns [--delete [--force]] [--dummy]`
+
+    Does: Find the breakdowns no review uses: the files
+    `reviews/breakdowns/<blob>.json` ([FORMAT.md](FORMAT.md)) whose blob no
+    review under `reviews/` (each directory holding a `review.json`, open
+    or closed) uses. A review uses every content its commits show (each
+    file they change, after each commit and at the review's start, as
+    `check` counts them, binary files and images included), every blob its
+    notes, comments and viewed files (`seen/`) name, each file its notes
+    and comments name at the head and at the start, and each guide step's
+    file at the step's `commit` (else the head) and at the start. With
+    `--delete`, delete them. `--dummy` does all `--delete` would, and
+    deletes nothing.
+
+    When `reviews/` is a worktree of its own (git: its top-level
+    directory), a breakdown not committed there (untracked, or changed
+    since its last commit) is kept, so whatever is deleted can be restored
+    from that history.
+
+    A review is broken when its `head` or `base` names no revision, it
+    covers no commits, or one of its files does not parse. Each broken
+    review gets one warning on standard error naming it, saying it is not
+    pruned and to fix it or have an agent fix it. While any review is
+    broken nothing is deleted, since repairing it may need any breakdown.
+    `--force` deletes anyway, still keeping every blob the broken review's
+    files that parse name. Warnings do not make the command fail. A review
+    naming a branch covers what the branch holds now: when part of it
+    lands on its base, the breakdowns of the earlier contents may go
+    unused, and the agent restores or rewrites them.
+
+    Prints: One line per unused breakdown, sorted. Without `--delete` or
+    `--dummy`, `breakdowns/<blob>.json`. Otherwise `deleted
+    breakdowns/<blob>.json` (`would delete` with `--dummy`) for each one
+    deleted, and `kept breakdowns/<blob>.json (not committed)` for each one
+    kept as not committed. Nothing is printed for a run a broken review
+    stops, beyond its warnings.
+
 - `serve REVIEW [--repo-languages] [--repo-languages-rev R]`, and `REVIEW` alone (any first argument that is not a command)
 
     Does: Serve the review page and the HTTP API ([API.md](API.md)) for

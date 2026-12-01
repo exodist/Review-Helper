@@ -251,6 +251,72 @@ func unbrokenLine(contents, unbroken int) string {
 	return fmt.Sprintf("%d changed text file contents, %d of which %s no breakdown (not needed, or not written yet)", contents, unbroken, verb)
 }
 
+// unusedBreakdownsCmd lists, and with --delete deletes (with --dummy says
+// it would delete), the breakdowns no review uses.
+type unusedBreakdownsCmd struct {
+	delete, force, dummy toggle
+}
+
+func (c *unusedBreakdownsCmd) usage() string {
+	return "review-helper unused-breakdowns [--delete [--force]] [--dummy]"
+}
+
+func (c *unusedBreakdownsCmd) options() []option {
+	return []option{
+		{name: "delete", value: &c.delete, usage: "Delete the unused breakdowns."},
+		{name: "force", value: &c.force, usage: "With --delete, delete even while a review is broken."},
+		{name: "dummy", value: &c.dummy, usage: "Do all --delete would, and delete nothing: print what it would delete."},
+	}
+}
+
+// run counts every review, open or closed. Repairing a broken one may
+// need any breakdown, so none is deleted while one is broken, unless
+// forced; a run that would delete prints nothing then.
+func (c *unusedBreakdownsCmd) run(_ context.Context, out output, args []string) error {
+	if len(args) > 0 {
+		return &usageError{c.usage()}
+	}
+	repo, err := currentRepo()
+	if err != nil {
+		return err
+	}
+	unused, found, err := store.UnusedBreakdowns(repo)
+	if err != nil || !found {
+		return err
+	}
+	for _, b := range unused.Broken {
+		fmt.Fprintf(out.stderr, "review '%s' is broken (%s), not pruning: fix it, or ask your agent to fix it\n", b.Name, b.Why)
+	}
+	if !c.delete && !c.dummy {
+		for _, blob := range unused.Blobs {
+			if _, err := fmt.Fprintf(out.stdout, "breakdowns/%s.json\n", blob); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if len(unused.Broken) > 0 && !c.force {
+		return nil
+	}
+	pruned, err := unused.Prune(bool(c.dummy))
+	if err != nil {
+		return err
+	}
+	for _, p := range pruned {
+		line := "deleted breakdowns/" + p.Blob + ".json"
+		switch {
+		case p.Kept:
+			line = "kept breakdowns/" + p.Blob + ".json (not committed)"
+		case bool(c.dummy):
+			line = "would delete breakdowns/" + p.Blob + ".json"
+		}
+		if _, err := fmt.Fprintln(out.stdout, line); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // skillsCmd prints where the shipped skills are.
 type skillsCmd struct{}
 

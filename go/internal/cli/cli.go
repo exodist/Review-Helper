@@ -30,7 +30,7 @@ type output struct {
 }
 
 // commandNames are the subcommands, in the order help lists them.
-var commandNames = []string{"check", "comment", "languages", "note", "serve", "skills", "unflag", "version"}
+var commandNames = []string{"check", "comment", "languages", "note", "serve", "skills", "unflag", "unused-breakdowns", "version"}
 
 // newCommand is the subcommand called name, nil for none.
 func newCommand(name string) command {
@@ -49,6 +49,8 @@ func newCommand(name string) command {
 		return &skillsCmd{}
 	case "unflag":
 		return &unflagCmd{}
+	case "unused-breakdowns":
+		return &unusedBreakdownsCmd{}
 	case "version":
 		return &versionCmd{}
 	}

@@ -10,7 +10,7 @@ requires qw{
     resolve empty_revision has_revision merge_base revisions parents revision_info
     range_changes commits_paths range_diff
     file file_id files has_blob blob blob_heads hash_file
-    roots tree
+    roots tree uncommitted
 };
 
 # Git is the only implementation; another would be tried here in turn.
@@ -211,6 +211,12 @@ Every entry under directory C<$dir> at C<$rev>, recursively, as hashrefs
 C<< {path, mode, id} >>: C<mode> is C<100644> or C<100755> for a file,
 C<120000> for a symbolic link and C<160000> for a submodule. Empty when
 nothing is there.
+
+=item $paths = $vcs->uncommitted($dir)
+
+The files under C<$dir> (relative to the root) that are not committed as
+they are: untracked, added, or changed since the last commit. Paths are
+relative to the root. Ignored files are not listed.
 
 =item $id = $vcs->hash_file($path)
 

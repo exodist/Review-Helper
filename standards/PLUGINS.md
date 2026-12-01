@@ -66,7 +66,8 @@ The owner's direction:
   is lowercase ASCII letters, digits and `-`, starting with a letter, and is
   the plugin directory's name.
 - **The core keeps what is language-neutral.** Recognizing images and
-  binary files, the page's sanitizer, the docs diff and source forms,
+  binary files, the page's sanitizer, documentation's lines (as source and
+  diff),
   following links, highlighting in chunks, and turning highlighter output
   into code zones stay in each backend and the page (section 10).
 - **Reviewed content stays untrusted.** Whatever a plugin renders, the
@@ -1088,8 +1089,8 @@ Image and binary detection; `lines`; the render runner; `safeDocs` (the
 page's sanitizer), `highlightExamples`, `sectionBlock`, `webLink`;
 highlighting in chunks (`chunkRanges`, `splitHighlighted`); turning
 highlighter output into zones and linking names (`linkPerlModules`, made
-generic); the generic name to file and registry rules; the docs diff and
-source forms; loading the sets, the repository set's trusted revision and
+generic); the generic name to file and registry rules; documentation's
+lines (as source and diff); loading the sets, the repository set's trusted revision and
 the trust record with its choices.
 
 ### 10.3 Minimal plugins

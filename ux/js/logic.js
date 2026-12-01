@@ -450,10 +450,10 @@ export function groupUnits(units, blocks, oldBlocks) {
     const groups = [];
     const docGroups = new Map();
     const span = b => [Math.min(...b.doc_lines.map(r => r[0])), Math.max(...b.doc_lines.map(r => r[1]))];
-    const sectionAround = (line, list) => list.find(b => !(b.lines ?? []).length && (b.doc_lines ?? []).length
-        && line >= span(b)[0] && line <= span(b)[1] && docGroups.has(`free\0${b.name}`));
     const renamed = new Map((blocks ?? []).filter(b => b.renamed_from).map(b => [b.renamed_from, b.name]));
     const nameOf = (b, isOld) => (isOld ? renamed.get(b.name) ?? b.name : b.name);
+    const sectionAround = (line, list, isOld) => list.find(b => !(b.lines ?? []).length && (b.doc_lines ?? []).length
+        && line >= span(b)[0] && line <= span(b)[1] && docGroups.has(`free\0${nameOf(b, isOld)}`));
     const plain = g => g?.units && !g.code && !g.docs && !g.free;
     for (const u of units) {
         const isOld = u.new == null;
@@ -476,8 +476,8 @@ export function groupUnits(units, blocks, oldBlocks) {
                 const g = { [kind]: name, changed: !!u.changed, units: [u] };
                 if (kind === 'free') g.pointers = [];
                 docGroups.set(id, g);
-                const section = kind === 'docs' ? sectionAround(line, list) : null;
-                if (section) docGroups.get(`free\0${section.name}`).pointers.push(g);
+                const section = kind === 'docs' ? sectionAround(line, list, isOld) : null;
+                if (section) docGroups.get(`free\0${nameOf(section, isOld)}`).pointers.push(g);
                 else groups.push(g);
             }
         }

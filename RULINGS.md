@@ -497,9 +497,11 @@ support 1 level of breakout for now".
   the file and diff without a block. Global variables may have blocks, and a
   header (`package` and `use` lines) or a footer (`__END__`, `__DATA__`) may
   where the language suggests it.
-- **Docs show once.** Documentation in a block's `doc_lines` shows only with
-  that block; where it sits in the file (POD after `__END__`, say) the page
-  shows `[... Docs for foo ...]`, which goes to the block.
+- **Docs show once.** Documentation in a block's `doc_lines` shows once for
+  that block, by its code, and where it sits in the file (POD after
+  `__END__`, say) the page shows `[... Docs for foo ...]`, which goes to the
+  block. With docs in place it shows where it sits ("Documentation shows its
+  lines and its rendered form side by side").
 - **The agent writes them; the tool has no parser** (owner, 2026-11-10:
   "identifying sections is the kind of thing an agent is good at"; brace,
   PPI and Markdown splitters were built and dropped, their corpus results

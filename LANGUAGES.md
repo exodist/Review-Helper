@@ -117,8 +117,9 @@ is `ARCHITECTURE.md` section 3. The agent writes them.
 - **Test units.** Named test cases are units, named by their test name
   (Perl: `subtest "name" => sub {...}`).
 - **Unit docs.** A unit's `doc_lines` are its documentation wherever it sits
-  in the file. The page shows them with the unit; where they sit it shows
-  the **docs pointer** (`[... Docs for foo ...]`).
+  in the file. The page shows them before or after the unit, and where they
+  sit the **docs pointer** (`[... Docs for foo ...]`), or, with docs in
+  place, shows them where they sit.
 - **Shared docs.** One passage documenting several units goes in each one's
   `doc_lines`; each gets a docs pointer.
 - **Free-standing docs sections.** Documentation that belongs to no unit

@@ -67,9 +67,8 @@ The owner's direction:
   the plugin directory's name.
 - **The core keeps what is language-neutral.** Recognizing images and
   binary files, the page's sanitizer, documentation's lines (as source and
-  diff),
-  following links, highlighting in chunks, and turning highlighter output
-  into code zones stay in each backend and the page (section 10).
+  diff), following links, highlighting in chunks, and turning highlighter
+  output into code zones stay in each backend and the page (section 10).
 - **Reviewed content stays untrusted.** Whatever a plugin renders, the
   page sanitizes before it shows it (section 6.4); backends pass it
   through as written. Trusting a plugin means accepting that its HTML
@@ -1090,8 +1089,8 @@ page's sanitizer), `highlightExamples`, `sectionBlock`, `webLink`;
 highlighting in chunks (`chunkRanges`, `splitHighlighted`); turning
 highlighter output into zones and linking names (`linkPerlModules`, made
 generic); the generic name to file and registry rules; documentation's
-lines (as source and diff); loading the sets, the repository set's trusted revision and
-the trust record with its choices.
+lines (as source and diff); loading the sets, the repository set's trusted
+revision and the trust record with its choices.
 
 ### 10.3 Minimal plugins
 

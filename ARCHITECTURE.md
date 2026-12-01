@@ -168,9 +168,10 @@ catches offsets. Blocks may share documentation, never code. For a new content o
 the previous breakdown and adjusts it. A file needs one only when it has such
 parts; one level only, a file defining several packages qualifying names as
 its language does (`Foo->bar`, `Foo.bar`). Not every line needs a block.
-Documentation in a block's `doc_lines` shows once per block: before or after
-its code, where the page then shows `[... Docs for foo ...]` where it sits in
-the file, going to the block, or, with docs in place, where it sits.
+Documentation in a block's `doc_lines` shows once per block, before or after
+its code. Where it sits in the file, the page then shows `[... Docs for foo
+...]`, which goes to the block. With docs in place it shows where it sits
+instead.
 
 The `review-build` skill writes the breakdown of every changed file at each
 commit of the review, and at the start, so a documentation diff has both

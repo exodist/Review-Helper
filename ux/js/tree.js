@@ -106,7 +106,10 @@ export async function markViewed(root) {
 }
 
 // The blocks of the file shown, from its breakdown: colored by what the
-// change did to them; deleted ones only in the diff view.
+// change did to them; deleted ones only in the diff view. A new file content
+// with no breakdown yet lists the old blocks as text, uncolored, as its
+// documentation shows them, since the view cannot place them. A deleted
+// file's blocks are deleted.
 async function blockNodes(path, root) {
     const file = findFile(root, path);
     if (!file) return null;
@@ -116,11 +119,10 @@ async function blockNodes(path, root) {
     if (!blocks.length && !(old?.length)) return null;
 
     const delta = state.mode === 'delta';
-    // A new file content with no breakdown yet lists the old blocks with no
-    // status, as its documentation shows them; a deleted file's are deleted.
     const pending = !data.breakdown && !!data.blob;
     const st = pending ? { of: new Map(), deleted: [] } : blockStatuses(blocks, old, changeRuns(data.hunks), file.status);
     const node = (b, status) => {
+        if (pending) return el('li', { class: 'tree-block' }, el('span', { class: 'node block' }, b.name), flagBadge(blockFlags(b, data.old?.blob)));
         const to = { path, block: b.name, ...(status === 'deleted' ? { view: 'diff' } : {}) };
         return el('li', { class: 'tree-block' },
             viewLink({
@@ -129,7 +131,7 @@ async function blockNodes(path, root) {
                 hideTreeOnPhone();
                 go(to);
             }, b.name, delta && status !== 'deleted' && b.renamed_from ? el('span', { class: 'was' }, ` ← ${b.renamed_from}`) : null,
-            flagBadge(blockFlags(b, status === 'deleted' || pending ? data.old?.blob : data.blob))));
+            flagBadge(blockFlags(b, status === 'deleted' ? data.old?.blob : data.blob))));
     };
 
     const items = (pending ? old : blocks).map(b => node(b, st.of.get(b.name)));

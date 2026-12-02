@@ -264,8 +264,9 @@ name; clicking the file again folds them away, and again shows them; a file
 opened shows them), colored the same way
 by `logic.js` `blockStatuses` (a block not in the old breakdown is added; one
 a change touches, its code or its documentation, is changed); deleted blocks
-show only in the diff view. A file content the agent has not broken down yet
-lists the old breakdown's blocks, uncolored. A renamed file shows its old name after
+show only in the diff view. A file content the agent has not broken down
+yet lists the old breakdown's blocks as text, uncolored, since the view
+cannot place them. A renamed file shows its old name after
 its new one (`Basket.pm ← Cart.pm`; the old path when it moved directories).
 A block whose breakdown gives `renamed_from` shows as changed, its old
 name after its new one (`add ← add_item`); without it, a renamed block

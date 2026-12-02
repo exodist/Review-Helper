@@ -21,6 +21,28 @@ see `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-01 — POD renders and looks as it does on metacpan.org
+
+**Ruling (owner): the Perl plugin renders POD with MetaCPAN::Pod::HTML, the
+renderer metacpan.org uses, and its page module styles rendered POD as
+metacpan.org does (its `docsStyle`), so a reviewer sees module
+documentation as it will read there. MetaCPAN::Pod::HTML is required:
+without it POD shows as source. Code examples keep the page's
+highlight.js, which highlights SQL, unlike metacpan.org's.** The owner:
+"metacpan is where I usually read module docs, so being able to see how our
+docs look on metacpan is what I want to check", preferring its colors and
+its lists and `=item` sections. Most of that look is metacpan.org's
+stylesheet, not its renderer, hence the style. It lives in the plugin's
+page module, not the page, which holds no language's knowledge; a page
+module may export `docsStyle` (`standards/PLUGINS.md`, section 6.5).
+
+Rules out: a fallback to plain Pod::Simple::XHTML (two renderer
+configurations, and output that depends on what is installed), the metacpan
+look for Markdown and JSDoc, metacpan.org's table of contents and line
+numbers, and a stylesheet file served per plugin. Revisit if metacpan.org
+changes its rendering, or reviewers want another format to look as it does
+where it is read.
+
 ## 2026-12-01 — Documentation shows its lines and its rendered form side by side
 
 **Ruling (owner): a block's documentation, and a free-standing section,

@@ -51,7 +51,23 @@ async function loadPage(name, file) {
         warn(`${name}: ${file} follows page interface ${String(mod.pageApi)}, not ${PAGE_API}; not used`);
         return null;
     }
+    if (typeof mod.docsStyle === 'string') addDocsStyle(name, mod.docsStyle);
     return mod;
+}
+
+// A page module's docsStyle: CSS for the documentation its plugin's files
+// render, nested in the class their rendered documentation carries
+// (docsClass), so it styles nothing else.
+function addDocsStyle(name, css) {
+    const style = document.createElement('style');
+    style.dataset.plugin = name;
+    style.textContent = `.rendered.${docsClass(name)} {\n${css}\n}`;
+    document.head.append(style);
+}
+
+// The class of a file kind's rendered documentation.
+export function docsClass(kind) {
+    return `docs-${String(kind).replace(/[^A-Za-z0-9_-]/g, '_')}`;
 }
 
 // Read the loaded plugins and load what each names for the page. Never

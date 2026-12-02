@@ -529,9 +529,11 @@ async function docs() {
         check('and rendered on the right', await js(`!!${q(pane('name') + ' .docs-cols > .docs-source + .rendered')}`));
         check('the server renders POD', await js(`${q(pane('name') + ' .rendered')}.textContent.includes('Accessors')`));
         check('blocks sharing documentation each show it', await js(`${q(pane('size') + ' .rendered')}?.textContent.includes('Accessors')`));
+        check('rendered POD looks as on metacpan: its plugin\'s docsStyle applies',
+            await js(`(r => !!r && r.classList.contains('docs-perl') && Math.abs(parseFloat(getComputedStyle(r.querySelector('h1')).fontSize) / parseFloat(getComputedStyle(r).fontSize) - 1.5) < 0.01)(${q(region('Name') + ' .rendered')})`));
     }
     else {
-        for (const name of ['and rendered on the right', 'the server renders POD', 'blocks sharing documentation each show it']) skip(name, NO_DOCS);
+        for (const name of ['and rendered on the right', 'the server renders POD', 'blocks sharing documentation each show it', 'rendered POD looks as on metacpan: its plugin\'s docsStyle applies']) skip(name, NO_DOCS);
     }
     check('shared documentation\'s lines show again, with no id twice',
         await js(`${qa(pane('size') + ' .docs-source tr')}.some(r => r.textContent.includes('=head2 name'))`)

@@ -1,10 +1,62 @@
 // The Perl plugin's page module (standards/PLUGINS.md, section 6.5): code
-// links. Names resolve by the manifest's `components` rule and open at its
-// `registry` (metacpan) when the review's tree does not have them, so this
-// module has no resolve or registryUrl. Self-contained: the page serves
-// only this file of the plugin.
+// links, and the look of rendered POD. Names resolve by the manifest's
+// `components` rule and open at its `registry` (metacpan) when the review's
+// tree does not have them, so this module has no resolve or registryUrl.
+// Self-contained: the page serves only this file of the plugin.
 
 export const pageApi = 1;
+
+// Rendered POD as metacpan.org shows it (metacpan-web's pod.scss and
+// global.scss, and its code colors in syntaxhighlighter-theme.scss mapped
+// onto highlight.js's classes), so a reviewer sees the documentation as it
+// will read there. The page nests it in this plugin's rendered
+// documentation.
+export const docsStyle = `
+    background: #FFFFFF;
+    color: #000000;
+
+    a[href], a.doc-link { color: #3366CC; }
+
+    h1 { font-size: 1.5em; }
+    h2 { font-size: 1.3em; }
+    h3, h4 { font-size: 1.1em; }
+    h1, h2, h3, h4 { font-weight: bold; }
+
+    p, dt { font-size: 1.1em; }
+    dt { font-weight: bold; }
+    dd { margin-left: 1.5em; }
+    ol { list-style: decimal; }
+    ul { list-style: disc; }
+    li > :only-child { margin-top: 0; margin-bottom: 0; }
+
+    code {
+        font-family: Menlo, Monaco, Consolas, "Liberation Mono", "Bitstream Vera Sans Mono", Courier, "Courier New", monospace;
+    }
+    pre {
+        white-space: pre;
+        overflow-x: auto;
+        margin-left: 0;
+        margin-right: 0;
+        padding: 10px;
+        background: #F5F5F5;
+        border: 1px solid #CCCCCC;
+        border-radius: 4px;
+    }
+    pre code { white-space: pre; }
+
+    table { display: table; border-collapse: collapse; }
+    th { text-align: center; background: #FAFAFA; font-weight: bold; padding: 5px 10px; border: 1px solid #DDDDDD; }
+    td { padding: 5px 10px; border: 1px solid #DDDDDD; }
+
+    pre .hljs-comment, pre .hljs-quote { color: #008200; font-style: normal; }
+    pre .hljs-string, pre .hljs-regexp { color: #0000FF; }
+    pre .hljs-keyword, pre .hljs-selector-tag { color: #006699; font-weight: bold; }
+    pre .hljs-variable, pre .hljs-template-variable, pre .hljs-params { color: #AA7700; }
+    pre .hljs-number, pre .hljs-literal, pre .hljs-symbol { color: #009900; font-weight: normal; }
+    pre .hljs-built_in, pre .hljs-title { color: #FF1493; font-weight: normal; }
+    pre .hljs-meta, pre .hljs-doctag { color: #808080; }
+    pre .hljs-attr, pre .hljs-attribute, pre .hljs-property, pre .hljs-type { color: #0066CC; }
+`;
 
 // A quick test a line of highlighted Perl (HTML) must pass to hold a
 // module name worth linking.

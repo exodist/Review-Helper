@@ -54,6 +54,8 @@ const LINKED = ['perl', 'javascript', 'typescript', 'markdown', 'css'];
 
 let dir;
 const warnings = [];
+// The <style> elements page modules add.
+const styles = [];
 let plugins;
 const realWarn = console.warn;
 
@@ -72,7 +74,11 @@ before(async () => {
         ...LINKED.map(name => ({ name, set: 'shipped', manifest: shipped(name) })),
         ...Object.entries(OWN).map(([name, p]) => ({ name, set: 'user', manifest: p.manifest })),
     ];
-    globalThis.document = { baseURI: pathToFileURL(dir + '/').href };
+    globalThis.document = {
+        baseURI: pathToFileURL(dir + '/').href,
+        createElement: () => ({ dataset: {}, textContent: '' }),
+        head: { append: style => styles.push(style) },
+    };
     globalThis.fetch = async url => {
         const u = String(url);
         if (u === 'api/languages') return new Response(JSON.stringify({ format: 1, languages, problems: [] }));
@@ -122,6 +128,15 @@ test('pageDocs: through the page module, TypeScript through JavaScript\'s; none 
     assert.equal(plugins.pageDocs('css', 'x', ctx('css')), null, 'a minimal plugin');
     assert.equal(plugins.pageDocs('later', 'x', ctx('later')), null, 'a module of another interface version is not used');
     assert.equal(plugins.pageDocs('broken', 'x', ctx('broken')), null, 'a throw is nothing');
+});
+
+test('docsClass and docsStyle: a page module\'s style, nested in its kind\'s rendered documentation', () => {
+    assert.equal(plugins.docsClass('perl'), 'docs-perl');
+    assert.equal(plugins.docsClass('a b"c'), 'docs-a_b_c', 'a kind is a class name, whatever it holds');
+    const perl = styles.filter(s => s.dataset.plugin === 'perl');
+    assert.equal(perl.length, 1, 'the Perl page module\'s style, once');
+    assert.match(perl[0].textContent, /^\.rendered\.docs-perl \{\n[^]*dt \{ font-weight: bold; \}[^]*\n\}$/);
+    assert.deepEqual(styles.filter(s => s.dataset.plugin !== 'perl'), [], 'a module with no docsStyle adds none');
 });
 
 test('codeRefsOf: a page module\'s findRefs and refHint, or null', () => {

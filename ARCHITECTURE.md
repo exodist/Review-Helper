@@ -509,9 +509,9 @@ what the page showed before the guide or walk began.
 
 Code examples in rendered documentation are highlighted by the page
 (`docs.js`): in the language a Markdown fence names, or POD's `=for
-highlighter language=X` before it (the Perl plugin's render command sets
-Pod::Simple::XHTML up to mark it as `class="language-X"` and drop the
-paragraph), else in the example language of the file's plugin (its first
+highlighter language=X` (or `=for highlighter X`) before it
+(MetaCPAN::Pod::HTML, in the Perl plugin's render command, marks it as
+`class="language-X"` and drops the paragraph), else in the example language of the file's plugin (its first
 `docs` entry's `examples`: POD's examples as Perl, JSDoc's as JavaScript,
 Markdown's none); an unnamed Markdown fence, or a language the page does
 not know, stays plain.
@@ -699,8 +699,12 @@ selects text, and the line number still opens the comment box.
   wrote it: no backend parses or filters HTML, and the page sanitizes it.
   Whether a command can run (its `requires` on `PATH`, its `check`) is
   checked once, when `serve` starts. The Perl plugin's command
-  (`languages/perl/render`) renders POD with Pod::Simple::XHTML: no raw
-  `html` targets, no element ids, `=for highlighter language=X`, and links
+  (`languages/perl/render`) renders POD with MetaCPAN::Pod::HTML, the
+  renderer metacpan.org uses (Pod::Simple::XHTML with its roles), and the
+  plugin's page module styles it as metacpan.org does (`docsStyle`), so a
+  reviewer reads POD as it will look there: no raw `html` targets, no
+  element ids, `=for highlighter`, code examples without their common
+  indent, and links
   configured through its link hooks into `data-ref` and `data-section`, an
   `http` or `https` `href`, any other link bare. Rendered docs are
   optional: without `perl` and the module a file has no `docs` and the

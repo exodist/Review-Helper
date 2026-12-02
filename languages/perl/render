@@ -1,9 +1,10 @@
 #!/usr/bin/env perl
 # The Perl plugin's render command (standards/PLUGINS.md, section 6.2):
-# POD to HTML through Pod::Simple::XHTML, configured through its options
-# and link hooks; nothing here renders POD itself.
+# POD to HTML through MetaCPAN::Pod::HTML, the renderer metacpan.org uses,
+# so documentation reads as it will there; configured through its options
+# and link hooks, nothing here renders POD itself.
 #
-#   render check    exits 0 when Pod::Simple::XHTML loads, else 1 with why
+#   render check    exits 0 when MetaCPAN::Pod::HTML loads, else 1 with why
 #   render render   reads the frames on standard input and writes a record
 #                   per block on standard output
 #
@@ -13,11 +14,11 @@
 # the page takes them (section 6.4): a link to a module as data-ref and
 # data-section, a section of the same document as data-section, a web link's
 # href only when it is http or https, anything else with no attributes.
-# "=for highlighter language=X" names the language of the code examples
-# after it, until the next.
+# "=for highlighter language=X" (or "=for highlighter X") names the language
+# of the code examples after it, until the next.
 #
 # It runs on whatever perl is on PATH, so it asks for no newer Perl than
-# Pod::Simple::XHTML does.
+# MetaCPAN::Pod::HTML does.
 use strict;
 use warnings;
 
@@ -25,13 +26,13 @@ use Encode qw/decode encode FB_DEFAULT/;
 
 my $mode = $ARGV[0] // '';
 if ($mode eq 'check') {
-    exit 0 if eval { require Pod::Simple::XHTML; 1 };
+    exit 0 if eval { require MetaCPAN::Pod::HTML; 1 };
     my $why = $@ =~ s/\n.*//sr;
-    print STDERR "Pod::Simple::XHTML cannot be loaded: $why\n";
+    print STDERR "MetaCPAN::Pod::HTML cannot be loaded: $why\n";
     exit 1;
 }
 die "Usage: render check|render\n" unless $mode eq 'render';
-require Pod::Simple::XHTML;
+require MetaCPAN::Pod::HTML;
 
 binmode STDIN;
 binmode STDOUT;
@@ -70,7 +71,7 @@ sub record {
 
     my $html = eval { pod_html(join "\n" => @lines) };
     return "ok\n" . frame($html) if defined $html;
-    return "error\n" . frame("Pod::Simple::XHTML failed: " . ($@ =~ s/\n.*//sr));
+    return "error\n" . frame("MetaCPAN::Pod::HTML failed: " . ($@ =~ s/\n.*//sr));
 }
 
 sub pod_html {
@@ -81,7 +82,6 @@ sub pod_html {
 
     my $parser = Review::Helper::Plugin::XHTML->new;
     $parser->unaccept_targets(qw/html HTML/);
-    $parser->accept_targets('highlighter');
     $parser->html_header('');
     $parser->html_footer('');
     $parser->no_errata_section(1);
@@ -90,15 +90,20 @@ sub pod_html {
     $parser->parse_string_document("=pod\n\n$pod\n\n=cut\n");
     $html //= '';
 
+    # Ids would clash with the page's: headings' and items' go, and the
+    # anchors that only carry one.
+    $html =~ s{<a id="[^"]*"></a>}{}g;
     $html =~ s/ id="[^"]*"//g;
     return $parser->links($html);
 }
 
-# Pod::Simple::XHTML configured through its link hooks: a link to POD
+# MetaCPAN::Pod::HTML configured through its link hooks: a link to POD
 # resolves to a marker, which links() turns into data-ref and data-section
-# for the page to follow; a man page resolves to nothing.
+# for the page to follow; a man page resolves to nothing. Its
+# "=for highlighter" handling marks code examples as
+# <code class="language-X">.
 package Review::Helper::Plugin::XHTML;
-use parent -norequire, 'Pod::Simple::XHTML';
+use parent -norequire, 'MetaCPAN::Pod::HTML';
 
 sub resolve_pod_page_link {
     my ($self, $to, $section) = @_;
@@ -109,37 +114,6 @@ sub resolve_pod_page_link {
 }
 
 sub resolve_man_page_link { return undef }
-
-# "=for highlighter language=X" names the language of the code examples
-# after it, until the next one: they come out as
-# <pre><code class="language-X">, the paragraph itself not at all.
-sub start_for {
-    my ($self, $flags) = @_;
-    return $self->SUPER::start_for($flags) unless ($flags->{target} // '') eq 'highlighter';
-    $self->{rh_highlighter} = '';
-    return;
-}
-
-sub end_for {
-    my ($self, @rest) = @_;
-    my $text = delete $self->{rh_highlighter};
-    return $self->SUPER::end_for(@rest) unless defined $text;
-    ($self->{rh_language}) = $text =~ m/(?:\A|\s)language=([A-Za-z0-9_+#.-]+)/;
-    return;
-}
-
-sub handle_text {
-    my ($self, $text) = @_;
-    return $self->{rh_highlighter} .= $text if defined $self->{rh_highlighter};
-    return $self->SUPER::handle_text($text);
-}
-
-sub start_Verbatim {
-    my ($self, @rest) = @_;
-    $self->SUPER::start_Verbatim(@rest);
-    $self->{scratch} =~ s/<code>\z/<code class="language-$self->{rh_language}">/ if defined $self->{rh_language};
-    return;
-}
 
 # Each <a> as the page takes it: a link to POD as data-ref and data-section
 # (the section's own text), a web link's href only when it is http or https,

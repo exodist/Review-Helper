@@ -53,7 +53,7 @@ configuration with `GIT_CONFIG_GLOBAL` and create repositories with
 - `t/integration/dispatcher.t` tests `scripts/review-helper` with fake
   implementations on `PATH`.
 - `t/integration/perl-plugin.t` runs the shipped Perl plugin's render
-  command (`share/languages/perl/render`, POD through Pod::Simple::XHTML)
+  command (`share/languages/perl/render`, POD through MetaCPAN::Pod::HTML)
   through the render protocol; it skips when the command's `check` fails.
   `t/unit/Languages/Render.t` tests the protocol itself with scratch
   plugins; `t/unit/Languages/Repository.t` and `t/unit/Languages/Trust.t`

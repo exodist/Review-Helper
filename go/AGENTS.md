@@ -218,7 +218,7 @@ it tests:
   (the frames and environment a command gets, each record, every way a
   run fails, the timeout stopping the command's group) and the shipped
   Perl plugin's command through it (skipped without perl and
-  Pod::Simple::XHTML): headings, formatting codes, an item's list, links
+  MetaCPAN::Pod::HTML): headings, formatting codes, an item's list, links
   to modules, sections and the web, other links bare, no ids, no raw
   HTML, `=for highlighter`, blocks that are not POD.
 - `share/share_test.go`: the shipped plugins written out with the render

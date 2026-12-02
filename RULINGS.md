@@ -605,6 +605,15 @@ over by hand once, with `note --rev`, where they are wanted) (a version in
 rewrite discarded is re-anchored by the agent from its last anchor and
 snippet, while git still holds the old blob.
 
+Owner, 2026-12-01, after a review lost sight of its comments: an agent kept
+committing, and each new content of the file hid the comments on the one
+before (a field report from a DBIx-QuickORM review). Still no
+carry-forward. Instead the page lists comments it does
+not draw under the file head and opens one at the commit holding its
+content, and `review-helper open-comments` (a required command, no version
+bump while there are no external users) lists every open thread for agents,
+which the skills run before and after each commit.
+
 Revisit if agents re-anchor badly or slowly enough to want tool-side
 mapping, or concurrent writers corrupt records.
 

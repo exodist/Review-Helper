@@ -193,10 +193,16 @@ const rowAt = n => `#view tr[data-new="${n}"]`;
 // A thread, by the first line of the comment starting it.
 const threadOf = body => `${qa('#view .thread-one')}.find(t => t.querySelector(':scope > .thread-bar .first-line')?.textContent === ${S(body)})`;
 
-// Type into the open comment box (sel finds the box) and press a button of it.
+// Type into the open comment box (sel finds the box) and press a button of
+// it, in one step: a redraw may replace the box between two.
 async function writeIn(boxSel, body, button = 'Comment') {
-    await js(`(b => { const t = b.querySelector('textarea'); t.value = ${S(body)}; t.dispatchEvent(new Event('input', { bubbles: true })) })(${q(boxSel)})`);
-    await js(`[...${q(boxSel)}.querySelectorAll('button')].find(b => b.textContent === ${S(button)}).click()`);
+    await waitFor(`!!${q(boxSel)}`);
+    await js(`(b => {
+        const t = b.querySelector('textarea');
+        t.value = ${S(body)};
+        t.dispatchEvent(new Event('input', { bubbles: true }));
+        [...b.querySelectorAll('button')].find(x => x.textContent === ${S(button)}).click();
+    })(${q(boxSel)})`);
 }
 
 // The pages (tabs) Chrome has open.
@@ -389,7 +395,7 @@ async function guide() {
     check('a step can ask for the diff view', await waitFor(`${shownPath} === 'README.md' && !!${q('#view table.diff')}`) && await param('v') === 'diff', await hash());
     await click('#guide_next');
     check('a step naming a commit shows it alone', await waitFor(`${shownPath} === 'lib/Basket.pm' && ${q('#commit_pick')}.value === '1'`) && await param('c') === '1-1', await hash());
-    check('the last step has no next', await js(`${q('#guide_next')}.disabled`));
+    check('the last step has no next', await waitFor(`${q('#guide_next')}.disabled`), await js(`[${q('#guide_count')}.textContent, location.hash]`));
     const last = await hash();
     check('reload restores the step', await load(last) && await waitFor(`!${q('#guide_bar')}.hidden && ${q('#guide_count')}.textContent === '4 / 4' && ${q('#guide_text')}.textContent === ${S(GUIDE[3])}`));
     await click('#guide_back');
@@ -949,6 +955,30 @@ async function flags() {
     check('× closes the panel', await waitFor(`!${q(panel)}`));
 }
 
+// A comment the view does not draw is listed under the file's head, with
+// its thread: on lines the view leaves out, or on another version of the
+// file, which it opens at. The fixture's earlier comment is on Foo.pm as it
+// was at the start, on a line the change rewrote.
+async function hiddenComments() {
+    const listed = `${qa('#view .file-flags .file-comment')}.find(e => !!e.querySelector('.thread-one[data-comment="${COMMENT.earlier.id}"]'))`;
+    await load('#f=lib/Foo.pm');
+    check('a comment on lines the view leaves out is listed under the file head, with its thread',
+        await waitFor(`(${listed})?.querySelector('.why').textContent === 'A comment on lines not shown here'`)
+        && !(await js(`!!${q(`#view .file-body .thread-one[data-comment="${COMMENT.earlier.id}"]`)}`)));
+    await load('#c=1-1&f=lib/Foo.pm');
+    check('a comment on another version of the file is listed, with a link to where it was written',
+        await waitFor(`(${listed})?.querySelector('.why').textContent === 'A comment on another version of this file' && !!(${listed}).querySelector('button.link')`));
+    await js(`(${listed}).querySelector('button.link').click()`);
+    check('which opens the commit holding that version, the comment in place',
+        await waitFor(`!!${q(`#view .file-body .thread-one[data-comment="${COMMENT.earlier.id}"]`)}`)
+        && await param('c') === '0-0' && await param('v') === 'diff', await hash());
+    await load('#');
+    await js(`${qa('#view .code-comments a')}.find(a => a.parentElement.textContent.includes(${S(COMMENT.earlier.body)})).click()`);
+    check('the summary\'s link to a comment opens it where it was written',
+        await waitFor(`!!${q(`#view .file-body .thread-one[data-comment="${COMMENT.earlier.id}"]`)}`), await hash());
+    await load('#f=lib/Foo.pm');
+}
+
 async function comments() {
     const R = await reviewData();
     const nameLine = R.discussion.find(c => c.id === COMMENT.line.id).anchor.lines[0][0];
@@ -1108,7 +1138,7 @@ try {
 
     await send('Page.navigate', { url });
     check('the printed URL opens the page', await waitFor(drawn, 5000) && await js('location.pathname') === '/', await js('location.href'));
-    for (const part of [header, summary, tree, viewed, walk, guide, fileView, stepper, docs, docLinks, docChanges, hostileDocs, viewLinks, codeLinks, flags, comments, commits, restore, otherFiles]) {
+    for (const part of [header, summary, tree, viewed, walk, guide, fileView, stepper, docs, docLinks, docChanges, hostileDocs, viewLinks, codeLinks, flags, comments, hiddenComments, commits, restore, otherFiles]) {
         try {
             await part();
         }

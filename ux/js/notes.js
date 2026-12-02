@@ -2,7 +2,8 @@
 // they concern, each opening a panel above its first line; comments under
 // the lines, blocks, notes or review they are on; and the box to write one,
 // which can also ask the agent for an explanation.
-import { el, review, state, go, refresh, reloadReview, postJSON, prose, viewLink } from './app.js';
+import { el, review, state, go, refresh, reloadReview, postJSON, prose, viewLink, treeData } from './app.js';
+import { rangeOf } from './logic.js';
 import { speakControls } from './speech.js';
 
 // The flags whose panel is open, by note id.
@@ -104,7 +105,7 @@ export function thread(comments, place = null) {
                 write(() => postJSON('api/archive', { comment: c.id, archived: !c.archived }));
             },
         }, c.archived ? 'restore' : 'archive');
-        return el('div', { class: `thread-one ${c.archived ? 'archived' : ''}` },
+        return el('div', { class: `thread-one ${c.archived ? 'archived' : ''}`, 'data-comment': c.id },
             el('div', {
                 class: `thread-bar ${open ? 'open' : ''}`,
                 role: 'button',
@@ -294,24 +295,51 @@ export function flagPanel(note) {
             : el('button', { type: 'button', class: 'tool', onclick: () => openBox({ key }) }, 'comment'));
 }
 
-// The file's flags no line here shows: on the whole file, on lines this
-// view leaves out, or on another version of the file.
+// The file's flags and comments the view does not show: on the whole file,
+// on lines or a block it leaves out, or on another version of the file,
+// which a comment can open at. Run once the view is drawn.
 export function fileFlags(ctx) {
     const { data } = ctx;
     const shownBlobs = [data.blob, data.old?.blob].filter(Boolean);
+    const why = (here, part) => (here ? (part ? 'on lines not shown here' : 'on the whole file') : 'on another version of this file');
     const out = [];
     for (const note of review.notes.filter(isFlag)) {
         const mine = (note.anchors ?? []).filter(a => a.path === data.path);
         if (!mine.length) continue;
         const here = mine.filter(a => shownBlobs.includes(a.blob));
         if (here.some(a => a.lines && anyRow(ctx, a))) continue;
-        out.push({ note, why: here.length ? (here.some(a => a.lines) ? 'on lines not shown here' : 'on the whole file') : 'on another version of this file' });
+        out.push(el('div', { class: 'file-flag' },
+            el('button', { type: 'button', class: `flag-icon flag-${note.color}`, onclick: () => toggleFlag(note) }, '⚑'),
+            el('span', {}, note.sentence), el('span', { class: 'why' }, ` (${why(here.length, here.some(a => a.lines))})`),
+            openFlags.has(note.id) ? flagPanel(note) : null));
     }
-    if (!out.length) return null;
-    return el('div', { class: 'file-flags' }, out.map(({ note, why }) => el('div', { class: 'file-flag' },
-        el('button', { type: 'button', class: `flag-icon flag-${note.color}`, onclick: () => toggleFlag(note) }, '⚑'),
-        el('span', {}, note.sentence), el('span', { class: 'why' }, ` (${why})`),
-        openFlags.has(note.id) ? flagPanel(note) : null)));
+    const drawn = new Set([...document.querySelectorAll('#view .thread-one[data-comment]')].map(t => t.dataset.comment));
+    for (const c of commentsOn(a => a?.path === data.path)) {
+        const shown = thread([c], data.path);
+        if (drawn.has(c.id) || !shown) continue;
+        const here = shownBlobs.includes(c.anchor.blob);
+        out.push(el('div', { class: 'file-comment' },
+            el('span', { class: 'why' }, `A comment ${why(here, c.anchor.lines || c.anchor.block)}`),
+            here ? null : el('button', { type: 'button', class: 'link', onclick: () => openVersion(c.anchor.path, c.anchor.blob, c.anchor.block) }, 'show it where it was written'),
+            shown));
+    }
+    return out.length ? el('div', { class: 'file-flags' }, out) : null;
+}
+
+// Open a file at the newest commit of the review holding a content (blob),
+// or at its start, the old side of its first commit in the diff view, so
+// what is anchored to that content shows in place. Says so when no commit of
+// the review has it.
+export async function openVersion(path, blob, block = null) {
+    const commits = review.target.commits;
+    const has = async rev => (await treeData({ rev, base: null }).catch(() => ({ files: [] }))).files.some(f => f.path === path && f.blob === blob);
+    for (let i = commits.length - 1; i >= 0; i--) {
+        if (await has(commits[i].revision)) return go({ mode: 'delta', from: i, to: i, path, block: block ?? null });
+    }
+    const start = commits.length ? rangeOf(review.target, 0, 0).base : null;
+    // The start is the old side, which the diff view draws.
+    if (start && await has(start)) return go({ mode: 'delta', from: 0, to: 0, path, block: block ?? null, view: 'diff' });
+    alert(`That version of ${path} is no longer in the review's commits.`);
 }
 
 function anyRow(ctx, a) {
@@ -398,7 +426,7 @@ function codeComments() {
     if (!on.length) return null;
     return el('div', { class: 'code-comments' }, el('h4', {}, 'On code'),
         el('ul', {}, on.map(c => el('li', {},
-            viewLink({ class: 'link where' }, { path: c.anchor.path, block: c.anchor.block ?? null }, () => go({ path: c.anchor.path, block: c.anchor.block ?? null }),
+            viewLink({ class: 'link where' }, { path: c.anchor.path, block: c.anchor.block ?? null }, () => openVersion(c.anchor.path, c.anchor.blob, c.anchor.block),
                 c.anchor.path + (c.anchor.lines ? ':' + c.anchor.lines.map(([x, z]) => (x === z ? x : `${x}-${z}`)).join(',') : '') + (c.anchor.block ? ` (${c.anchor.block})` : '')),
             ` ${c.author}: `, c.body.split('\n')[0], replies(c).length ? ` (${replies(c).length} repl${replies(c).length === 1 ? 'y' : 'ies'})` : ''))));
 }

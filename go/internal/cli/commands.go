@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 
@@ -315,6 +317,133 @@ func (c *unusedBreakdownsCmd) run(_ context.Context, out output, args []string) 
 		}
 	}
 	return nil
+}
+
+// openCommentsCmd lists a review's open threads, each with the lines it is
+// on from its own file content, its body and its replies.
+type openCommentsCmd struct{}
+
+func (c *openCommentsCmd) usage() string     { return "review-helper open-comments REVIEW" }
+func (c *openCommentsCmd) options() []option { return nil }
+
+func (c *openCommentsCmd) run(_ context.Context, out output, args []string) error {
+	if len(args) != 1 {
+		return &usageError{c.usage()}
+	}
+	s, err := openReview(args[0])
+	if err != nil {
+		return err
+	}
+	comments, err := s.Discussion()
+	if err != nil {
+		return err
+	}
+	replies := map[string][]store.Comment{}
+	for _, cm := range comments {
+		if cm.Parent != "" {
+			replies[cm.Parent] = append(replies[cm.Parent], cm)
+		}
+	}
+
+	var b strings.Builder
+	for _, root := range comments {
+		if root.Parent != "" || root.Status == "resolved" || root.Archived != nil {
+			continue
+		}
+		b.WriteString(root.ID + " " + root.Author)
+		if root.Kind == "explain" {
+			b.WriteString(" explain")
+		}
+		b.WriteString("\n")
+		if err := writeAnchor(&b, s.Repo(), root.Anchor); err != nil {
+			return err
+		}
+		writeBody(&b, root.Body)
+		for _, r := range descendants(replies, root.ID) {
+			b.WriteString("reply " + r.ID + " " + r.Author + "\n")
+			writeBody(&b, r.Body)
+		}
+		b.WriteString("\n")
+	}
+	_, err = io.WriteString(out.stdout, b.String())
+	return err
+}
+
+// writeAnchor writes what a thread is on and, for lines of a file, those
+// lines of its own content, as the file holds them; lines past its end are
+// left out.
+func writeAnchor(b *strings.Builder, repo *git.Repo, a *store.Anchor) error {
+	switch {
+	case a == nil:
+		b.WriteString("on review\n")
+		return nil
+	case a.Note != "":
+		b.WriteString("on note " + a.Note + "\n")
+		return nil
+	}
+	b.WriteString("on " + a.Path + "@" + a.Blob)
+	if len(a.Lines) > 0 {
+		b.WriteString(" lines " + store.FormatLines(a.Lines))
+	}
+	if a.Block != "" {
+		b.WriteString(" block " + a.Block)
+	}
+	b.WriteString("\n")
+	if len(a.Lines) == 0 {
+		return nil
+	}
+	ok, err := repo.HasBlob(a.Blob)
+	if err != nil || !ok {
+		return err
+	}
+	content, err := repo.Blob(a.Blob)
+	if err != nil {
+		return err
+	}
+	lines := strings.Split(string(content), "\n")
+	if lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1] // the final newline ends a line, starting none
+	}
+	for _, r := range a.Lines {
+		for n := max(r[0], 1); n <= r[1] && n <= len(lines); n++ {
+			fmt.Fprintf(b, "  %d: %s\n", n, lines[n-1])
+		}
+	}
+	return nil
+}
+
+// writeBody writes each line of a body, empty lines included, as "> line".
+func writeBody(b *strings.Builder, body string) {
+	if body == "" {
+		return
+	}
+	for _, line := range strings.Split(body, "\n") {
+		b.WriteString("> " + line + "\n")
+	}
+}
+
+// descendants are the replies to the comment id, and theirs, oldest first
+// (by time, then id).
+func descendants(replies map[string][]store.Comment, id string) []store.Comment {
+	var all []store.Comment
+	seen := map[string]bool{id: true}
+	queue := []string{id}
+	for len(queue) > 0 {
+		parent := queue[0]
+		queue = queue[1:]
+		for _, r := range replies[parent] {
+			if seen[r.ID] {
+				continue
+			}
+			seen[r.ID] = true
+			all = append(all, r)
+			queue = append(queue, r.ID)
+		}
+	}
+	slices.SortFunc(all, func(a, b store.Comment) int {
+		return cmp.Or(cmp.Compare(a.Time, b.Time), strings.Compare(a.ID, b.ID))
+	})
+	return all
 }
 
 // skillsCmd prints where the shipped skills are.

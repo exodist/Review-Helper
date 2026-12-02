@@ -779,6 +779,7 @@ review-helper comment <review> --body <text> [--author <name>] [--parent <id>]
 review-helper unflag <review> <note> --reason <text> [--author <name>]
                                            resolve a flag into the journal, archiving its threads
 review-helper check <review>               check the review's files
+review-helper open-comments <review>       list the open threads, with the lines each is on
 review-helper unused-breakdowns [--delete [--force]] [--dummy]
                                            list, delete, or say it would delete, the breakdowns no review uses
 review-helper skills path                  print the shipped skills directory

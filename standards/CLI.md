@@ -162,6 +162,32 @@ Every implementation provides these, with these options and this output.
     kept as not committed. Nothing is printed for a run a broken review
     stops, beyond its warnings.
 
+- `open-comments REVIEW`
+
+    Does: List the review's open threads, so an agent finds every comment
+    it may need to answer, whichever file content each is on. A thread is
+    a comment with no `parent`, with its replies (those naming it as
+    `parent`, and theirs). It is open when its first comment is not
+    `resolved` and not `archived`. The command cannot tell a person from an
+    agent: the agent skips threads it started and threads whose last
+    comment is its own.
+
+    Prints: Each open thread, oldest first (by `time`, then id), its lines
+    in this order, and an empty line after each:
+
+    - `<id> <author>`, then ` explain` when its `kind` is `explain`.
+    - `on review`, `on note <id>`, or `on <path>@<blob>` for a file anchor,
+      then ` lines <L>` when it has `lines` (the line list form, `3-5,9`)
+      and ` block <B>` when it has `block`.
+    - For an anchor with `lines`, each of those lines of its own blob, as
+      `  <n>: <text>` (two spaces, the line number, `: `, the line), lines
+      past the blob's end left out.
+    - Each line of its body, as `> <text>`.
+    - Each reply, oldest first: `reply <id> <author>`, then each line of
+      its body as `> <text>`.
+
+    Prints nothing when no thread is open.
+
 - `serve REVIEW [--repo-languages] [--repo-languages-rev R]`, and `REVIEW` alone (any first argument that is not a command)
 
     Does: Serve the review page and the HTTP API ([API.md](API.md)) for

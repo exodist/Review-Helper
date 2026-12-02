@@ -1,7 +1,7 @@
 ---
 name: review-notes
 description: Keep a review-helper review while writing code - create the review when work starts, and record points of interest for the human reviewer as they happen (wrong assumptions, deviations from a plan or spec, misunderstandings exposed by tests, corrections made in self-review, anything the reviewer should notice). Read this BEFORE writing any code for a change that will be reviewed with review-helper, and keep doing it for the whole task. Also for a second agent adding its own flags to an existing review.
-allowed-tools: Bash(review-helper note *) Bash(review-helper check *) Bash(git rev-parse *) Bash(git worktree list *) Bash(git branch *) Write Edit
+allowed-tools: Bash(review-helper note *) Bash(review-helper check *) Bash(review-helper open-comments *) Bash(git rev-parse *) Bash(git worktree list *) Bash(git branch *) Write Edit
 ---
 
 # Keeping review notes
@@ -102,6 +102,10 @@ review-helper note my-branch --flag red --kind deviation --path lib/Foo/Cache.pm
 
 A note anchors to the file's exact content. When later work changes lines
 a flag points at, the review-build skill moves it; you need not.
+
+The reviewer may comment while you work. Before and after each commit, run
+`review-helper open-comments <name>`, and answer anything new as the
+review-feedback skill says.
 
 ## A second opinion on a review
 

@@ -401,6 +401,12 @@ Check a review's files and print C<ok>, with how many of the text file
 contents its commits change have no breakdown (not needed, or not written
 yet); or list every problem and fail.
 
+=item review-helper open-comments REVIEW
+
+List the review's open threads, oldest first, whichever version of a file
+each is on, with the lines it is on, its body and its replies. Agents run
+this to find the comments they need to answer.
+
 =item review-helper unused-breakdowns [--delete [--force]] [--dummy]
 
 List the breakdowns no review uses any more, and with C<--delete> delete

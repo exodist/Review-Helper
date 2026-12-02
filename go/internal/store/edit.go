@@ -106,6 +106,18 @@ func ParseLines(text string) ([]Range, error) {
 	return ranges, nil
 }
 
+// FormatLines writes a line list as ParseLines reads it, such as "3-5,9".
+func FormatLines(ranges []Range) string {
+	parts := make([]string, len(ranges))
+	for i, r := range ranges {
+		parts[i] = strconv.Itoa(r[0])
+		if r[1] != r[0] {
+			parts[i] += "-" + strconv.Itoa(r[1])
+		}
+	}
+	return strings.Join(parts, ",")
+}
+
 // CommentEdit is what an edit of a comment changes; nil leaves a field as
 // it is.
 type CommentEdit struct {

@@ -33,6 +33,9 @@ answers ([API.md](../standards/API.md)):
   breakdown (binary files and images not counted); and one review per
   problem the format names (in `review.json`, notes, the discussion,
   `guide.json`, a reviewer's viewed files and breakdowns) fails, with the problems on standard error.
+- `open-comments`: the open threads, oldest first, each with what it is on,
+  the lines of its own blob, its body and its replies, and none resolved or
+  archived; nothing printed when none is open.
 - `unused-breakdowns`: the breakdowns no review uses listed, sorted,
   deleted with `--delete` and only reported with `--dummy` (other files
   left alone); the contents a review shows, its guide's files, the files

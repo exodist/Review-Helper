@@ -530,6 +530,22 @@ func TestParseLines(t *testing.T) {
 	}
 }
 
+func TestFormatLines(t *testing.T) {
+	tests := []struct {
+		ranges []Range
+		want   string
+	}{
+		{ranges: []Range{{3, 5}, {9, 9}}, want: "3-5,9"},
+		{ranges: []Range{{7, 7}}, want: "7"},
+		{ranges: nil, want: ""},
+	}
+	for _, tt := range tests {
+		if got := FormatLines(tt.ranges); got != tt.want {
+			t.Errorf("FormatLines(%v) = %q, want %q", tt.ranges, got, tt.want)
+		}
+	}
+}
+
 func TestSlug(t *testing.T) {
 	for in, want := range map[string]string{
 		"Tess Tester <tess@example.com>": "Tess-Tester-tess-example.com",

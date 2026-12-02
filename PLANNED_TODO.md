@@ -170,3 +170,12 @@ how a group shows in the tree, are open again:
 Open: how many files make a group (deferred) and when to build it. Touches
 `standards/FORMAT.md` and `standards/API.md`, every backend, the page, the
 `review-build` skill and the conformance checks.
+
+## Side by side diffs that pair code with documentation
+
+Owner, 2026-12-01: deferred, rare. In the side by side diff, git can pair
+a removed code line with an added documentation line on one row. The row
+goes to the documentation, so the code line is missing from its block, and
+in the reverse case an old documentation line shows twice (in the code and
+in the docs pane) with its id duplicated. Wanted when it is seen in a real
+review.

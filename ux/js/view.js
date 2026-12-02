@@ -272,7 +272,7 @@ function fileBody(file, data) {
     const box = el('div', { class: 'file-body' });
     const runs = diffs ? splitRuns(changeRuns(data.hunks), data.breakdown, data.old?.breakdown) : [];
     // In delta mode, how the change treats each block's documentation. A new
-    // content with no breakdown yet deletes nothing: the old side's blocks
+    // file content with no breakdown yet deletes nothing: the old side's blocks
     // show as they are. A deleted file has no new content, so it deletes all.
     ctx.docStatus = block => (diffs && (data.breakdown || !data.blob)
         ? docStatus(block, isNewBlock(ctx, block), data.old?.breakdown, runs, file.status) : null);

@@ -449,7 +449,7 @@ test('groupUnits: an old block\'s lines group under the block it was renamed to'
     assert.deepEqual(groupUnits(units, now, old).map(sig), ['docs files 2', 'code files 2']);
 });
 
-test('groupUnits: an old item\'s docs nest in its section\'s new name', () => {
+test('groupUnits: an old item\'s docs nest under its renamed section', () => {
     const old = [{ name: 'OLDSEC', doc_lines: [[1, 3]] }, { name: 'foo', lines: [[5, 5]], doc_lines: [[2, 2]] }];
     const now = [{ name: 'NEWSEC', renamed_from: 'OLDSEC', doc_lines: [[1, 3]] }, { name: 'foo', lines: [[5, 5]], doc_lines: [[3, 3]] }];
     const units = [{ new: 1, old: null }, { new: null, old: 2, changed: true }, { new: 3, old: null, changed: true }];

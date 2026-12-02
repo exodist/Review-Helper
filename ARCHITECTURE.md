@@ -307,7 +307,12 @@ for a changed text file in delta mode, a **File | Diff** switch.
   deleted beside a new one would read as one change (a change that only
   adds or only removes lines is never split), and a block's documentation
   apart from its code; split, the deleted sub
-  shows as its own line, `pin_name removed here (9 lines)`.
+  shows as its own line, `pin_name removed here (9 lines)`. A change still
+  one change but holding lines of several blocks (a new sub and its POD,
+  added together) is drawn as a diff piece by piece (`logic.js`
+  `runPieces`), each piece with its block, its docs in their pane and its
+  code with the code, the toggle on the first. Clicking a toggle keeps the
+  change where it was on screen.
 - **Diff:** the diff from the base to the last revision, unified or side by
   side. A deleted file shows only this.
 - **As is:** the file, no tint, no toggles.

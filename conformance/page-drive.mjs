@@ -965,6 +965,18 @@ async function flags() {
     check('× closes the panel', await waitFor(`!${q(panel)}`));
 }
 
+// A change shown as a diff is drawn piece by piece, each with its block:
+// util.js is added whole, its JSDoc and its function one change.
+async function changePieces() {
+    await load('#f=js/util.js');
+    await waitFor(`!!${q('#view .run-toggle')}`);
+    await js(`${q('#view .run-toggle')}.click()`);
+    check('a change shown as a diff keeps each piece with its block: the docs in their pane, the code below',
+        await waitFor(`!!${q(pane('join') + ' .docs-source tbody.run.as-diff')} && !!${q(region('join') + ' > .scroll tbody.run.as-diff')}`)
+        && await js(`${qa('#view .run-toggle')}.length === 1`), await js(`${qa('#view tbody.run.as-diff')}.length`));
+    await load('#f=lib/Foo.pm');
+}
+
 // A comment the view does not draw is listed under the file's head, with
 // its thread: on lines the view leaves out, or on another version of the
 // file, which it opens at. The fixture's earlier comment is on Foo.pm as it
@@ -1165,7 +1177,7 @@ try {
 
     await send('Page.navigate', { url });
     check('the printed URL opens the page', await waitFor(drawn, 5000) && await js('location.pathname') === '/', await js('location.href'));
-    for (const part of [header, summary, tree, viewed, walk, guide, fileView, stepper, docs, docLinks, docChanges, hostileDocs, viewLinks, codeLinks, flags, comments, hiddenComments, commits, restore, otherFiles]) {
+    for (const part of [header, summary, tree, viewed, walk, guide, fileView, stepper, docs, docLinks, docChanges, hostileDocs, viewLinks, codeLinks, flags, comments, hiddenComments, changePieces, commits, restore, otherFiles]) {
         try {
             await part();
         }

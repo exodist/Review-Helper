@@ -13,7 +13,7 @@ import {
     identityLine, speechSentences, SPEECH_MAX,
     buildTree, treeEntries, statusClass, parentDirs, changeRuns, fileSegments, blockStatuses, blockAt, rangeOf,
     emptyState, encodeState, decodeState,
-    groupUnits, docText, chunkRanges, highlightChunks, splitRuns, stepState, walkOrder, DOC_ORDERS, arrangeGroups, dropDocGaps, docStatus,
+    groupUnits, docText, chunkRanges, highlightChunks, splitRuns, runPieces, stepState, walkOrder, DOC_ORDERS, arrangeGroups, dropDocGaps, docStatus,
     webLink, docLink, codeClass, sectionBlock, viewedBlobs, shownBlob, fileViewed, unviewedPaths,
     plainClick, componentIndex, componentPath, registryLink, linkRefs,
     normText, wordTokens, textSimilarity, DOC_SIMILAR, docElementDiff, wordDiff,
@@ -461,6 +461,15 @@ test('groupUnits: an old item\'s docs nest under its renamed section', () => {
 test('dropDocGaps keeps a block\'s documentation, blank lines and all', () => {
     const groups = [{ docs: 'a', units: [{ new: 1 }] }, { units: [{ new: 2 }] }, { free: 'B', units: [{ new: 3 }], pointers: [] }];
     assert.deepEqual(dropDocGaps(groups, () => true).map(g => g.docs ?? g.free ?? 'gap'), ['a', 'B']);
+});
+
+test('runPieces: a change in pieces, one for each stretch a block\'s code or documentation holds', () => {
+    const added = changeRuns([{ old_start: 0, old_count: 0, new_start: 1, new_count: 6, lines: [1, 2, 3, 4, 5, 6].map(n => ({ type: '+', new: n, text: 'x' })) }]);
+    const blocks = [{ name: 'a', lines: [[3, 4]], doc_lines: [[1, 2]] }, { name: 'b', doc_lines: [[5, 6]] }];
+    assert.deepEqual(runPieces(added[0], blocks, []).map(p => [p.new, p.lines.length]), [[[1, 2], 2], [[3, 4], 2], [[5, 6], 2]]);
+    assert.equal(runPieces(added[0], [], []).length, 1, 'with no breakdown, one piece');
+    const gone = changeRuns([{ old_start: 1, old_count: 3, new_start: 0, new_count: 0, lines: [1, 2, 3].map(n => ({ type: '-', old: n, text: 'x' })) }]);
+    assert.deepEqual(runPieces(gone[0], [], [{ name: 'c', lines: [[2, 3]], doc_lines: [[1, 1]] }]).map(p => [p.old, p.removed]), [[[1, 1], 'c'], [[2, 3], 'c']], 'removed lines by the old breakdown');
 });
 
 test('splitRuns leaves a change that only adds or only removes whole', () => {

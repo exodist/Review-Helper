@@ -6,7 +6,7 @@
 import hljs from './languages.js';
 import { $, el, state, ui, go, review, shown, fileData, contentUrl, switchGroup, viewHref, viewLink } from './app.js';
 import {
-    highlightChunks, changeRuns, splitRuns, fileSegments, escapeHtml, unifiedRows, splitRows, statusClass,
+    highlightChunks, changeRuns, splitRuns, runPieces, fileSegments, escapeHtml, unifiedRows, splitRows, statusClass,
     DOC_ORDERS, docStatus, groupUnits, arrangeGroups, dropDocGaps, docText, blockAt,
     sectionBlock, linkRefs, plainClick,
 } from './logic.js';
@@ -17,6 +17,9 @@ import { decorate, listenLines, archivedToggle, fileFlags, blockComments, blockC
 // The changes shown as their diff, by file and revisions: a set of run
 // indexes.
 const openRuns = new Map();
+// The copy of a change's toggle clicked, in copied documentation rows, while
+// it passes the click to the toggle it copies.
+let clickedCopy = null;
 // The form picked for a block's documentation on a narrow screen,
 // 'rendered' or 'source', by path and block name.
 const docForms = new Map();
@@ -381,26 +384,38 @@ function fileUnits(ctx, runs, draw) {
             title: showDiff ? 'Show the code as it is now' : 'Show what changed here',
             'aria-pressed': String(showDiff),
             onclick: e => {
-                // The body is drawn again: the change stays where it was on
-                // screen, as the toggle clicked did.
-                const before = e.currentTarget.getBoundingClientRect().top;
+                // draw() replaces this button. Scroll by however far the
+                // change's new toggle moved, so the change stays where it was
+                // on screen. A copy of shared documentation rows clicks this
+                // button for its own (copyRows), which is the one measured.
+                const clicked = clickedCopy ?? e.currentTarget;
+                clickedCopy = null;
+                const toggles = () => [...document.querySelectorAll(`#view .file-body .run-toggle[data-run="${i}"]`)];
+                const at = toggles().indexOf(clicked);
+                const before = clicked.getBoundingClientRect().top;
                 if (open.has(i)) open.delete(i);
                 else open.add(i);
                 draw();
-                const after = document.querySelector(`#view .file-body .run-toggle[data-run="${i}"]`)?.getBoundingClientRect().top;
+                const after = toggles()[Math.max(at, 0)]?.getBoundingClientRect().top;
                 if (after != null) scrollBy(0, after - before);
             },
         }, showDiff ? (seg.run.new ? 'now' : 'hide') : 'diff');
         const tools = !seg.run.new && seg.run.lines.length === 1 ? null : toggle;
         // Shown as it is now, a change is its lines, so a block's lines stay
-        // with the block; shown as a diff, it is one unit.
+        // with the block; shown as a diff, or as a line saying lines were
+        // removed, it is a unit for each piece a block's code or
+        // documentation holds (runPieces), the toggle on the first.
         if (!showDiff && seg.run.new) {
             for (let n = seg.run.new[0]; n <= seg.run.new[1]; n++) {
                 units.push({ new: n, old: null, changed: true, node: row('line chg', n, newHtml[n - 1], `L${n}`, n === seg.run.new[0] ? tools : null) });
             }
             continue;
         }
-        units.push({ new: seg.run.new?.[0] ?? null, old: seg.run.old?.[0] ?? null, changed: true, body: runBody(seg.run, showDiff, newHtml, oldHtml, tools) });
+        const pieces = runPieces(seg.run, data.breakdown, data.old?.breakdown);
+        pieces.forEach((piece, k) => {
+            const part = pieces.length === 1 ? seg.run : piece;
+            units.push({ new: part.new?.[0] ?? null, old: part.old?.[0] ?? null, changed: true, body: runBody(part, showDiff, newHtml, oldHtml, k ? null : tools) });
+        });
     }
     return units;
 }
@@ -722,7 +737,10 @@ function copyRows(node) {
     const copy = node.cloneNode(true);
     for (const e of [copy, ...copy.querySelectorAll('[id]')]) e.removeAttribute('id');
     const from = node.querySelectorAll('.run-toggle');
-    copy.querySelectorAll('.run-toggle').forEach((b, i) => b.addEventListener('click', () => from[i].click()));
+    copy.querySelectorAll('.run-toggle').forEach((b, i) => b.addEventListener('click', () => {
+        clickedCopy = b;
+        from[i].click();
+    }));
     return copy;
 }
 

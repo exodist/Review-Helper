@@ -530,14 +530,6 @@ export function highlightChunks(hljs, text, lang, blocks) {
 // removing lines sits before the run's first added line. A run that removes
 // lines of one block only carries its name as `removed`.
 export function splitRuns(runs, blocks, oldBlocks) {
-    // A line's owner as [block name, 'code' or 'docs'] joined; '' for none.
-    const owner = (line, list, rename) => {
-        const code = ownerOf(line, list, 'lines');
-        const b = code ?? ownerOf(line, list, 'doc_lines');
-        return b ? `${rename ? b.renamed_from ?? b.name : b.name}\0${code ? 'code' : 'docs'}` : '';
-    };
-    const ownerOld = l => owner(l.old, oldBlocks, false);
-    const ownerNew = l => owner(l.new, blocks, true);
     const out = [];
     for (const run of runs) {
         // Only a change that both removes and adds lines can pair unrelated ones.
@@ -547,7 +539,7 @@ export function splitRuns(runs, blocks, oldBlocks) {
         }
         const groups = new Map();
         for (const l of run.lines) {
-            const k = l.type === '-' ? ownerOld(l) : ownerNew(l);
+            const k = lineOwner(l, blocks, oldBlocks);
             if (!groups.has(k)) groups.set(k, []);
             groups.get(k).push(l);
         }
@@ -555,21 +547,51 @@ export function splitRuns(runs, blocks, oldBlocks) {
             out.push(run);
             continue;
         }
-        for (const [k, lines] of groups) {
-            const old = lines.filter(l => l.type === '-').map(l => l.old);
-            const add = lines.filter(l => l.type === '+').map(l => l.new);
-            const part = {
-                old: old.length ? [old[0], old.at(-1)] : null,
-                new: add.length ? [add[0], add.at(-1)] : null,
-                at: add.length ? add[0] : run.new?.[0] ?? run.at,
-                lines,
-            };
-            const name = k.split('\0')[0];
-            if (!add.length && name && !(blocks ?? []).some(b => (b.renamed_from ?? b.name) === name)) part.removed = name;
-            out.push(part);
-        }
+        for (const [k, lines] of groups) out.push(runPart(run, k, lines, blocks));
     }
     return out;
+}
+
+// A change's lines in pieces, one for each stretch of them that one part of
+// one block holds (its code or its documentation), in order, each piece as
+// splitRuns gives a part. A change drawn as a diff is drawn piece by piece,
+// so each piece shows with its block, while it stays one change.
+export function runPieces(run, blocks, oldBlocks) {
+    const pieces = [];
+    for (const l of run.lines) {
+        const k = lineOwner(l, blocks, oldBlocks);
+        if (pieces.at(-1)?.k === k) pieces.at(-1).lines.push(l);
+        else pieces.push({ k, lines: [l] });
+    }
+    return pieces.map(({ k, lines }) => runPart(run, k, lines, blocks));
+}
+
+// A line's owner in a change, as its block's name and 'code' or 'docs'
+// joined, or '' for none: a removed line's by the old breakdown, an added
+// one's by the new, a renamed block counting as the one it was.
+function lineOwner(l, blocks, oldBlocks) {
+    const [line, list] = l.type === '-' ? [l.old, oldBlocks] : [l.new, blocks];
+    const code = ownerOf(line, list, 'lines');
+    const b = code ?? ownerOf(line, list, 'doc_lines');
+    if (!b) return '';
+    return `${l.type === '-' ? b.name : b.renamed_from ?? b.name}\0${code ? 'code' : 'docs'}`;
+}
+
+// The part of a change (run) that some of its lines make, owned by k
+// (lineOwner): removing the lines of a block the new breakdown no longer
+// has, it carries that block's name as `removed`.
+function runPart(run, k, lines, blocks) {
+    const old = lines.filter(l => l.type === '-').map(l => l.old);
+    const add = lines.filter(l => l.type === '+').map(l => l.new);
+    const part = {
+        old: old.length ? [old[0], old.at(-1)] : null,
+        new: add.length ? [add[0], add.at(-1)] : null,
+        at: add.length ? add[0] : run.new?.[0] ?? run.at,
+        lines,
+    };
+    const name = k.split('\0')[0];
+    if (!add.length && name && !(blocks ?? []).some(b => (b.renamed_from ?? b.name) === name)) part.removed = name;
+    return part;
 }
 
 // ---- links in rendered documentation ----

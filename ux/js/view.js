@@ -377,12 +377,18 @@ function fileUnits(ctx, runs, draw) {
         const toggle = el('button', {
             type: 'button',
             class: 'run-toggle',
+            'data-run': i,
             title: showDiff ? 'Show the code as it is now' : 'Show what changed here',
             'aria-pressed': String(showDiff),
-            onclick: () => {
+            onclick: e => {
+                // The body is drawn again: the change stays where it was on
+                // screen, as the toggle clicked did.
+                const before = e.currentTarget.getBoundingClientRect().top;
                 if (open.has(i)) open.delete(i);
                 else open.add(i);
                 draw();
+                const after = document.querySelector(`#view .file-body .run-toggle[data-run="${i}"]`)?.getBoundingClientRect().top;
+                if (after != null) scrollBy(0, after - before);
             },
         }, showDiff ? (seg.run.new ? 'now' : 'hide') : 'diff');
         const tools = !seg.run.new && seg.run.lines.length === 1 ? null : toggle;

@@ -450,7 +450,14 @@ async function fileView() {
     const toggles = () => js(`${qa('#view button.run-toggle')}.map(b => b.textContent)`);
     const before = await toggles();
     check('each change has a toggle showing its diff', before.length >= 2 && before.every(t => t === 'diff'), before);
+    // Clicked low on the screen, the change stays where it was. Chrome keeps
+    // the scroll across the redraw by itself, where Firefox jumped to the
+    // top, so this guards the result rather than reproducing that jump.
+    await js(`(b => { b.scrollIntoView({ block: 'center' }); window.__toggleTop = b.getBoundingClientRect().top })(${qa('#view button.run-toggle')}[0])`);
     await js(`${qa('#view button.run-toggle')}[0].click()`);
+    check('a toggle keeps its change where it was on screen',
+        await waitFor(`Math.abs(${qa('#view button.run-toggle')}[0].getBoundingClientRect().top - window.__toggleTop) < 2`),
+        await js(`[window.__toggleTop, ${qa('#view button.run-toggle')}[0].getBoundingClientRect().top, scrollY]`));
     check('a toggle shows its change as a diff, in place, alone',
         await waitFor(`(t => t[0] === 'now' && t.slice(1).every(x => x === 'diff'))(${qa('#view button.run-toggle')}.map(b => b.textContent))`)
         && await js(`(b => !!b && !!b.querySelector('tr.line.del') && !!b.querySelector('tr.line.add'))(${q('#view tbody.run.as-diff')})`), await toggles());

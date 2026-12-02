@@ -236,6 +236,9 @@ URL set covers it.
 - **Diff layout:** unified or side by side; remembered per browser.
 - The title, and whose review it is (`identity`).
 
+Tree files, tree order, diff layout and the Docs menu's order redraw the
+view in place and keep the reader's place on the page.
+
 ### Tree
 
 On the left, under a **Summary** node that goes back to the commits shown:

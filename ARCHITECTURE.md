@@ -710,8 +710,8 @@ selects text, and the line number still opens the comment box.
   (`languages/perl/render`) renders POD with MetaCPAN::Pod::HTML, the
   renderer metacpan.org uses (Pod::Simple::XHTML with its roles), and the
   plugin's page module styles it as metacpan.org does (`docsStyle`), so a
-  reviewer reads POD as it will look there: no raw `html` targets, no
-  element ids, `=for highlighter`, code examples without their common
+  reviewer reads POD as it will look there: `html` targets passed through
+  (for the page to sanitize), no element ids, `=for highlighter`, code examples without their common
   indent, and links
   configured through its link hooks into `data-ref` and `data-section`, an
   `http` or `https` `href`, any other link bare. Rendered docs are

@@ -50,7 +50,7 @@ subtest markup => sub {
 
     my ($item) = html("=item greet\n\nSays I<hi>.\n\n=cut");
     like($item, qr{<dl>\s*<dt>greet</dt>\s*<dd>\s*<p>Says <i>hi</i>\.</p>}, 'an item gets its list, and =cut lines are left out');
-    unlike(join('' => html("=head1 X\n\n=begin html\n\n<script>alert(1)</script>\n\n=end html\n\n=for html <b>raw</b>")), qr/<script>|<b>raw/, 'no raw HTML');
+    like(join('' => html("=head1 X\n\n=begin html\n\n<table><tr><td>1</td></tr></table>\n\n=end html\n\n=for html <b>raw</b>")), qr{<table><tr><td>1</td></tr></table>.*<b>raw</b>}s, 'raw HTML passes through, as on metacpan.org, for the page to sanitize');
 
     is([records("# code\n\n=head1 X")], ['none'], 'documentation that does not start with a POD command is not its to render');
 

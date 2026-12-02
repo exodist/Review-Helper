@@ -81,7 +81,6 @@ sub pod_html {
     $pod = "=over 4\n\n$pod\n\n=back" if $pod =~ m/\A=item\b/;
 
     my $parser = Review::Helper::Plugin::XHTML->new;
-    $parser->unaccept_targets(qw/html HTML/);
     $parser->html_header('');
     $parser->html_footer('');
     $parser->no_errata_section(1);

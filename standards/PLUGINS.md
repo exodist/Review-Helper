@@ -487,9 +487,11 @@ language for highlighting.
 
 **The plugin's part.** A render command should write plain markup
 (paragraphs, headings, lists, tables, code, links) and should not pass
-raw HTML from the source through; the shipped plugins must not (the Perl
-plugin refuses POD's `html` targets). A plugin that does is the risk the
-human accepted in trusting it (section 7).
+raw HTML from the source through, except where the format's own published
+renderer does: the Perl plugin passes POD's `html` targets through, as
+metacpan.org renders them. A plugin that passes raw HTML is the risk the
+human accepted in trusting it (section 7), and the page sanitizes it like
+all rendered documentation.
 
 Links are language-neutral, and `data-ref` replaced the earlier
 `data-pod` outright (the standard is unreleased, so there is no alias).

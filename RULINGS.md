@@ -282,7 +282,14 @@ design that follows, the owner: "yes".
   modules.
 - A render command should not pass raw HTML from the source through, and
   the shipped plugins must not (the Perl plugin refuses POD's `html`
-  targets).
+  targets). *Amended 2026-12-02: the Perl plugin passes POD's `html`
+  targets through, as metacpan.org renders them, and the page's DOMPurify
+  sanitizes them like everything else. The owner, after a DBIx-QuickORM
+  manual's `=begin html` tables did not show in review: "correct it so it
+  does not turn them off". metacpan.org keeps tables, `em` and `code`, and
+  strips most attributes (`title` on cells, for one), which DOMPurify's
+  defaults keep, so the page can show a little more than metacpan.org
+  does.*
 
 Supersedes the ruling "Rendered docs are filtered, unless turned off by
 whoever starts the server" (a backend and page allowlist filter, with a

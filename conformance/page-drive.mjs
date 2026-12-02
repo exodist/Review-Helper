@@ -351,7 +351,7 @@ async function walk() {
     check('next goes to the next flag, closing the last one\'s panel',
         await waitFor(`${q('#guide_count')}.textContent === '2 / 2' && !!${q(`#view .flag-panel[data-note="${NOTE.name.id}"]`)} && !${q(`#view .flag-panel[data-note="${NOTE.greet.id}"]`)}`));
     check('moving off a flag marks it seen', await waitFor(`fetch('api/review').then(r => r.json()).then(r => (r.seen[${S(NOTE.greet.id)}] ?? []).some(s => s.reviewer === ${S(REVIEWER)}))`));
-    check('the last step has no next', await js(`${q('#guide_next')}.disabled`));
+    check('the last step has no next', await js(`${q('#guide_next')}.disabled`), await js(`[${q('#guide_count')}.textContent, location.hash, ${q('#guide_next')}.disabled]`));
     // Marked by hand: seen, then unseen; leaving keeps it unseen.
     await click('#walk_mark');
     check('Mark seen in the bar marks it', await waitFor(`${q('#walk_mark')}.textContent === 'Mark unseen'`));

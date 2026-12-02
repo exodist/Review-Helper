@@ -637,7 +637,9 @@ Review::Helper::Server - The review web app.
 A PSGI application serving one review: the static page from the share
 directory and a JSON API over the review's directory
 (L<Review::Helper::Store>) and its repository. File contents and diffs are
-read live from the repository (L<Review::Helper::VCS>).
+read live from the repository (L<Review::Helper::VCS>). Every response to an
+C</api/> path carries C<Cache-Control: no-cache>, so a browser asks again
+rather than reusing a stored copy.
 
 Every request must carry a C<Host> header naming C<127.0.0.1>, C<localhost>,
 C<[::1]>, or one of C<allow_hosts> (any port, any case, an IPv6 address in

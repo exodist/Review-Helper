@@ -639,7 +639,8 @@ directory and a JSON API over the review's directory
 (L<Review::Helper::Store>) and its repository. File contents and diffs are
 read live from the repository (L<Review::Helper::VCS>). Every response to an
 C</api/> path carries C<Cache-Control: no-cache>, so a browser asks again
-rather than reusing a stored copy.
+rather than reusing a stored copy, except a 401 and the 303 that trades a
+token for a cookie, which carry C<Cache-Control: no-store>.
 
 Every request must carry a C<Host> header naming C<127.0.0.1>, C<localhost>,
 C<[::1]>, or one of C<allow_hosts> (any port, any case, an IPv6 address in

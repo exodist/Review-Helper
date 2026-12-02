@@ -95,7 +95,7 @@ func (s *Server) Handler() http.Handler {
 
 // noCacheAPI marks every response to an API path not to be reused unasked:
 // a review's records and breakdowns change under the same URL. Set first,
-// so the access layer's own answers replace it with their no-store.
+// so the access layer's 401 and token 303 replace it with no-store.
 func noCacheAPI(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {

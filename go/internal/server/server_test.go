@@ -122,6 +122,9 @@ func TestToken(t *testing.T) {
 	if res.StatusCode != 401 || !strings.Contains(body(t, res), "Open the URL review-helper printed") {
 		t.Errorf("another machine needs the token: %d", res.StatusCode)
 	}
+	if got := res.Header.Get("Cache-Control"); got != "no-store" {
+		t.Errorf("the 401 on an API path: Cache-Control %q, want no-store", got)
+	}
 	for _, bad := range []string{strings.Repeat("ab", 31) + "ac", "ab"} {
 		if res := remote("/?token="+bad, ""); res.StatusCode != 401 {
 			t.Errorf("token %q: %d, want 401", bad, res.StatusCode)
@@ -131,6 +134,9 @@ func TestToken(t *testing.T) {
 		res := remote(url, "")
 		if res.StatusCode != 303 || res.Header.Get("Location") != "/" || res.Header.Get("X-Evil") != "" {
 			t.Errorf("%s: %d to %q, want 303 to /", url, res.StatusCode, res.Header.Get("Location"))
+		}
+		if got := res.Header.Get("Cache-Control"); got != "no-store" {
+			t.Errorf("%s: Cache-Control %q, want no-store", url, got)
 		}
 		if got, want := res.Header.Get("Set-Cookie"), "rh_token_5000="+token+"; Path=/; HttpOnly; SameSite=Lax"; got != want {
 			t.Errorf("%s: cookie %q, want %q", url, got, want)

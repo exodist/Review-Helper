@@ -348,7 +348,7 @@ export async function openVersion(path, blob, block = null, id = null) {
         const now = shown ? await fileData(shown.path, shown.old_path ?? null).catch(() => null) : null;
         if (now?.blob === blob && shown.path === path) return open(path, {});
         // The diff view draws the old side.
-        if (now?.old?.blob === blob) return open(shown.path, { view: 'diff' });
+        if (now?.old?.blob === blob && (shown.old_path ?? shown.path) === path) return open(shown.path, { view: 'diff' });
 
         busy = el('div', { class: 'busy-note', role: 'status' }, 'Finding that version…');
         document.body.append(busy);
@@ -512,8 +512,10 @@ export function archivedToggle(place, oldPlace = null) {
         'aria-pressed': String(on),
         title: on ? 'Hide the archived discussions' : 'Show the archived discussions',
         onclick: () => {
-            if (on) showArchived.delete(place);
-            else showArchived.add(place);
+            for (const p of [place, oldPlace].filter(Boolean)) {
+                if (on) showArchived.delete(p);
+                else showArchived.add(p);
+            }
             refresh();
         },
     }, `Archived (${n})`);

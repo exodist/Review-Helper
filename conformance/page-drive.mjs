@@ -596,6 +596,11 @@ async function docs() {
     check('a sub\'s deleted docs show before its code, closed, marked removed',
         await waitFor(`(b => !!b && b.getAttribute('aria-expanded') === 'false' && !!b.querySelector('.docs-dot.deleted'))(${q(bar('total'))})`)
         && await js(`${q(region('sum'))}.firstElementChild.matches('.docs-pane[data-docs="total"]')`));
+    await load('#f=gone.txt');
+    check('a deleted file\'s docs show closed, marked removed',
+        await waitFor(`(b => !!b && b.getAttribute('aria-expanded') === 'false' && !!b.querySelector('.docs-dot.deleted'))(${q(bar('Gone'))})`));
+    await load('#f=lib/Basket.pm');
+    await waitFor(`!!${q(bar('total'))}`);
     await js(`${q(bar('total') + ' .docs-name')}.click()`);
     check('and open to the old documentation', await waitFor(`${q(pane('total') + ' .docs-source')}?.textContent.includes('Adds the items up.')`));
     await load('#f=lib/Foo.pm');

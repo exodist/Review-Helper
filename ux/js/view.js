@@ -271,10 +271,10 @@ function fileBody(file, data) {
     };
     const box = el('div', { class: 'file-body' });
     const runs = diffs ? splitRuns(changeRuns(data.hunks), data.breakdown, data.old?.breakdown) : [];
-    // In delta mode, how the change treats each block's documentation. With
-    // no breakdown of the new side yet, the old side's blocks show as they
-    // are, not as deleted.
-    ctx.docStatus = block => (diffs && (data.breakdown || isNewBlock(ctx, block))
+    // In delta mode, how the change treats each block's documentation. A new
+    // content with no breakdown yet deletes nothing: the old side's blocks
+    // show as they are. A deleted file has no new content, so it deletes all.
+    ctx.docStatus = block => (diffs && (data.breakdown || !data.blob)
         ? docStatus(block, isNewBlock(ctx, block), data.old?.breakdown, runs, file.status) : null);
     // What a comment at a line can be on: the line, the change holding it,
     // the block holding it.

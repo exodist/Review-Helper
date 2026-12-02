@@ -334,8 +334,10 @@ stands in for it and goes to the block. It says "changed" when a change
 touches those lines.
 In delta mode a dot before the bar's name says the change touched the
 documentation (`logic.js` `docStatus`): green added, red removed, blue
-changed. A file content with no breakdown yet removes nothing: the old
-side's blocks show as they are. While it is open, the bar shows a comment button at its right end.
+changed. A new file content with no breakdown yet removes nothing: the old
+side's blocks show as they are. A deleted file removes all of its
+documentation. While it is open, the bar shows a comment button at its right
+end.
 
 - **The lines** are the view's own rows for them, as its code shows
   (`logic.js` `groupUnits` keeps them in their block's docs group): in the

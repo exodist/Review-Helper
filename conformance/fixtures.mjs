@@ -441,7 +441,7 @@ export function buildFixture(dir, config = null) {
         'lib/Old.pm': OLD,
         'lib/Util.pm': 'package Util;\n1;\n',
         'README.md': README_1,
-        'gone.txt': 'Soon gone.\n',
+        'gone.txt': 'Soon gone.\nIts first line is its documentation.\n',
         'data.bin': BYTES_1,
         't/basic.t': 'use Test2::V0;\nok(1);\ndone_testing;\n',
         'ts/pad.ts': PAD_TS,
@@ -483,6 +483,8 @@ export function buildFixture(dir, config = null) {
     bd(blob(c2, 'lib/Basket.pm'), [block(BASKET, 'sum', 'sub sum (@items) {', '}', { renamed_from: 'total' })]);
     bd(blob(c1, 'lib/New.pm'), [{ name: 'hello', lines: [[4, 4]], first_line: "sub hello () { 'hello' }" }]);
     bd(blob(start, DIRTY_FILE), [{ name: DIRTY_BLOCK, doc_lines: [[1, 1]] }]);
+    // A deleted file's documentation is deleted with it.
+    bd(blob(start, 'gone.txt'), [{ name: 'Gone', doc_lines: [[1, 1]] }]);
     const jsdoc = text => [at(text, '/**'), at(text, ' */')];
     bd(blob(c1, 'js/util.js'), [block(UTIL_JS, 'join', "export function join(words, sep = ' ') {", '}', { doc_lines: [jsdoc(UTIL_JS)] })]);
     bd(blob(start, 'ts/pad.ts'), [block(PAD_TS, 'pad', 'export function pad(word: string, width: number): string {', '}', { doc_lines: [jsdoc(PAD_TS)] })]);

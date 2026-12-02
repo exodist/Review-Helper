@@ -986,7 +986,12 @@ async function hiddenComments() {
         await waitFor(`!!${q(`#view .file-body .thread-one[data-comment="${COMMENT.renamed.id}"]`)}`));
     await load('#');
     await js(`${qa('#view .code-comments a')}.find(a => a.parentElement.textContent.includes(${S(COMMENT.renamed.body)})).click()`);
-    check('its summary link opens the old path at a commit that has it',
+    check('its summary link opens the file under its new name, in the commits shown, on its old side',
+        await waitFor(`!!${q(`#view .file-body .thread-one[data-comment="${COMMENT.renamed.id}"]`)}`)
+        && await param('f') === 'lib/Basket.pm' && await param('v') === 'diff' && await param('c') === null, await hash());
+    await load('#c=0-0');
+    await js(`${qa('#view .code-comments a')}.find(a => a.parentElement.textContent.includes(${S(COMMENT.renamed.body)})).click()`);
+    check('from a commit before the rename, the old path itself',
         await waitFor(`!!${q(`#view .file-body .thread-one[data-comment="${COMMENT.renamed.id}"]`)}`) && await param('f') === 'lib/Old.pm', await hash());
     await load('#f=lib/Foo.pm');
 }

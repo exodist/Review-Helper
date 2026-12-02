@@ -332,36 +332,45 @@ export function fileFlags(ctx) {
 // shows in place, scrolled to the comment id when given: in the commits
 // shown when they show it (in the diff view when only their old side does),
 // else at the newest commit of the review holding it, or at its start, the
-// old side of its first commit, in the diff view. Says so when no commit of
-// the review has it. A search across commits says it is searching.
+// old side of its first commit, in the diff view. A path a commit renamed is
+// opened under its new name, whose old side holds it. Says so when no
+// commit of the review has it, and that it is searching while it looks.
 export async function openVersion(path, blob, block = null, id = null) {
-    block ??= null;
-    const busy = el('div', { class: 'busy-note', role: 'status' }, 'Finding that version…');
-    document.body.append(busy);
+    const open = (at, changes) => {
+        if (id) jumpTo = `.thread-one[data-comment="${CSS.escape(id)}"]`;
+        go({ path: at, block: block ?? null, ...changes });
+    };
+    // The file at revisions: path itself, or the file renamed from it.
+    const entry = tree => tree.files.find(f => f.path === path) ?? tree.files.find(f => f.old_path === path);
+    let busy = null;
     try {
-        const open = changes => {
-            if (id) jumpTo = `.thread-one[data-comment="${CSS.escape(id)}"]`;
-            go({ path, block, ...changes });
-        };
-        const inTree = (await treeData()).files.some(f => f.path === path);
-        const now = inTree ? await fileData(path).catch(() => null) : null;
-        if (now?.blob === blob) return open({});
+        const shown = entry(await treeData());
+        const now = shown ? await fileData(shown.path, shown.old_path ?? null).catch(() => null) : null;
+        if (now?.blob === blob && shown.path === path) return open(path, {});
         // The diff view draws the old side.
-        if (now?.old?.blob === blob) return open({ view: 'diff' });
+        if (now?.old?.blob === blob) return open(shown.path, { view: 'diff' });
+
+        busy = el('div', { class: 'busy-note', role: 'status' }, 'Finding that version…');
+        document.body.append(busy);
         const commits = review.target.commits;
         const has = async rev => (await treeData({ rev, base: null })).files.some(f => f.path === path && f.blob === blob);
         for (let i = commits.length - 1; i >= 0; i--) {
-            if (await has(commits[i].revision)) return open({ mode: 'delta', from: i, to: i });
+            if (await has(commits[i].revision)) return open(path, { mode: 'delta', from: i, to: i });
         }
-        const start = commits.length ? rangeOf(review.target, 0, 0).base : null;
-        if (start && await has(start)) return open({ mode: 'delta', from: 0, to: 0, view: 'diff' });
+        const { base: start, rev: first } = commits.length ? rangeOf(review.target, 0, 0) : {};
+        if (start && await has(start)) {
+            const renamed = entry(await treeData({ rev: first, base: start }));
+            return open(renamed?.path ?? path, { mode: 'delta', from: 0, to: 0, view: 'diff' });
+        }
+        busy.remove();
         alert(`That version of ${path} is no longer in the review's commits.`);
     }
     catch (e) {
+        busy?.remove();
         alert(e.message);
     }
     finally {
-        busy.remove();
+        busy?.remove();
     }
 }
 
@@ -374,9 +383,9 @@ function anyRow(ctx, a) {
 }
 
 // Comments on a block's documentation, rendered, with the box to add one.
-export function blockComments(ctx, block, blob) {
+export function blockComments(ctx, block, isNew) {
+    const [blob, path] = isNew ? [ctx.data.blob, ctx.data.path] : [ctx.data.old?.blob, ctx.oldPath];
     const key = `block:${block.name}`;
-    const path = blob === ctx.data.blob ? ctx.data.path : ctx.oldPath;
     const comments = commentsOn(a => a?.path === path && a.blob === blob && a.block === block.name && !a.lines);
     const writing = box?.key === key && box.path === ctx.data.path;
     return el('div', { class: 'block-comments' },
@@ -492,8 +501,9 @@ function threadPlace(c) {
 
 // A button showing or hiding a place's archived threads, with how many
 // there are; nothing when there are none.
-export function archivedToggle(place) {
-    const n = review.discussion.filter(c => !c.parent && c.archived && threadPlace(c) === place).length;
+// A renamed file's threads on its old path (oldPlace) count with it.
+export function archivedToggle(place, oldPlace = null) {
+    const n = review.discussion.filter(c => !c.parent && c.archived && [place, oldPlace].includes(threadPlace(c))).length;
     if (!n) return null;
     const on = showArchived.has(place);
     return el('button', {

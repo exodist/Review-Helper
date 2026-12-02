@@ -80,7 +80,7 @@ export async function renderView(root) {
     view.replaceChildren(fileHead(file, data), body);
     if (body.ctx) placeFileFlags(body);
     view.querySelector('.file-head .head-file').append(changeNav());
-    view.querySelector('.file-head .head-docs').append(archivedToggle(file.path) ?? '');
+    view.querySelector('.file-head .head-docs').append(archivedToggle(file.path, file.old_path) ?? '');
     arrive(moved);
     showBlock(data);
     scrollToJump();
@@ -699,7 +699,7 @@ function docsPane(ctx, block, units, table, pointers = []) {
     const showSource = both && docForms.get(key(ctx, block.name)) === 'source';
     const pane = el('div', { class: free ? 'docs-pane region free-docs' : 'docs-pane', 'data-docs': block.name, 'data-block': free ? block.name : null },
         docsBar(ctx, block, open, both ? showSource : null),
-        blockComments(ctx, block, isNewBlock(ctx, block) ? ctx.data.blob : ctx.data.old?.blob));
+        blockComments(ctx, block, isNewBlock(ctx, block)));
     if (!open) return pane;
     if (units.length || html != null) {
         pane.append(el('div', { class: `docs-cols ${both ? '' : 'single'} ${showSource ? 'show-source' : ''}` },

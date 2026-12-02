@@ -244,28 +244,29 @@ function setupHeader() {
     $('range_from').addEventListener('change', range);
     $('range_to').addEventListener('change', range);
 
+    // These redraw the view as it is, so it keeps where the reader was.
     const docsOrder = $('docs_order');
     docsOrder.replaceChildren(...DOC_ORDERS.map(m => el('option', { value: m, selected: m === ui.docsOrder }, m)));
     docsOrder.addEventListener('change', () => {
         ui.docsOrder = docsOrder.value;
         pref.set('docs-order', docsOrder.value);
-        apply();
+        refresh();
     });
 
     switchGroup('mode_toggle', () => state.mode, mode => go({ mode }));
     switchGroup('scope_toggle', () => ui.scope, scope => {
         ui.scope = scope;
-        apply();
+        refresh();
     });
     switchGroup('order_toggle', () => ui.order, order => {
         ui.order = order;
         pref.set('order', order);
-        apply();
+        refresh();
     });
     switchGroup('layout_toggle', () => ui.layout, layout => {
         ui.layout = layout;
         pref.set('layout', layout);
-        apply();
+        refresh();
     });
 }
 

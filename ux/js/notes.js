@@ -505,14 +505,16 @@ function threadPlace(c) {
 export function archivedToggle(place, oldPlace = null) {
     const n = review.discussion.filter(c => !c.parent && c.archived && [place, oldPlace].includes(threadPlace(c))).length;
     if (!n) return null;
-    const on = showArchived.has(place);
+    const places = [place, oldPlace].filter(Boolean);
+    // Shown only when every place is, so one click shows them all.
+    const on = places.every(p => showArchived.has(p));
     return el('button', {
         type: 'button',
         class: `tool archived-toggle ${on ? 'active' : ''}`,
         'aria-pressed': String(on),
         title: on ? 'Hide the archived discussions' : 'Show the archived discussions',
         onclick: () => {
-            for (const p of [place, oldPlace].filter(Boolean)) {
+            for (const p of places) {
                 if (on) showArchived.delete(p);
                 else showArchived.add(p);
             }

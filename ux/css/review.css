@@ -284,6 +284,15 @@ body:not(.tree-hidden) #tree_open {
     background: var(--hover);
 }
 
+/* A block the view cannot place yet is text, not a link. */
+span.node {
+    cursor: default;
+}
+
+span.node:hover {
+    background: none;
+}
+
 .node.current {
     background: var(--active-bg);
     font-weight: bold;

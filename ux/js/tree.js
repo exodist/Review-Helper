@@ -122,7 +122,7 @@ async function blockNodes(path, root) {
     const pending = !data.breakdown && !!data.blob;
     const st = pending ? { of: new Map(), deleted: [] } : blockStatuses(blocks, old, changeRuns(data.hunks), file.status);
     const node = (b, status) => {
-        if (pending) return el('li', { class: 'tree-block' }, el('span', { class: 'node block' }, b.name), flagBadge(blockFlags(b, data.old?.blob)));
+        if (pending) return el('li', { class: 'tree-block' }, el('span', { class: 'node block' }, b.name, flagBadge(blockFlags(b, data.old?.blob))));
         const to = { path, block: b.name, ...(status === 'deleted' ? { view: 'diff' } : {}) };
         return el('li', { class: 'tree-block' },
             viewLink({

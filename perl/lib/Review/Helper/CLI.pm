@@ -12,6 +12,7 @@ my %COMMANDS = (
     comment             => 'Review::Helper::CLI::Comment',
     languages           => 'Review::Helper::CLI::Languages',
     note                => 'Review::Helper::CLI::Note',
+    'open-comments'     => 'Review::Helper::CLI::OpenComments',
     unflag              => 'Review::Helper::CLI::Unflag',
     'unused-breakdowns' => 'Review::Helper::CLI::UnusedBreakdowns',
     serve               => 'Review::Helper::CLI::Serve',

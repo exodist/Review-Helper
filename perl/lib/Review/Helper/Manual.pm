@@ -170,9 +170,13 @@ whole sub. B<Ask for an explanation> sends it as a request for the agent to
 explain what it is on. Comment on documentation from its bar, on a flag from
 its panel, and on the whole review from the summary. Each thread folds to
 one line under its bar, and B<archive> hides it; B<Archived (N)> shows
-archived threads again, each with B<restore>. The summary lists every
-comment on code, so none is lost. When the agent resolves a flag it becomes
-a journal entry and its threads are archived.
+archived threads again, each with B<restore>. A comment the view does not
+show, such as one on an earlier version of the file the agent has since
+changed or renamed, is listed under the file's name with its thread, and
+B<show it where it was written> opens the commit holding that version. The
+summary lists every comment on code, each opening where it was written, so
+none is lost. When the agent resolves a flag it becomes a journal entry and
+its threads are archived.
 
 =head2 The guide and the flag walk
 
@@ -400,6 +404,12 @@ fixed or you settled it.
 Check a review's files and print C<ok>, with how many of the text file
 contents its commits change have no breakdown (not needed, or not written
 yet); or list every problem and fail.
+
+=item review-helper open-comments REVIEW
+
+List the review's open threads, oldest first, whichever version of a file
+each is on, with the lines it is on, its body and its replies. Agents run
+this to find the comments they need to answer.
 
 =item review-helper unused-breakdowns [--delete [--force]] [--dummy]
 

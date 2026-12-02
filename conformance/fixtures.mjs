@@ -267,6 +267,10 @@ export const COMMENT = {
     fileOld: { id: 'c-file-old', body: 'Settled: keep the accessors together.' },
     flag: { id: 'c-flag', body: 'Should this escape HTML?' },
     size: { id: 'c-size', body: 'Does size need a test?' },
+    // On Foo.pm as it was at the start: hidden by the change, still listed.
+    earlier: { id: 'c-earlier', body: 'Should name ever be undef?' },
+    // On Old.pm, which the review renames to Basket.pm.
+    renamed: { id: 'c-renamed', body: 'Is total the right name?' },
 };
 
 export const GUIDE = [
@@ -524,6 +528,10 @@ export function buildFixture(dir, config = null) {
     say(COMMENT.lineReply, { time: t0 + 430, author: AGENT, parent: COMMENT.line.id });
     say(COMMENT.fileOld, { time: t0 + 310, author: ANN, archived: { time: t0 + 360, by: ANN }, anchor: { path: 'lib/Foo.pm', blob: foo2, lines: [[nameLine, nameLine]] } });
     say(COMMENT.flag, { time: t0 + 440, author: ANN, anchor: { note: NOTE.greet.id } });
+    const earlier = at(FOO_1, '    return $self->{name};');
+    say(COMMENT.earlier, { time: t0 + 150, author: REVIEWER, anchor: { path: 'lib/Foo.pm', blob: foo1, lines: [[earlier, earlier]] } });
+    const total = at(OLD, 'sub total (@items) {');
+    say(COMMENT.renamed, { time: t0 + 160, author: REVIEWER, anchor: { path: 'lib/Old.pm', blob: blob(start, 'lib/Old.pm'), lines: [[total, total]] } });
     // Unflagging archived the thread on the resolved flag.
     say(COMMENT.size, { time: t0 + 250, author: ANN, anchor: { note: NOTE.size.id }, archived: { time: t0 + 300, by: AGENT } });
 

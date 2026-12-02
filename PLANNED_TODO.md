@@ -179,3 +179,12 @@ goes to the documentation, so the code line is missing from its block, and
 in the reverse case an old documentation line shows twice (in the code and
 in the docs pane) with its id duplicated. Wanted when it is seen in a real
 review.
+
+## Telling the reviewer the branch moved
+
+Owner, 2026-12-01: deferred. While a page is open, the agent may commit and
+move the review's head. A banner could say so ("the branch moved, N
+comments now on an earlier version") instead of the page changing on the
+next redraw. The page never asks the server for changes today, so this
+needs it to. Wanted if reviewers still lose track of comments now that
+comments the view does not draw are listed under the file head.

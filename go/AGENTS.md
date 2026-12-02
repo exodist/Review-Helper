@@ -17,7 +17,8 @@ One package per real boundary, under `internal/`:
   `COMMAND --help`, a first argument that is no command means `serve`) and
   holds back a command's output until it succeeds; `options.go` reads
   options into typed fields (`flag.Value`s); `commands.go` has `note`,
-  `comment`, `unflag`, `check`, `unused-breakdowns`, `skills`,
+  `comment`, `unflag`, `check`, `unused-breakdowns`, `open-comments`,
+  `skills`,
   `languages` (with `path`, `trust` and `choose`) and `version`, one
   struct per command implementing the `command` interface, and
   `repositorySet`, the trusted revision a command reads the repository

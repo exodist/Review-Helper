@@ -13,11 +13,21 @@ so they can see what happened.
 
 ## Find what needs an answer
 
-A comment needs your answer when it starts a thread (no `parent`), is not
-`resolved`, and its thread has no reply after its last human comment. Its
-`anchor` says what it is on: lines of a file's content (a blob), a block's
-documentation, a flag (`note`), or, with none, the whole review. Read the
-code it points at, at that content (`git show <blob>`).
+```
+review-helper open-comments <name>
+```
+
+lists every open thread, oldest first, whichever version of a file it is
+on: its id and author, what it is on (the review, a flag, or lines or a
+block of a file's content), those lines from the content it was written
+on, its body and its replies. A thread needs your answer when it has no
+reply after its last human comment. The command cannot tell people from
+agents: skip the threads you started, and those whose last comment is
+yours. Read the code a comment points at, at the content it names (`git
+show <blob>`), since the file may have changed since.
+
+The reviewer may comment while you commit: run it again after each commit,
+and answer what came in meanwhile.
 
 ## Answer
 

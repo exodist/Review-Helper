@@ -1,5 +1,7 @@
 {{$NEXT}}
 
+    - The page lists the comments a file view does not show, such as those on an earlier version of the file, under its name, each able to open where it was written.
+    - review-helper open-comments lists a review's open threads, with the lines each is on, so agents find every comment to answer.
     - review-helper unused-breakdowns lists the breakdowns no review uses, with --delete deletes them, and with --dummy says what it would delete. A breakdown not committed in the reviews worktree is kept. A broken review (its commits not found, a file that does not parse) is named in a warning and stops the deleting, unless --force. The review-build skill says how a merged review becomes a record: fixed commit ids, and its commits and anchored contents pinned under refs/reviews/NAME when they will not stay reachable.
     - The page's tree shows only the review's files at first, with an All repo switch, and a file outside them still open joins them for the tab (GET /api/tree takes scope=review and also=PATH).
     - Rendered documentation can no longer carry a <style> element, which could restyle the whole review page.

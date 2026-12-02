@@ -84,7 +84,7 @@ func TestParseOptions(t *testing.T) {
 func TestHelp(t *testing.T) {
 	code, _, stderr := run(t)
 	if code != 1 || !strings.HasPrefix(stderr, "Usage: review-helper <command>") ||
-		!strings.Contains(stderr, "Commands: check, comment, languages, note, serve, skills, unflag, unused-breakdowns, version\n") {
+		!strings.Contains(stderr, "Commands: check, comment, languages, note, open-comments, serve, skills, unflag, unused-breakdowns, version\n") {
 		t.Errorf("no arguments: %d %q", code, stderr)
 	}
 	for _, args := range [][]string{{"help"}, {"--help"}, {"help", "nope"}} {

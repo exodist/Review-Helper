@@ -439,9 +439,17 @@ two sides shown (the last revision, or the base in delta mode).
   sentence, detail, the reason for the last color change, who has seen it,
   **Mark seen / Mark unseen**, its comments and a box to add one. Opening a
   panel marks the flag seen. Open panels are held by the page, not the URL.
-  The file's flags no line shows (on the whole file, on lines the view
-  leaves out, or on another version of the file) are listed under the
-  file's head, each opening its panel there.
+  The file's flags and comments the view does not show (on the whole
+  file, on lines or a block the view leaves out, or on another version of
+  the file, a renamed file's old path included) are listed under the
+  file's head, each flag opening its panel there and each comment with its
+  thread. A comment on another version has **show it where it was
+  written** (`notes.js` `openVersion`), which scrolls to it: the commits
+  shown when they show that version (in the diff view when it is their old
+  side), else the newest commit of the review holding it, alone, or its
+  first commit in the diff view when that version is where the review
+  starts, or a notice that no commit of the review holds it any more. While
+  it searches the commits, a note says so.
 - **Badges.** A file in the tree, and a block under it, carry a `⚑N` badge
   of their flags (red when any is red) with a dot while some are unseen by
   this reviewer.
@@ -468,7 +476,8 @@ two sides shown (the last revision, or the base in delta mode).
 - **The summary** lists the flags, red then yellow, each with a link to
   where it is, which opens its file with its panel open; the discussion of
   the whole review with a box to add to it; every comment on code, with a
-  link to it, so each can be found from here; and the journal, each entry
+  link that opens it where it was written (`openVersion`), so each can be
+  found from here; and the journal, each entry
   behind a disclosure arrow with its kind, where it is and its detail.
 
 ### The guide, the flag walk and speech
@@ -779,6 +788,7 @@ review-helper comment <review> --body <text> [--author <name>] [--parent <id>]
 review-helper unflag <review> <note> --reason <text> [--author <name>]
                                            resolve a flag into the journal, archiving its threads
 review-helper check <review>               check the review's files
+review-helper open-comments <review>       list the open threads, with the lines each is on
 review-helper unused-breakdowns [--delete [--force]] [--dummy]
                                            list, delete, or say it would delete, the breakdowns no review uses
 review-helper skills path                  print the shipped skills directory

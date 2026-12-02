@@ -965,6 +965,11 @@ async function hiddenComments() {
     check('a comment on lines the view leaves out is listed under the file head, with its thread',
         await waitFor(`(${listed})?.querySelector('.why').textContent === 'A comment on lines not shown here'`)
         && !(await js(`!!${q(`#view .file-body .thread-one[data-comment="${COMMENT.earlier.id}"]`)}`)));
+    const R = await reviewData();
+    const nameLine = R.discussion.find(c => c.id === COMMENT.line.id).anchor.lines[0][0];
+    await js(`${q(rowAt(nameLine) + ' .run-toggle')}.click()`);
+    check('showing its change draws it there, and the list under the head lets it go',
+        await waitFor(`!!${q(`#view .file-body .thread-one[data-comment="${COMMENT.earlier.id}"]`)} && !(${listed})`));
     await load('#c=1-1&f=lib/Foo.pm');
     check('a comment on another version of the file is listed, with a link to where it was written',
         await waitFor(`(${listed})?.querySelector('.why').textContent === 'A comment on another version of this file' && !!(${listed}).querySelector('button.link')`));
@@ -974,8 +979,8 @@ async function hiddenComments() {
         && await param('c') === '0-0' && await param('v') === 'diff', await hash());
     await load('#');
     await js(`${qa('#view .code-comments a')}.find(a => a.parentElement.textContent.includes(${S(COMMENT.earlier.body)})).click()`);
-    check('the summary\'s link to a comment opens it where it was written',
-        await waitFor(`!!${q(`#view .file-body .thread-one[data-comment="${COMMENT.earlier.id}"]`)}`), await hash());
+    check('the summary\'s link to a comment opens its file in the commits shown, which show its version',
+        await waitFor(`!!${q(`#view .thread-one[data-comment="${COMMENT.earlier.id}"]`)}`) && await param('c') === null, await hash());
     await load('#f=lib/Foo.pm');
 }
 

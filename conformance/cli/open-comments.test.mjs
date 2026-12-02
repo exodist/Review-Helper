@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { TIMEOUT, rhOk, rhFails, makeRepo, makeReview, commit, blobAt, writeJson } from './lib.mjs';
+import { spawnSync } from 'node:child_process';
+import { TIMEOUT, DISPATCHER, env, rhOk, rhFails, makeRepo, makeReview, commit, blobAt, writeJson } from './lib.mjs';
 
 test('open-comments lists open threads oldest first, each on its own content', { timeout: TIMEOUT }, () => {
     const dir = makeRepo({ 'lib/Foo.pm': 'one\ntwo\nthree\n' });
@@ -50,6 +51,23 @@ test('open-comments lists open threads oldest first, each on its own content', {
         '',
         '',
     ].join('\n'));
+});
+
+test('open-comments writes text as UTF-8 and a blob\'s lines as their bytes, and no lines for a blob not there', { timeout: TIMEOUT }, () => {
+    const dir = makeRepo({ 'a.txt': Buffer.concat([Buffer.from('naïve\n'), Buffer.from([0xff, 0x41, 0x0a])]) });
+    const blob = blobAt(dir, 'HEAD', 'a.txt');
+    const rdir = makeReview(dir, 'r', { title: 'Bytes', head: 'main' });
+    const say = (id, data) => writeJson(path.join(rdir, 'discussion', `${id}.json`), data);
+    say('u1', { time: 1, author: 'Zoë', body: 'Ça va?', anchor: { path: 'a.txt', blob, lines: [[1, 2]] } });
+    say('u2', { time: 2, author: 'Ann', body: 'Gone.', anchor: { path: 'a.txt', blob: 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef', lines: [[1, 1]] } });
+
+    const r = spawnSync('sh', [DISPATCHER, 'open-comments', 'r'], { cwd: dir, env: env() });
+    assert.equal(r.status, 0, String(r.stderr));
+    assert.deepEqual(r.stdout, Buffer.concat([
+        Buffer.from(`u1 Zoë\non a.txt@${blob} lines 1-2\n  1: naïve\n  2: `),
+        Buffer.from([0xff, 0x41]),
+        Buffer.from('\n> Ça va?\n\nu2 Ann\non a.txt@deadbeefdeadbeefdeadbeefdeadbeefdeadbeef lines 1\n> Gone.\n\n'),
+    ]));
 });
 
 test('open-comments prints nothing when no thread is open, and needs one review', { timeout: TIMEOUT }, () => {

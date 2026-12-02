@@ -443,8 +443,9 @@ two sides shown (the last revision, or the base in delta mode).
   file, on lines or a block the view leaves out, or on another version of
   the file) are listed under the file's head, each flag opening its panel
   there and each comment with its thread. A comment on another version has
-  **show it where it was written** (`notes.js` `openVersion`): the newest
-  commit of the review holding that version, alone, or its first commit
+  **show it where it was written** (`notes.js` `openVersion`): the commits
+  shown when they show that version, else the newest commit of the review
+  holding it, alone, or its first commit
   in the diff view when that version is where the review starts, or a
   notice that no commit of the review holds it any more.
 - **Badges.** A file in the tree, and a block under it, carry a `⚑N` badge

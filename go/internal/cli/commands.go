@@ -426,16 +426,11 @@ func writeBody(b *strings.Builder, body string) {
 // (by time, then id).
 func descendants(replies map[string][]store.Comment, id string) []store.Comment {
 	var all []store.Comment
-	seen := map[string]bool{id: true}
 	queue := []string{id}
 	for len(queue) > 0 {
 		parent := queue[0]
 		queue = queue[1:]
 		for _, r := range replies[parent] {
-			if seen[r.ID] {
-				continue
-			}
-			seen[r.ID] = true
 			all = append(all, r)
 			queue = append(queue, r.ID)
 		}

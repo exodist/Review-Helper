@@ -2,7 +2,7 @@
 // they concern, each opening a panel above its first line; comments under
 // the lines, blocks, notes or review they are on; and the box to write one,
 // which can also ask the agent for an explanation.
-import { el, review, state, go, refresh, reloadReview, postJSON, prose, viewLink, treeData } from './app.js';
+import { el, review, state, go, refresh, reloadReview, postJSON, prose, viewLink, treeData, fileData } from './app.js';
 import { rangeOf } from './logic.js';
 import { speakControls } from './speech.js';
 
@@ -301,7 +301,7 @@ export function flagPanel(note) {
 export function fileFlags(ctx) {
     const { data } = ctx;
     const shownBlobs = [data.blob, data.old?.blob].filter(Boolean);
-    const why = (here, part) => (here ? (part ? 'on lines not shown here' : 'on the whole file') : 'on another version of this file');
+    const why = (here, part) => (here ? (part ? `on ${part} not shown here` : 'on the whole file') : 'on another version of this file');
     const out = [];
     for (const note of review.notes.filter(isFlag)) {
         const mine = (note.anchors ?? []).filter(a => a.path === data.path);
@@ -310,7 +310,7 @@ export function fileFlags(ctx) {
         if (here.some(a => a.lines && anyRow(ctx, a))) continue;
         out.push(el('div', { class: 'file-flag' },
             el('button', { type: 'button', class: `flag-icon flag-${note.color}`, onclick: () => toggleFlag(note) }, '⚑'),
-            el('span', {}, note.sentence), el('span', { class: 'why' }, ` (${why(here.length, here.some(a => a.lines))})`),
+            el('span', {}, note.sentence), el('span', { class: 'why' }, ` (${why(here.length, here.some(a => a.lines) && 'lines')})`),
             openFlags.has(note.id) ? flagPanel(note) : null));
     }
     const drawn = new Set([...document.querySelectorAll('#view .thread-one[data-comment]')].map(t => t.dataset.comment));
@@ -319,27 +319,36 @@ export function fileFlags(ctx) {
         if (drawn.has(c.id) || !shown) continue;
         const here = shownBlobs.includes(c.anchor.blob);
         out.push(el('div', { class: 'file-comment' },
-            el('span', { class: 'why' }, `A comment ${why(here, c.anchor.lines || c.anchor.block)}`),
+            el('span', { class: 'why' }, `A comment ${why(here, c.anchor.lines ? 'lines' : c.anchor.block && 'a block')}`),
             here ? null : el('button', { type: 'button', class: 'link', onclick: () => openVersion(c.anchor.path, c.anchor.blob, c.anchor.block) }, 'show it where it was written'),
             shown));
     }
     return out.length ? el('div', { class: 'file-flags' }, out) : null;
 }
 
-// Open a file at the newest commit of the review holding a content (blob),
-// or at its start, the old side of its first commit in the diff view, so
-// what is anchored to that content shows in place. Says so when no commit of
-// the review has it.
+// Open a file where a content of it (blob) shows: in the commits shown when
+// they show it, else at the newest commit of the review holding it, or at
+// its start, the old side of its first commit in the diff view, so what is
+// anchored to that content shows in place. Says so when no commit of the
+// review has it.
 export async function openVersion(path, blob, block = null) {
-    const commits = review.target.commits;
-    const has = async rev => (await treeData({ rev, base: null }).catch(() => ({ files: [] }))).files.some(f => f.path === path && f.blob === blob);
-    for (let i = commits.length - 1; i >= 0; i--) {
-        if (await has(commits[i].revision)) return go({ mode: 'delta', from: i, to: i, path, block: block ?? null });
+    block ??= null;
+    try {
+        const now = await fileData(path).catch(() => null);
+        if (now && (now.blob === blob || now.old?.blob === blob)) return go({ path, block });
+        const commits = review.target.commits;
+        const has = async rev => (await treeData({ rev, base: null })).files.some(f => f.path === path && f.blob === blob);
+        for (let i = commits.length - 1; i >= 0; i--) {
+            if (await has(commits[i].revision)) return go({ mode: 'delta', from: i, to: i, path, block });
+        }
+        const start = commits.length ? rangeOf(review.target, 0, 0).base : null;
+        // The start is the old side, which the diff view draws.
+        if (start && await has(start)) return go({ mode: 'delta', from: 0, to: 0, path, block, view: 'diff' });
+        alert(`That version of ${path} is no longer in the review's commits.`);
     }
-    const start = commits.length ? rangeOf(review.target, 0, 0).base : null;
-    // The start is the old side, which the diff view draws.
-    if (start && await has(start)) return go({ mode: 'delta', from: 0, to: 0, path, block: block ?? null, view: 'diff' });
-    alert(`That version of ${path} is no longer in the review's commits.`);
+    catch (e) {
+        alert(e.message);
+    }
 }
 
 function anyRow(ctx, a) {

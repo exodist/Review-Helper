@@ -181,7 +181,8 @@ Every implementation provides these, with these options and this output.
       and ` block <B>` when it has `block`.
     - For an anchor with `lines`, each of those lines of its own blob, as
       `  <n>: <text>` (two spaces, the line number, `: `, the line), lines
-      past the blob's end left out.
+      past the blob's end left out, and none when the blob is not in the
+      repository.
     - Each line of its body, as `> <text>`.
     - Each reply, oldest first: `reply <id> <author>`, then each line of
       its body as `> <text>`.

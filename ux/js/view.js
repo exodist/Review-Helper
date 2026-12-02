@@ -78,13 +78,21 @@ export async function renderView(root) {
     shownData = data;
     const body = fileBody(file, data);
     view.replaceChildren(fileHead(file, data), body);
-    if (body.ctx) view.querySelector('.file-head').after(fileFlags(body.ctx) ?? '');
+    if (body.ctx) placeFileFlags(body);
     view.querySelector('.file-head .head-file').append(changeNav());
     view.querySelector('.file-head .head-docs').append(archivedToggle(file.path) ?? '');
     arrive(moved);
     showBlock(data);
     scrollToJump();
     updateChangeNav();
+}
+
+// Under the file's head, the flags and comments the body does not show.
+function placeFileFlags(body) {
+    const view = $('view');
+    view.querySelector('.file-flags')?.remove();
+    const list = fileFlags(body.ctx);
+    if (list) view.querySelector('.file-head').after(list);
 }
 
 // Mark every other line of each table drawn, counting across its bodies.
@@ -290,6 +298,8 @@ function fileBody(file, data) {
     const draw = () => {
         box.replaceChildren(...regions(ctx, ctx.view === 'diff' ? diffUnits(ctx) : fileUnits(ctx, runs, draw)));
         decorate(box, ctx, choicesAt);
+        // A change toggled draws the body again, so what it hides changes.
+        if (box.isConnected) placeFileFlags(box);
         stripe(box);
         sectionHrefs(box).catch(() => null);
         queueMicrotask(updateChangeNav);

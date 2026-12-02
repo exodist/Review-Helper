@@ -386,8 +386,8 @@ function fileUnits(ctx, runs, draw) {
             onclick: e => {
                 // draw() replaces this button. Scroll by however far the
                 // change's new toggle moved, so the change stays where it was
-                // on screen. A copy of shared documentation rows clicks this
-                // button for its own (copyRows), which is the one measured.
+                // on screen. In a copy of shared documentation rows, the copy
+                // clicked is the one measured (copyRows).
                 const clicked = clickedCopy ?? e.currentTarget;
                 clickedCopy = null;
                 const toggles = () => [...document.querySelectorAll(`#view .file-body .run-toggle[data-run="${i}"]`)];
@@ -402,16 +402,16 @@ function fileUnits(ctx, runs, draw) {
         }, showDiff ? (seg.run.new ? 'now' : 'hide') : 'diff');
         const tools = !seg.run.new && seg.run.lines.length === 1 ? null : toggle;
         // Shown as it is now, a change is its lines, so a block's lines stay
-        // with the block; shown as a diff, or as a line saying lines were
-        // removed, it is a unit for each piece a block's code or
-        // documentation holds (runPieces), the toggle on the first.
+        // with the block. Shown as a diff, it is a unit for each piece a
+        // block's code or documentation holds (runPieces), the toggle on the
+        // first. A line saying lines were removed is one unit.
         if (!showDiff && seg.run.new) {
             for (let n = seg.run.new[0]; n <= seg.run.new[1]; n++) {
                 units.push({ new: n, old: null, changed: true, node: row('line chg', n, newHtml[n - 1], `L${n}`, n === seg.run.new[0] ? tools : null) });
             }
             continue;
         }
-        const pieces = runPieces(seg.run, data.breakdown, data.old?.breakdown);
+        const pieces = showDiff ? runPieces(seg.run, data.breakdown, data.old?.breakdown) : [seg.run];
         pieces.forEach((piece, k) => {
             const part = pieces.length === 1 ? seg.run : piece;
             units.push({ new: part.new?.[0] ?? null, old: part.old?.[0] ?? null, changed: true, body: runBody(part, showDiff, newHtml, oldHtml, k ? null : tools) });

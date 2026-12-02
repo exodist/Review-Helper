@@ -244,8 +244,8 @@ function setupHeader() {
     $('range_from').addEventListener('change', range);
     $('range_to').addEventListener('change', range);
 
-    // These redraw the view in place (refresh), keeping the reader's place.
-    // Mode, below, changes the URL instead.
+    // These redraw the view in place with refresh(), keeping the reader's
+    // place. Mode, below, changes the URL instead.
     const docsOrder = $('docs_order');
     docsOrder.replaceChildren(...DOC_ORDERS.map(m => el('option', { value: m, selected: m === ui.docsOrder }, m)));
     docsOrder.addEventListener('change', () => {

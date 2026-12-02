@@ -468,14 +468,19 @@ async function fileView() {
     await clickText('#view_toggle button', 'Diff');
     check('Diff shows the diff, unified', await waitFor(`!!${q('#view table.diff.unified')}`) && await param('v') === 'diff' && await active('#view_toggle') === 'Diff');
     await shot('diff');
-    // Room to scroll, so the switch can show it keeps the reader's place.
+    // Make the page tall enough to scroll, so the check can show the switch
+    // keeps the reader's place.
     // Chrome keeps it across the redraw by itself, where Firefox jumped to
     // the top, so this guards the result rather than reproducing that jump.
     await js(`document.body.style.minHeight = '4000px'; scrollTo(0, 250)`);
-    await clickText('#layout_toggle button', 'Side by side');
-    check('side by side', await waitFor(`!!${q('#view table.diff.split')} && !${qa('#view table.diff.unified')}.some(t => !t.closest('.docs-pane'))`));
-    check('and the switch keeps the reader\'s place', await js('Math.abs(scrollY - 250) < 2'), await js('scrollY'));
-    await js(`document.body.style.minHeight = ''`);
+    try {
+        await clickText('#layout_toggle button', 'Side by side');
+        check('side by side', await waitFor(`!!${q('#view table.diff.split')} && !${qa('#view table.diff.unified')}.some(t => !t.closest('.docs-pane'))`));
+        check('and the switch keeps the reader\'s place', await js('Math.abs(scrollY - 250) < 2'), await js('scrollY'));
+    }
+    finally {
+        await js(`document.body.style.minHeight = ''`);
+    }
     check('documentation lines stay unified', await js(`(ts => ts.length > 0 && ts.every(t => t.matches('.diff.unified')))(${qa('#view .docs-source table')})`));
     await clickText('#layout_toggle button', 'Unified');
     await waitFor(`!!${q('#view table.diff.unified')}`);

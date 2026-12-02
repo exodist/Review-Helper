@@ -195,12 +195,13 @@ function writeBox(key, choices, send, explain = false, prefer = 0) {
 // (view.js); choicesAt(side, n) gives what a comment at a line can be on.
 export function decorate(container, ctx, choicesAt) {
     const { data } = ctx;
-    const sides = [['new', data.blob], ['old', data.old?.blob]].filter(([, blob]) => blob);
+    // A renamed file's old side is under its old path.
+    const sides = [['new', data.blob, data.path], ['old', data.old?.blob, ctx.oldPath]].filter(([, blob]) => blob);
     const rowsAt = (side, n) => [...container.querySelectorAll(`tr[data-${side}="${n}"]`)];
 
-    for (const [side, blob] of sides) {
+    for (const [side, blob, path] of sides) {
         for (const note of review.notes.filter(isFlag)) {
-            for (const a of anchorsOn(note, data.path, blob).filter(a => a.lines)) {
+            for (const a of anchorsOn(note, path, blob).filter(a => a.lines)) {
                 let first = null;
                 for (const [x, z] of a.lines) {
                     for (let n = x; n <= z; n++) {
@@ -217,7 +218,7 @@ export function decorate(container, ctx, choicesAt) {
         }
 
         // Comments on lines (not on a block or note): under the last of their lines shown.
-        for (const c of commentsOn(a => a?.path === data.path && a.blob === blob && a.lines && !a.block)) {
+        for (const c of commentsOn(a => a?.path === path && a.blob === blob && a.lines && !a.block)) {
             const last = c.anchor.lines.flatMap(([x, z]) => Array.from({ length: z - x + 1 }, (_, i) => x + i)).reverse().map(n => rowsAt(side, n)[0]).find(Boolean);
             const shown = thread([c], data.path);
             if (last && shown) last.after(fullRow(last, shown));
@@ -226,10 +227,10 @@ export function decorate(container, ctx, choicesAt) {
 
     if (box?.side && box.path === data.path) {
         const tr = rowsAt(box.side, box.n)[0];
-        const blob = box.side === 'new' ? data.blob : data.old?.blob;
+        const [, blob, path] = sides.find(([side]) => side === box.side) ?? [];
         if (tr && blob) {
             const choices = choicesAt(box.side, box.n);
-            tr.after(fullRow(tr, writeBox(box.key, choices, (body, anchor, kind) => postJSON('api/comment', { body, kind, anchor: { path: data.path, blob, ...anchor } }), true, Math.min(box.prefer ?? 0, choices.length - 1))));
+            tr.after(fullRow(tr, writeBox(box.key, choices, (body, anchor, kind) => postJSON('api/comment', { body, kind, anchor: { path, blob, ...anchor } }), true, Math.min(box.prefer ?? 0, choices.length - 1))));
         }
     }
 }
@@ -301,10 +302,11 @@ export function flagPanel(note) {
 export function fileFlags(ctx) {
     const { data } = ctx;
     const shownBlobs = [data.blob, data.old?.blob].filter(Boolean);
+    const paths = [data.path, ctx.oldPath];
     const why = (here, part) => (here ? (part ? `on ${part} not shown here` : 'on the whole file') : 'on another version of this file');
     const out = [];
     for (const note of review.notes.filter(isFlag)) {
-        const mine = (note.anchors ?? []).filter(a => a.path === data.path);
+        const mine = (note.anchors ?? []).filter(a => paths.includes(a.path));
         if (!mine.length) continue;
         const here = mine.filter(a => shownBlobs.includes(a.blob));
         if (here.some(a => a.lines && anyRow(ctx, a))) continue;
@@ -314,40 +316,52 @@ export function fileFlags(ctx) {
             openFlags.has(note.id) ? flagPanel(note) : null));
     }
     const drawn = new Set([...document.querySelectorAll('#view .thread-one[data-comment]')].map(t => t.dataset.comment));
-    for (const c of commentsOn(a => a?.path === data.path)) {
+    for (const c of commentsOn(a => paths.includes(a?.path))) {
         const shown = thread([c], data.path);
         if (drawn.has(c.id) || !shown) continue;
         const here = shownBlobs.includes(c.anchor.blob);
         out.push(el('div', { class: 'file-comment' },
             el('span', { class: 'why' }, `A comment ${why(here, c.anchor.lines ? 'lines' : c.anchor.block && 'a block')}`),
-            here ? null : el('button', { type: 'button', class: 'link', onclick: () => openVersion(c.anchor.path, c.anchor.blob, c.anchor.block) }, 'show it where it was written'),
+            here ? null : el('button', { type: 'button', class: 'link', onclick: () => openVersion(c.anchor.path, c.anchor.blob, c.anchor.block, c.id) }, 'show it where it was written'),
             shown));
     }
     return out.length ? el('div', { class: 'file-flags' }, out) : null;
 }
 
-// Open a file where a content of it (blob) shows: in the commits shown when
-// they show it, else at the newest commit of the review holding it, or at
-// its start, the old side of its first commit in the diff view, so what is
-// anchored to that content shows in place. Says so when no commit of the
-// review has it.
-export async function openVersion(path, blob, block = null) {
+// Open a file where a content of it (blob) shows, so what is anchored to it
+// shows in place, scrolled to the comment id when given: in the commits
+// shown when they show it (in the diff view when only their old side does),
+// else at the newest commit of the review holding it, or at its start, the
+// old side of its first commit, in the diff view. Says so when no commit of
+// the review has it. A search across commits says it is searching.
+export async function openVersion(path, blob, block = null, id = null) {
     block ??= null;
+    const busy = el('div', { class: 'busy-note', role: 'status' }, 'Finding that version…');
+    document.body.append(busy);
     try {
-        const now = await fileData(path).catch(() => null);
-        if (now && (now.blob === blob || now.old?.blob === blob)) return go({ path, block });
+        const open = changes => {
+            if (id) jumpTo = `.thread-one[data-comment="${CSS.escape(id)}"]`;
+            go({ path, block, ...changes });
+        };
+        const inTree = (await treeData()).files.some(f => f.path === path);
+        const now = inTree ? await fileData(path).catch(() => null) : null;
+        if (now?.blob === blob) return open({});
+        // The diff view draws the old side.
+        if (now?.old?.blob === blob) return open({ view: 'diff' });
         const commits = review.target.commits;
         const has = async rev => (await treeData({ rev, base: null })).files.some(f => f.path === path && f.blob === blob);
         for (let i = commits.length - 1; i >= 0; i--) {
-            if (await has(commits[i].revision)) return go({ mode: 'delta', from: i, to: i, path, block });
+            if (await has(commits[i].revision)) return open({ mode: 'delta', from: i, to: i });
         }
         const start = commits.length ? rangeOf(review.target, 0, 0).base : null;
-        // The start is the old side, which the diff view draws.
-        if (start && await has(start)) return go({ mode: 'delta', from: 0, to: 0, path, block, view: 'diff' });
+        if (start && await has(start)) return open({ mode: 'delta', from: 0, to: 0, view: 'diff' });
         alert(`That version of ${path} is no longer in the review's commits.`);
     }
     catch (e) {
         alert(e.message);
+    }
+    finally {
+        busy.remove();
     }
 }
 
@@ -362,12 +376,13 @@ function anyRow(ctx, a) {
 // Comments on a block's documentation, rendered, with the box to add one.
 export function blockComments(ctx, block, blob) {
     const key = `block:${block.name}`;
-    const comments = commentsOn(a => a?.path === ctx.data.path && a.blob === blob && a.block === block.name && !a.lines);
+    const path = blob === ctx.data.blob ? ctx.data.path : ctx.oldPath;
+    const comments = commentsOn(a => a?.path === path && a.blob === blob && a.block === block.name && !a.lines);
     const writing = box?.key === key && box.path === ctx.data.path;
     return el('div', { class: 'block-comments' },
         thread(comments, ctx.data.path),
         writing
-            ? writeBox(key, [{ label: `the documentation of ${block.name}`, anchor: { block: block.name } }], (body, anchor, kind) => postJSON('api/comment', { body, kind, anchor: { path: ctx.data.path, blob, ...anchor } }), true)
+            ? writeBox(key, [{ label: `the documentation of ${block.name}`, anchor: { block: block.name } }], (body, anchor, kind) => postJSON('api/comment', { body, kind, anchor: { path, blob, ...anchor } }), true)
             : null);
 }
 
@@ -388,7 +403,7 @@ function where(note) {
     // panel; a new tab opens the file.
     return viewLink({ class: 'link where' }, { path: a.path, block: null }, () => {
         openFlags.add(note.id);
-        jumpTo = note.id;
+        flagJump(note.id);
         go({ path: a.path, block: null });
     }, a.path + lines);
 }
@@ -435,21 +450,22 @@ function codeComments() {
     if (!on.length) return null;
     return el('div', { class: 'code-comments' }, el('h4', {}, 'On code'),
         el('ul', {}, on.map(c => el('li', {},
-            viewLink({ class: 'link where' }, { path: c.anchor.path, block: c.anchor.block ?? null }, () => openVersion(c.anchor.path, c.anchor.blob, c.anchor.block),
+            viewLink({ class: 'link where' }, { path: c.anchor.path, block: c.anchor.block ?? null }, () => openVersion(c.anchor.path, c.anchor.blob, c.anchor.block, c.id),
                 c.anchor.path + (c.anchor.lines ? ':' + c.anchor.lines.map(([x, z]) => (x === z ? x : `${x}-${z}`)).join(',') : '') + (c.anchor.block ? ` (${c.anchor.block})` : '')),
             ` ${c.author}: `, c.body.split('\n')[0], replies(c).length ? ` (${replies(c).length} repl${replies(c).length === 1 ? 'y' : 'ies'})` : ''))));
 }
 
-// The flag a link jumped to, to scroll to once its file shows.
+// What a link jumped to, a flag's panel or a comment's thread, to scroll to
+// once its file shows: a selector.
 let jumpTo = null;
 
 export function flagJump(id) {
-    jumpTo = id;
+    jumpTo = `.flag-panel[data-note="${CSS.escape(id)}"]`;
 }
 
 export function scrollToJump() {
     if (!jumpTo) return;
-    document.querySelector(`#view .flag-panel[data-note="${CSS.escape(jumpTo)}"]`)?.scrollIntoView({ block: 'center' });
+    document.querySelector(`#view ${jumpTo}`)?.scrollIntoView({ block: 'center' });
     jumpTo = null;
 }
 

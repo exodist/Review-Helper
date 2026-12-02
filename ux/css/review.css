@@ -990,6 +990,19 @@ tr.note-row > td {
     margin: 6px 0;
 }
 
+/* Says the page is looking for a version of a file. */
+.busy-note {
+    position: fixed;
+    top: calc(var(--header-h) + 8px);
+    right: 16px;
+    z-index: 30;
+    padding: 4px 10px;
+    background: white;
+    border: 1px solid var(--ctl-border);
+    border-radius: 6px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
 .file-flag .flag-icon {
     float: none;
 }

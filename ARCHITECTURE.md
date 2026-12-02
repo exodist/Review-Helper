@@ -441,13 +441,15 @@ two sides shown (the last revision, or the base in delta mode).
   panel marks the flag seen. Open panels are held by the page, not the URL.
   The file's flags and comments the view does not show (on the whole
   file, on lines or a block the view leaves out, or on another version of
-  the file) are listed under the file's head, each flag opening its panel
-  there and each comment with its thread. A comment on another version has
-  **show it where it was written** (`notes.js` `openVersion`): the commits
-  shown when they show that version, else the newest commit of the review
-  holding it, alone, or its first commit
-  in the diff view when that version is where the review starts, or a
-  notice that no commit of the review holds it any more.
+  the file, a renamed file's old path included) are listed under the
+  file's head, each flag opening its panel there and each comment with its
+  thread. A comment on another version has **show it where it was
+  written** (`notes.js` `openVersion`), which scrolls to it: the commits
+  shown when they show that version (in the diff view when it is their old
+  side), else the newest commit of the review holding it, alone, or its
+  first commit in the diff view when that version is where the review
+  starts, or a notice that no commit of the review holds it any more. While
+  it searches the commits, a note says so.
 - **Badges.** A file in the tree, and a block under it, carry a `⚑N` badge
   of their flags (red when any is red) with a dot while some are unseen by
   this reviewer.

@@ -979,8 +979,15 @@ async function hiddenComments() {
         && await param('c') === '0-0' && await param('v') === 'diff', await hash());
     await load('#');
     await js(`${qa('#view .code-comments a')}.find(a => a.parentElement.textContent.includes(${S(COMMENT.earlier.body)})).click()`);
-    check('the summary\'s link to a comment opens its file in the commits shown, which show its version',
-        await waitFor(`!!${q(`#view .thread-one[data-comment="${COMMENT.earlier.id}"]`)}`) && await param('c') === null, await hash());
+    check('the summary\'s link to a comment keeps the commits shown, which show its version, in the diff view for their old side',
+        await waitFor(`!!${q(`#view .file-body .thread-one[data-comment="${COMMENT.earlier.id}"]`)}`) && await param('c') === null && await param('v') === 'diff', await hash());
+    await load('#f=lib/Basket.pm&v=diff');
+    check('a comment on a renamed file\'s old path shows on its old side',
+        await waitFor(`!!${q(`#view .file-body .thread-one[data-comment="${COMMENT.renamed.id}"]`)}`));
+    await load('#');
+    await js(`${qa('#view .code-comments a')}.find(a => a.parentElement.textContent.includes(${S(COMMENT.renamed.body)})).click()`);
+    check('its summary link opens the old path at a commit that has it',
+        await waitFor(`!!${q(`#view .file-body .thread-one[data-comment="${COMMENT.renamed.id}"]`)}`) && await param('f') === 'lib/Old.pm', await hash());
     await load('#f=lib/Foo.pm');
 }
 

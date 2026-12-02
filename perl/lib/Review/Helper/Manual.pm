@@ -172,8 +172,8 @@ its panel, and on the whole review from the summary. Each thread folds to
 one line under its bar, and B<archive> hides it; B<Archived (N)> shows
 archived threads again, each with B<restore>. A comment the view does not
 show, such as one on an earlier version of the file the agent has since
-changed, is listed under the file's name with its thread, and B<show it
-where it was written> opens the commit holding that version. The summary
+changed or renamed, is listed under the file's name with its thread, and
+B<show it where it was written> opens the commit holding that version. The summary
 lists every comment on code, each opening where it was written, so none is
 lost. When the agent resolves a flag it becomes
 a journal entry and its threads are archived.

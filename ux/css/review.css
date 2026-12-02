@@ -1387,9 +1387,9 @@ body.guiding #main {
 }
 
 .rendered .doc-removed {
-    border-left-color: var(--deleted);
-    margin-top: 0.4em;
-    margin-bottom: 0.4em;
+    border-left-color: var(--deleted) !important;
+    margin-top: 0.4em !important;
+    margin-bottom: 0.4em !important;
     color: var(--muted);
     font-size: 0.9em;
     cursor: pointer;

@@ -513,8 +513,8 @@ highlighter language=X` (or `=for highlighter X`) before it
 (MetaCPAN::Pod::HTML, in the Perl plugin's render command, marks it as
 `class="language-X"` and drops the paragraph), else in the example
 language of the file's plugin (its first `docs` entry's `examples`: POD's
-examples as Perl, JSDoc's as JavaScript, Markdown's none); an unnamed Markdown fence, or a language the page does
-not know, stays plain.
+examples as Perl, JSDoc's as JavaScript, Markdown's none); an unnamed
+Markdown fence, or a language the page does not know, stays plain.
 
 ### Free-standing documentation and where documentation goes
 

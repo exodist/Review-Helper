@@ -734,6 +734,7 @@ async function docChanges() {
     await waitFor(`!!${q(desc + ' .doc-removed')}`);
     const stub = q(desc + ' .doc-removed');
     check(names[3], await js(`(s => !!s && s.textContent === 'removed: It does nothing else yet.' && s.getAttribute('role') === 'button' && s.getAttribute('aria-expanded') === 'false'
+        && getComputedStyle(s).borderLeftColor !== 'rgb(0, 112, 0)'
         && s.previousElementSibling === ${holds} && s.nextElementSibling === ${see} && getComputedStyle(s.querySelector('.doc-removed-text')).textDecorationLine === 'line-through')(${stub})`),
     await js(`${q(desc)}.innerHTML`));
     await click(desc + ' .doc-removed');

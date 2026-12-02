@@ -26,6 +26,12 @@ reports it from `version`. When the version changes is in
 - A field of the wrong JSON type (a number where text is expected, say) is
   bad input, but a backend may read it as its language does instead, so
   such a request may get another error, or none.
+- Every response to a request whose path starts with `/api/` carries
+  `Cache-Control: no-cache`, errors included, so the browser asks the
+  server again rather than reusing a stored copy. A file's breakdown and
+  the review's records change while the URL that returns them stays the
+  same. A 401, and the 303 that trades a token for a cookie, carry
+  `Cache-Control: no-store` instead.
 - An error is an HTTP status with `{"error": "<message for a person>"}`:
   400 for bad input, 403 when refused, 404 for an unknown route, id,
   revision or file, 415 for a POST without a JSON body, 500 for an internal

@@ -1,5 +1,6 @@
 {{$NEXT}}
 
+    - API responses carry Cache-Control: no-cache, so the page never shows a stale breakdown or record from the browser's cache.
     - POD renders with MetaCPAN::Pod::HTML, now required, and looks as it does on metacpan.org.
     - The page lists the comments a file view does not show, such as those on an earlier version of the file, under its name, each able to open where it was written.
     - review-helper open-comments lists a review's open threads, with the lines each is on, so agents find every comment to answer.

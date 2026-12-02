@@ -90,7 +90,19 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/archive", s.handle(postOnly(s.archive)))
 	// Every other route, and a known one with another method, is unknown.
 	mux.Handle("/", s.handle(func(http.ResponseWriter, *http.Request) error { return errNotFound }))
-	return s.access.wrap(cleanPaths(mux))
+	return noCacheAPI(s.access.wrap(cleanPaths(mux)))
+}
+
+// noCacheAPI marks every response to an API path not to be reused unasked:
+// a review's records and breakdowns change under the same URL. Set first,
+// so the access layer's 401 and token 303 replace it with no-store.
+func noCacheAPI(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // A handlerFunc answers a request, or returns the error to answer with.

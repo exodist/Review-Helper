@@ -10,12 +10,12 @@ exists. What the owner left to later is in section 13.
 | 1–3. Principles, terms, a plugin's files | Built: the shipped set in `languages/`, one plugin per kind the backends knew (Perl, JavaScript, TypeScript and Markdown with full manifests, the other kinds minimal) |
 | 4. `files.json`, 4.1 choosing a kind, 4.2 conflicts in a set | Built |
 | 5. `language.json` | Read and checked as section 7.4 says; `render`, `page`, `drafter` and `breakdowns` are checked when present; the backends use `render` and `docs` (section 6); the page uses `highlighter`, `components`, `registry`, `docs` (`examples`) and `page` (section 6.5); `drafter` and `breakdowns` are for agents, found with `languages path` (section 6.7) |
-| 6.1, 6.2 the render protocol | Built: one run per file side, the path and revision sent, the timeout (the command's process group stopped), per-block records; the Perl plugin's `render` (POD through Pod::Simple::XHTML) is the only renderer either backend has |
+| 6.1, 6.2 the render protocol | Built: one run per file side, the path and revision sent, the timeout (the command's process group stopped), per-block records; the Perl plugin's `render` (POD through MetaCPAN::Pod::HTML) is the only renderer either backend has |
 | 6.3 availability | Built: `render` in `GET /api/languages` and `review-helper languages`; `serve` checks it when it starts and reports a command that cannot run |
 | 6.4 the `docs` markup, `data-ref` and the page's sanitizer | Built: backends send rendered HTML as written, the page sanitizes it with DOMPurify and the link rules, `data-ref` in place of `data-pod` everywhere; the page follows a `data-ref` by the plugin of the file holding it (its `resolve`, else `components`; its `registryUrl`, else `registry`) |
-| 6.5 `page.js` | Built: the page reads `GET /api/languages` at start, beside the review, and loads each plugin's `page` and `highlighter.grammar` from `GET /languages/NAME/FILE`; it holds no language's knowledge of its own. Page modules: Perl (`findRefs`, `refHint`), JavaScript (`renderDocs` for JSDoc, `findRefs` and `refHint` for imports, `resolve`, `registryUrl`), TypeScript (JavaScript's, re-exported) and Markdown (`renderDocs`). The details the page pins down are in section 6.5.1 |
+| 6.5 `page.js` | Built: the page reads `GET /api/languages` at start, beside the review, and loads each plugin's `page` and `highlighter.grammar` from `GET /languages/NAME/FILE`; it holds no language's knowledge of its own. Page modules: Perl (`findRefs`, `refHint`, `docsStyle`), JavaScript (`renderDocs` for JSDoc, `findRefs` and `refHint` for imports, `resolve`, `registryUrl`), TypeScript (JavaScript's, re-exported) and Markdown (`renderDocs`). The details the page pins down are in section 6.5.1 |
 | 6.7 `drafter`, `breakdowns` | Built: the Perl plugin's `drafter` (the example drafter, which drafts Markdown too) and `breakdowns.md` for Perl, JavaScript, TypeScript and Markdown; the `review-build` skill finds them with `review-helper languages path NAME` |
-| 6.6 renderers | Built for the shipped set: the Perl plugin configures Pod::Simple::XHTML |
+| 6.6 renderers | Built for the shipped set: the Perl plugin configures MetaCPAN::Pod::HTML |
 | 7.1 the sets | Built: the shipped set, the user set (its own directory and those `REVIEW_HELPER_LANGUAGES` lists) and the repository set |
 | 7.2 combining | Built |
 | 7.3 the repository set | Built: read from the trusted revision through git (each plugin's files written to a cache directory of the backend's, named by plugin and content hash, and read and run from there); data parts always used; runnable parts with `--repo-languages` and a trust entry; the trust record, its choices, and `languages trust` and `languages choose`; conflicts pending until chosen; the shared-mode warning (`serve` beyond loopback); the `review-build` skill asks the human (7.3.5) |
@@ -457,7 +457,7 @@ a backend renders only when the command can run where it runs.
 1. Every program in `requires` must be on `PATH`.
 2. The command run with `check`, with standard input closed, must exit 0
    within the timeout. A command that cannot render (Perl without
-   Pod::Simple::XHTML) exits non-zero with the reason on standard error.
+   MetaCPAN::Pod::HTML) exits non-zero with the reason on standard error.
 
 The backend checks once, before it first renders for that plugin, and
 keeps the answer while it runs. Unavailable, files of that plugin have no
@@ -547,6 +547,9 @@ An ES module the page imports from `languages/<name>/<file>` (section
     // context: { kind, path, section } (section null when none is named).
     export function registryUrl(name, context) { ... }
 
+    // CSS for the documentation this plugin's files render.
+    export const docsStyle = `h2 { font-size: 1.3em; } ...`;
+
 - `pageApi` is the version of this interface the module follows; the page
   skips a module whose version it does not know and reports it.
 - `renderDocs` runs for a block the backend sent no `docs` for. Its output
@@ -562,6 +565,8 @@ An ES module the page imports from `languages/<name>/<file>` (section
 - `registryUrl` lets a plugin send some names elsewhere than its registry
   (JavaScript's Node built-ins, section 5.5). A URL that is not `http` or
   `https` is not followed.
+- `docsStyle` makes a plugin's rendered documentation look as it does
+  where its readers usually read it (Perl's POD as on metacpan.org).
 - A page module that throws, or fails to load (an import that fails), is
   treated as returning nothing; the page logs it.
 
@@ -619,6 +624,14 @@ The page pins these details down; a page module may rely on them.
   manifest's `registry`"; an `http` or `https` URL is used; anything else
   (`''`, say) means the name is not linked at all, the registry not tried
   (JavaScript's relative specifiers the tree does not have).
+- **`docsStyle`**: a string of CSS rules. The page adds it once, when it
+  loads the module, nested in `.rendered.docs-<name>` (CSS nesting), the
+  classes a file side's rendered documentation carries when the side's
+  kind is the plugin `<name>`. Its rules are meant for that documentation
+  only, a convention a trusted module keeps (nothing stops a `}` from
+  ending the nesting). The page's own rules for rendered documentation
+  still apply where it sets nothing, and the marks of what a change did to
+  it always show. Anything but a string adds nothing.
 - **Exceptions.** A function that throws is taken as returning nothing
   (no HTML, no refs, no path, the registry), and the page logs it.
 
@@ -632,7 +645,8 @@ reviewed text, is not trusted.
 
 - **Shipped plugins**, those in this project's repository, must use an
   existing tool when one meets the need, configured rather than
-  rewritten: the Perl plugin renders POD with Pod::Simple::XHTML, through
+  rewritten: the Perl plugin renders POD with MetaCPAN::Pod::HTML (the
+  renderer metacpan.org uses, Pod::Simple::XHTML with its roles), through
   its options and link hooks, as the backends do today (`RULINGS.md`,
   "Rendered docs are optional"). A shipped plugin carries a renderer of
   its own only when no existing tool renders the format or none works.

@@ -11,7 +11,7 @@ import {
     sectionBlock, linkRefs, plainClick,
 } from './logic.js';
 import { renderDocs, safeDocs, markDocChanges, toggleRemoved } from './docs.js';
-import { highlighterOf, codeRefsOf, resolveName, registryUrlOf } from './plugins.js';
+import { highlighterOf, codeRefsOf, resolveName, registryUrlOf, docsClass } from './plugins.js';
 import { decorate, listenLines, archivedToggle, fileFlags, blockComments, blockCommentButton, summaryNotes, scrollToJump } from './notes.js';
 
 // The changes shown as their diff, by file and revisions: a set of run
@@ -704,7 +704,7 @@ function docsPane(ctx, block, units, table, pointers = []) {
     if (units.length || html != null) {
         pane.append(el('div', { class: `docs-cols ${both ? '' : 'single'} ${showSource ? 'show-source' : ''}` },
             units.length ? el('div', { class: 'docs-source' }, table(units)) : null,
-            html != null ? el('div', { class: 'rendered', html }) : null));
+            html != null ? el('div', { class: `rendered ${docsClass((isNewBlock(ctx, block) ? ctx.data : ctx.data.old).kind)}`, html }) : null));
     }
     pane.append(...pointers);
     return pane;

@@ -261,8 +261,9 @@ The fullest profile; the reference for the others.
   sub in the sub's `lines`, not its `doc_lines`.
 - **Rendering:** by the backend, through the Perl plugin's render command
   (`languages/perl/render`, run by the `perl` on `PATH`), with
-  Pod::Simple::XHTML, which ships with perl; both backends run the same
-  command. A block is rendered only when its documentation, its `=cut`
+  MetaCPAN::Pod::HTML, the renderer metacpan.org uses, and styled as
+  metacpan.org shows it (the page module's `docsStyle`); both backends run
+  the same command. A block is rendered only when its documentation, its `=cut`
   lines left out, starts with a POD command; any other block is `none`. No
   raw `html` targets, no element ids, links through the module's link
   hooks (`ARCHITECTURE.md` section 6). Without perl or the module, source.

@@ -9,7 +9,7 @@ use Review::Helper::Languages::Render;
 use Review::Helper::Util qw/share_dir/;
 
 # The shipped Perl plugin's render command, through the render protocol:
-# POD rendered by Pod::Simple::XHTML, configured through its link hooks.
+# POD rendered by MetaCPAN::Pod::HTML, configured through its link hooks.
 my $plugin = Review::Helper::Languages::Plugin->read(name => 'perl', set => 'shipped', dir => File::Spec->catdir(share_dir(), 'languages', 'perl'));
 is($plugin->errors, [], 'the shipped Perl plugin loads');
 
@@ -57,7 +57,7 @@ subtest markup => sub {
     my ($examples) = html("=pod\n\n  plain;\n\n=for highlighter language=sql\n\n  SELECT 1;\n\nText.\n\n  SELECT 2;\n\n=for highlighter language=perl\n\n  my \$y;");
     is([$examples =~ m{<pre><code([^>]*)>}g], ['', ' class="language-sql"', ' class="language-sql"', ' class="language-perl"'], 'each example is in the language named before it, until the next');
     unlike($examples,                                                  qr/highlighter|language=/, 'the highlighter paragraph itself does not show');
-    unlike((html(qq{=for highlighter language="><script>\n\n  x}))[0], qr/script|class=/,         'a language that is not a name is ignored');
+    unlike((html(qq{=for highlighter language="><script>\n\n  x}))[0], qr/<script|class="[^"]*[^\w"-]/, 'a language that is not a name keeps only its letters');
 
     my @records = records('', "=head1 \x{e9}");
     is($records[0], 'none', 'an empty block is none');

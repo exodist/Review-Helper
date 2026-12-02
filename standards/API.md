@@ -196,7 +196,7 @@ diff between them:
   command of the file's language plugin ([PLUGINS.md](PLUGINS.md), section
   6), when the plugin renders a documentation format in the backend and
   the command can run there (Perl's POD, through `perl` and
-  Pod::Simple::XHTML), and carries no renderer of its own. Each file side
+  MetaCPAN::Pod::HTML), and carries no renderer of its own. Each file side
   is rendered in one run, sent the side's path and revision. Without a
   command that can run, or when its run fails or passes its timeout, the
   side has no `docs`, and the page shows the documentation's source. Given,

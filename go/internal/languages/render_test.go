@@ -143,7 +143,7 @@ func errText(err error) string {
 
 // The shipped Perl plugin's render command, through the protocol, from the
 // copy of the shipped set written out to disk (its command kept
-// executable): POD rendered by Pod::Simple::XHTML.
+// executable): POD rendered by MetaCPAN::Pod::HTML.
 func TestShippedPerlRender(t *testing.T) {
 	p := LoadShipped().Lookup("perl")
 	if !p.RendersDocs() {
@@ -158,18 +158,18 @@ func TestShippedPerlRender(t *testing.T) {
 			name: "a code example's language, until the next highlighter",
 			pod:  "=pod\n\n  plain;\n\n=for highlighter language=sql\n\n  SELECT 1;\n\nText.\n\n  SELECT 2;\n\n=for highlighter language=perl\n\n  my $y;",
 			want: []string{
-				"<pre><code>  plain;</code></pre>",
-				`<pre><code class="language-sql">  SELECT 1;</code></pre>`,
-				`<pre><code class="language-sql">  SELECT 2;</code></pre>`,
-				`<pre><code class="language-perl">  my $y;</code></pre>`,
+				"<pre><code>plain;</code></pre>",
+				`<pre><code class="language-sql">SELECT 1;</code></pre>`,
+				`<pre><code class="language-sql">SELECT 2;</code></pre>`,
+				`<pre><code class="language-perl">my $y;</code></pre>`,
 			},
 			not: []string{"highlighter", "language="},
 		},
 		{
-			name: "a highlighter language that is not a name",
+			name: "a highlighter language that is not a name keeps only its letters",
 			pod:  "=for highlighter language=\"><script>\n\n  x",
-			want: []string{"<pre><code>  x</code></pre>"},
-			not:  []string{"script", "class="},
+			want: []string{`<pre><code class="language-script">x</code></pre>`},
+			not:  []string{"<script", `"><`},
 		},
 		{
 			name: "a heading and formatting codes, =cut left out",

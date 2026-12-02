@@ -308,6 +308,16 @@ test('GET /api/content gives raw bytes, typed by extension or content, sandboxed
     });
 });
 
+test('every API response, an error too, says not to reuse it unasked; the page\'s files do not', { timeout: TIMEOUT }, async () => {
+    const s = setUp();
+    await withServer(s.dir, ['serve', 'r'], async url => {
+        for (const route of ['api/review', `api/tree?rev=${s.head}`, `api/file?rev=${s.head}&path=lib/a.txt`, `api/content/${s.head}/lib/a.txt`, 'api/languages', 'api/nowhere']) {
+            assert.equal((await get(url, route)).headers['cache-control'], 'no-cache', route);
+        }
+        assert.equal((await get(url, '')).headers['cache-control'], undefined, 'the page');
+    });
+});
+
 test('the page and its assets are served, and nothing else under the page directory', { timeout: TIMEOUT }, async () => {
     const s = setUp();
     await withServer(s.dir, ['serve', 'r'], async url => {

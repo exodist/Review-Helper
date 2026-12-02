@@ -8,6 +8,7 @@ use Cpanel::JSON::XS();
 use Encode qw/decode FB_DEFAULT/;
 use File::Spec();
 use Plack::Request();
+use Plack::Util();
 use Router::Simple();
 use Socket();
 use Sys::Hostname();
@@ -85,7 +86,16 @@ sub to_app($self) {
     return sub ($env) { $self->handle($env) };
 }
 
+# A response to an API route says not to reuse it unasked: a review's
+# records and breakdowns change under the same URL.
 sub handle($self, $env) {
+    my $res = $self->_handle($env);
+    Plack::Util::header_push($res->[1], 'Cache-Control' => 'no-cache')
+        if ($env->{PATH_INFO} // '') =~ m{\A/api/} && !Plack::Util::header_exists($res->[1], 'Cache-Control');
+    return $res;
+}
+
+sub _handle($self, $env) {
     my $req = Plack::Request->new($env);
     return $self->_error(403, 'Requests must address 127.0.0.1, localhost or an allowed host') unless $self->_host_ok($req);
 

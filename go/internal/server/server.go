@@ -120,6 +120,11 @@ func notFound(format string, args ...any) error {
 // clients see them, and the log always gets them.
 func (s *Server) handle(h handlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A review's records and breakdowns change under the same URL, so
+		// an API response is not reused unasked.
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 		err := h(w, r)
 		if err == nil {
 			return

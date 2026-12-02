@@ -56,6 +56,11 @@ Required of every access layer:
   CORS preflight, which the server never grants.
 - Reviewed content is untrusted: `GET /api/content` responses carry
   `Content-Security-Policy: sandbox` and `X-Content-Type-Options: nosniff`.
+- Every response to a route under `/api/` carries `Cache-Control:
+  no-cache`, so the browser asks the server again rather than reusing a
+  stored copy: a file's breakdown, and the review's records, change while
+  the URL that returns them stays the same. The 401 of a request not
+  admitted keeps the `no-store` the access layer gives it.
 
 ### The local access layer
 

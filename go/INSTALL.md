@@ -11,8 +11,8 @@ is a Linux program). Windows itself is not supported yet: the
 Bash it would be a Windows program too. It needs `git` on the `PATH`, and
 nothing else: the binary uses Go's standard library only. Optionally, a
 `perl` on the `PATH` with MetaCPAN::Pod::HTML (from CPAN) renders Perl
-files' POD beside their code, as metacpan.org does; without it the page shows the code
-without rendered POD.
+files' POD beside their code, as metacpan.org does; without it the page
+shows the code without rendered POD.
 
 ## From a checkout
 

@@ -461,8 +461,9 @@ as information, not a fault. Revisit if agents read it as work to do.
 are installed, and carries no renderer of its own.** The owner: "Rendered
 docs is optional and can depend on having the right tools installed. If
 there is no pod2html or similar we skip rendering pod. We do not want custom
-go or perl code to render the pod." Perl keeps Pod::Simple::XHTML, which
-ships with perl; `docs` in `GET /api/file` is optional, the page shows the
+go or perl code to render the pod." The Perl plugin renders with an
+installed module (MetaCPAN::Pod::HTML since 2026-12-01, "POD renders and
+looks as it does on metacpan.org"); `docs` in `GET /api/file` is optional, the page shows the
 source without it, and the page drive skips its checks of rendered POD when
 the server sends none. Rules out a hand-written POD renderer in any
 backend. Revisit if reviewers miss rendered POD where no renderer is

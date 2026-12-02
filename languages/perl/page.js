@@ -27,7 +27,9 @@ export const docsStyle = `
     dd { margin-left: 1.5em; }
     ol { list-style: decimal; }
     ul { list-style: disc; }
-    li > :only-child { margin-top: 0; margin-bottom: 0; }
+    li :only-child { margin-top: 0; margin-bottom: 0; }
+    li > * { margin-left: 0; }
+    h1:first-of-type { margin-top: 0; }
 
     code {
         font-family: Menlo, Monaco, Consolas, "Liberation Mono", "Bitstream Vera Sans Mono", Courier, "Courier New", monospace;
@@ -43,10 +45,6 @@ export const docsStyle = `
         border-radius: 4px;
     }
     pre code { white-space: pre; }
-
-    table { display: table; border-collapse: collapse; }
-    th { text-align: center; background: #FAFAFA; font-weight: bold; padding: 5px 10px; border: 1px solid #DDDDDD; }
-    td { padding: 5px 10px; border: 1px solid #DDDDDD; }
 
     pre .hljs-comment, pre .hljs-quote { color: #008200; font-style: normal; }
     pre .hljs-string, pre .hljs-regexp { color: #0000FF; }

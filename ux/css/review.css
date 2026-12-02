@@ -1342,21 +1342,23 @@ body.guiding #main {
    a bar at the left of an element added or changed, the words added to a
    changed one tinted, and a struck line where an element was removed,
    which shows the old element, dimmed. The bar sits in the space left of
-   the text, so the text does not move. */
+   the text, so the text does not move. A plugin's docsStyle may style the
+   same elements more specifically (a code example's border), so the marks
+   are important: what changed always shows. */
 .rendered .doc-added,
 .rendered .doc-changed,
 .rendered .doc-removed {
-    border-left: 3px solid var(--added);
-    padding-left: 6px;
-    margin-left: -9px;
+    border-left: 3px solid var(--added) !important;
+    padding-left: 6px !important;
+    margin-left: -9px !important;
 }
 
-.rendered .doc-changed { border-left-color: var(--changed); }
+.rendered .doc-changed { border-left-color: var(--changed) !important; }
 
 .rendered tr.doc-added,
 .rendered tr.doc-changed,
 .rendered tr.doc-removed {
-    border-left: none;
+    border-left: none !important;
 }
 
 .rendered tr.doc-added > :first-child { box-shadow: inset 3px 0 0 var(--added); }
@@ -1412,9 +1414,9 @@ body.guiding #main {
 
 .rendered .doc-old {
     opacity: 0.55;
-    border-left: 3px dashed var(--deleted);
-    padding-left: 6px;
-    margin-left: -9px;
+    border-left: 3px dashed var(--deleted) !important;
+    padding-left: 6px !important;
+    margin-left: -9px !important;
 }
 
 /* Module names in code: links in the code's own colors, underlined only

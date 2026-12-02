@@ -151,9 +151,10 @@ only if it is C<http> or C<https>; any other link is only its text.
 
 Documentation is rendered by each language's plugin (POD by the Perl
 plugin, when C<perl> with L<MetaCPAN::Pod::HTML> is installed, rendered and
-styled as metacpan.org shows it); without it, you see the source. The page sanitizes all rendered documentation before
-it shows it (with DOMPurify): ordinary formatting stays, while scripts,
-event handlers and links other than the ones above do not.
+styled as metacpan.org shows it); without it, you see the source. The page
+sanitizes all rendered documentation before it shows it (with DOMPurify):
+ordinary formatting stays, while scripts, event handlers and links other
+than the ones above do not.
 
 =head2 Flags
 

@@ -10,7 +10,7 @@ exists. What the owner left to later is in section 13.
 | 1–3. Principles, terms, a plugin's files | Built: the shipped set in `languages/`, one plugin per kind the backends knew (Perl, JavaScript, TypeScript and Markdown with full manifests, the other kinds minimal) |
 | 4. `files.json`, 4.1 choosing a kind, 4.2 conflicts in a set | Built |
 | 5. `language.json` | Read and checked as section 7.4 says; `render`, `page`, `drafter` and `breakdowns` are checked when present; the backends use `render` and `docs` (section 6); the page uses `highlighter`, `components`, `registry`, `docs` (`examples`) and `page` (section 6.5); `drafter` and `breakdowns` are for agents, found with `languages path` (section 6.7) |
-| 6.1, 6.2 the render protocol | Built: one run per file side, the path and revision sent, the timeout (the command's process group stopped), per-block records; the Perl plugin's `render` (POD through Pod::Simple::XHTML) is the only renderer either backend has |
+| 6.1, 6.2 the render protocol | Built: one run per file side, the path and revision sent, the timeout (the command's process group stopped), per-block records; the Perl plugin's `render` (POD through MetaCPAN::Pod::HTML) is the only renderer either backend has |
 | 6.3 availability | Built: `render` in `GET /api/languages` and `review-helper languages`; `serve` checks it when it starts and reports a command that cannot run |
 | 6.4 the `docs` markup, `data-ref` and the page's sanitizer | Built: backends send rendered HTML as written, the page sanitizes it with DOMPurify and the link rules, `data-ref` in place of `data-pod` everywhere; the page follows a `data-ref` by the plugin of the file holding it (its `resolve`, else `components`; its `registryUrl`, else `registry`) |
 | 6.5 `page.js` | Built: the page reads `GET /api/languages` at start, beside the review, and loads each plugin's `page` and `highlighter.grammar` from `GET /languages/NAME/FILE`; it holds no language's knowledge of its own. Page modules: Perl (`findRefs`, `refHint`, `docsStyle`), JavaScript (`renderDocs` for JSDoc, `findRefs` and `refHint` for imports, `resolve`, `registryUrl`), TypeScript (JavaScript's, re-exported) and Markdown (`renderDocs`). The details the page pins down are in section 6.5.1 |
@@ -627,9 +627,11 @@ The page pins these details down; a page module may rely on them.
 - **`docsStyle`**: a string of CSS rules. The page adds it once, when it
   loads the module, nested in `.rendered.docs-<name>` (CSS nesting), the
   classes a file side's rendered documentation carries when the side's
-  kind is the plugin `<name>`, so it styles only that documentation (the
-  page's own rules for rendered documentation still apply where it sets
-  nothing). Anything but a string adds nothing.
+  kind is the plugin `<name>`. Its rules are meant for that documentation
+  only, a convention a trusted module keeps (nothing stops a `}` from
+  ending the nesting). The page's own rules for rendered documentation
+  still apply where it sets nothing, and the marks of what a change did to
+  it always show. Anything but a string adds nothing.
 - **Exceptions.** A function that throws is taken as returning nothing
   (no HTML, no refs, no path, the registry), and the page logs it.
 

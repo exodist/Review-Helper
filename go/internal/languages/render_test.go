@@ -143,7 +143,7 @@ func errText(err error) string {
 
 // The shipped Perl plugin's render command, through the protocol, from the
 // copy of the shipped set written out to disk (its command kept
-// executable): POD rendered by Pod::Simple::XHTML.
+// executable): POD rendered by MetaCPAN::Pod::HTML.
 func TestShippedPerlRender(t *testing.T) {
 	p := LoadShipped().Lookup("perl")
 	if !p.RendersDocs() {

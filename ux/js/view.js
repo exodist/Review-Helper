@@ -464,11 +464,12 @@ function key(ctx, name) {
 }
 
 // Whether a block's documentation shows: as picked for it, else as picked
-// for all, else open.
+// for all, else open unless the change deleted it.
 function isOpen(ctx, block) {
     const closed = docClosed.get(key(ctx, block.name));
     if (closed != null) return !closed;
-    return docsAll !== 'closed';
+    if (docsAll) return docsAll === 'open';
+    return ctx.docStatus?.(block) !== 'deleted';
 }
 
 // Open or close every block's documentation, in every file.
@@ -755,7 +756,11 @@ function regions(ctx, units) {
         if (g.code) codeAt.set(g.code, [codeAt.get(g.code)?.[0] ?? i, i]);
     });
     const named = name => blocks.find(b => b.name === name) ?? oldBlocks.find(b => b.name === name);
-    const pane = (name, pointers) => docsPane(ctx, named(name), docUnits.get(name) ?? [], docsTable, pointers);
+    // The block whose documentation a pane shows: its own, else, when the
+    // change deleted it, the old block's.
+    const documented = b => ((b.doc_lines ?? []).length ? b
+        : oldBlocks.find(o => o.name === (b.renamed_from ?? b.name) && (o.doc_lines ?? []).length) ?? b);
+    const pane = (name, pointers) => docsPane(ctx, documented(named(name)), docUnits.get(name) ?? [], docsTable, pointers);
     const docsGroup = g => (order === 'inplace' || !codeAt.has(g.docs) ? pane(g.docs) : docsPointer(ctx, g));
 
     return groups.map((g, i) => {
@@ -765,7 +770,7 @@ function regions(ctx, units) {
 
         const block = named(g.code);
         const region = el('div', { class: 'region', 'data-block': block.name }, table(g.units));
-        if (!(block.doc_lines ?? []).length || (order === 'inplace' && docsShown.has(block.name))) return region;
+        if (!(documented(block).doc_lines ?? []).length || (order === 'inplace' && docsShown.has(block.name))) return region;
         const [first, last] = codeAt.get(block.name);
         if (order === 'second' ? i !== last : i !== first) return region;
         if (order === 'second') region.append(pane(block.name));

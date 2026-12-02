@@ -589,6 +589,16 @@ async function docs() {
     check('the block\'s lines are marked', await waitFor(`${qa('#view tr.picked')}.length === 4`));
     await js(`${blockBtn('name')}.click()`);
     check('clicking a block in the tree shows it', await waitFor(`new URLSearchParams(location.hash.slice(1)).get('b') === 'name' && ${qa('#view tr.picked')}.length === 3`));
+
+    // Documentation the change deleted (Old.pm's total documents itself,
+    // Basket.pm's sum does not) shows closed, its dot red.
+    await load('#f=lib/Basket.pm');
+    check('a sub\'s deleted docs show before its code, closed, marked removed',
+        await waitFor(`(b => !!b && b.getAttribute('aria-expanded') === 'false' && !!b.querySelector('.docs-dot.deleted'))(${q(bar('total'))})`)
+        && await js(`${q(region('sum'))}.firstElementChild.matches('.docs-pane[data-docs="total"]')`));
+    await js(`${q(bar('total') + ' .docs-name')}.click()`);
+    check('and open to the old documentation', await waitFor(`${q(pane('total') + ' .docs-source')}?.textContent.includes('Adds the items up.')`));
+    await load('#f=lib/Foo.pm');
 }
 
 // Links in rendered POD (API.md, `docs`): to a module in the review, at a

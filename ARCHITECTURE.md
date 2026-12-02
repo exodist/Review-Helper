@@ -324,11 +324,14 @@ across its top, like a line, `▾ Docs for foo`, then the documentation's
 lines on the left and the documentation rendered on the right, half the
 width each, so its source and its rendered form read together. Clicking the
 bar opens or closes the pane. Closed, only the bar shows, and the code stays.
-Panes start open on any screen (the file head's **Expand docs | Collapse
-docs** opens or closes every block's documentation at once in every file, and
-a choice for a block overrides it). Where the documentation sits in the file
-(POD after `__END__`, say), a line `[... Docs for foo ...]` stands in for it
-and goes to the block. It says "changed" when a change touches those lines.
+Panes start open on any screen, except documentation the change deleted,
+which starts closed (the file head's **Expand docs | Collapse docs** opens or
+closes every block's documentation at once in every file, and a choice for a
+block overrides both). A block that keeps its code but loses its
+documentation shows the old documentation's pane. Where the documentation
+sits in the file (POD after `__END__`, say), a line `[... Docs for foo ...]`
+stands in for it and goes to the block. It says "changed" when a change
+touches those lines.
 In delta mode a dot before the bar's name says the change touched the
 documentation (`logic.js` `docStatus`): green added, red removed, blue
 changed. While it is open, the bar shows a comment button at its right end.

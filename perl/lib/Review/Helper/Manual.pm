@@ -125,8 +125,9 @@ middle click too. Each language's plugin says what links in its code.
 A sub's documentation shows under a bar, B<Docs for foo>, which you click to
 open or close it: its lines on the left, as the code shows them (each change
 tinted, with its own toggle to its diff, or the diff), and rendered on the
-right. On a narrow screen one shows at a time, rendered first, with a
-B<rendered> or B<source> switch on the bar. Documentation that belongs to no
+right. Documentation the change deleted starts closed. On a narrow screen
+one shows at a time, rendered first, with a B<rendered> or B<source> switch
+on the bar. Documentation that belongs to no
 sub, such as a module's NAME and DESCRIPTION, is a section of its own. With
 B<Docs first> or B<Docs second> those sections go before or after the code,
 each sub's documentation right before or after the sub, and where the

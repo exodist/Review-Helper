@@ -159,7 +159,8 @@ What it checks:
   renamed block too), image and binary files;
 - documentation: docs panes before and after the code, their lines (tinted,
   with toggles, unified in a side by side diff) beside them rendered, one
-  at a time on a narrow screen, closing a bar, Expand docs and Collapse docs, Docs first, second and in
+  at a time on a narrow screen, deleted documentation starting closed,
+  closing a bar, Expand docs and Collapse docs, Docs first, second and in
   place, the dot for a change, shared documentation, free-standing sections,
   the lines pointing to a block's docs, POD rendered by the server and JSDoc
   by the page, and links in rendered POD: to a module in the review (at a

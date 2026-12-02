@@ -33,7 +33,9 @@ in place nothing moves.** The owner: "we should have source/diff on the
 left and rendered on the right, that way we can see the docs rendered and
 their source at the same time." Under 1000px one side shows at a time,
 rendered first, with a rendered | source switch, and the layout follows the
-width as it changes. Docs start open on every screen.
+width as it changes. Docs start open on every screen, except documentation
+the change deleted, which starts closed (the owner: "Deleted documentation
+sections can be collapsed by default.").
 
 Rules out: docs beside the code or inlined above it (the place switch), a
 per-block rendered | source | diff form switch on wide screens and the Docs

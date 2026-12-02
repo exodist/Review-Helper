@@ -182,9 +182,12 @@ Call it as often as you like.
 None known yet.
 `;
 
+// Old.pm's total documents itself, and becomes Basket.pm's sum, which does
+// not: the change deletes the sub's documentation and keeps its code.
 const OLD = `package Old;
 use v5.36;
 
+# Adds the items up.
 sub total (@items) {
     my $t = 0;
     $t += $_ for @items;
@@ -194,7 +197,7 @@ sub total (@items) {
 1;
 `;
 
-const BASKET = OLD.replace('package Old;', 'package Basket;').replace('sub total', 'sub sum');
+const BASKET = OLD.replace('package Old;', 'package Basket;').replace('# Adds the items up.\nsub total', 'sub sum');
 
 const NEW = `package New;
 use v5.36;
@@ -475,7 +478,7 @@ export function buildFixture(dir, config = null) {
     bd(foo2, fooBreakdown(FOO_2, true));
     bd(blob(start, 'README.md'), readmeBreakdown(README_1));
     bd(readme2, readmeBreakdown(README_2));
-    bd(blob(start, 'lib/Old.pm'), [block(OLD, 'total', 'sub total (@items) {', '}')]);
+    bd(blob(start, 'lib/Old.pm'), [block(OLD, 'total', 'sub total (@items) {', '}', { doc_lines: [[4, 4]] })]);
     // The renamed sub names its old name.
     bd(blob(c2, 'lib/Basket.pm'), [block(BASKET, 'sum', 'sub sum (@items) {', '}', { renamed_from: 'total' })]);
     bd(blob(c1, 'lib/New.pm'), [{ name: 'hello', lines: [[4, 4]], first_line: "sub hello () { 'hello' }" }]);

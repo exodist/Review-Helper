@@ -21,6 +21,30 @@ see `~/projects/Agents/AGENTS.md` under "What earns a place in `RULINGS.md`".
 
 ---
 
+## 2026-12-01 — Documentation shows its lines and its rendered form side by side
+
+**Ruling (owner): a block's documentation, and a free-standing section,
+shows as a pane: its lines on the left, as the view shows code (in the file
+view as they are now, each change tinted with its diff toggle, in the diff
+view the diff's rows, always unified), and rendered on the right, half the
+width each. A block's pane goes right before or after its code by the same
+Docs first | Docs second switch as free-standing sections, and with Docs
+in place nothing moves.** The owner: "we should have source/diff on the
+left and rendered on the right, that way we can see the docs rendered and
+their source at the same time." Under 1000px one side shows at a time,
+rendered first, with a rendered | source switch, and the layout follows the
+width as it changes. Docs start open on every screen, except documentation
+the change deleted, which starts closed (the owner: "Deleted documentation
+sections can be collapsed by default.").
+
+Rules out: docs beside the code or inlined above it (the place switch), a
+per-block rendered | source | diff form switch on wide screens and the Docs
+menu's place and form defaults, a separate builder for documentation's lines
+(the owner: "write it once instead of twice"), and in the diff view
+documentation's whole text with changes marked (its lines are the diff's
+hunks, as code's are). Revisit if reviewers miss reading the code and its
+documentation in one view.
+
 ## 2026-11-30 — A closed review is a record, and unused breakdowns can go
 
 **Ruling (owner): a review is live until its branch merges, then it is a
@@ -475,9 +499,11 @@ support 1 level of breakout for now".
   the file and diff without a block. Global variables may have blocks, and a
   header (`package` and `use` lines) or a footer (`__END__`, `__DATA__`) may
   where the language suggests it.
-- **Docs show once.** Documentation in a block's `doc_lines` shows only with
-  that block; where it sits in the file (POD after `__END__`, say) the page
-  shows `[... Docs for foo ...]`, which goes to the block.
+- **Docs show once.** Documentation in a block's `doc_lines` shows once for
+  that block, by its code, and where it sits in the file (POD after
+  `__END__`, say) the page shows `[... Docs for foo ...]`, which goes to the
+  block. With docs in place it shows where it sits ("Documentation shows its
+  lines and its rendered form side by side").
 - **The agent writes them; the tool has no parser** (owner, 2026-11-10:
   "identifying sections is the kind of thing an agent is good at"; brace,
   PPI and Markdown splitters were built and dropped, their corpus results

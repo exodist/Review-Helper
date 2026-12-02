@@ -182,9 +182,12 @@ Call it as often as you like.
 None known yet.
 `;
 
+// Old.pm's total documents itself, and becomes Basket.pm's sum, which does
+// not: the change deletes the sub's documentation and keeps its code.
 const OLD = `package Old;
 use v5.36;
 
+# Adds the items up.
 sub total (@items) {
     my $t = 0;
     $t += $_ for @items;
@@ -194,7 +197,7 @@ sub total (@items) {
 1;
 `;
 
-const BASKET = OLD.replace('package Old;', 'package Basket;').replace('sub total', 'sub sum');
+const BASKET = OLD.replace('package Old;', 'package Basket;').replace('# Adds the items up.\nsub total', 'sub sum');
 
 const NEW = `package New;
 use v5.36;
@@ -438,7 +441,7 @@ export function buildFixture(dir, config = null) {
         'lib/Old.pm': OLD,
         'lib/Util.pm': 'package Util;\n1;\n',
         'README.md': README_1,
-        'gone.txt': 'Soon gone.\n',
+        'gone.txt': 'Soon gone.\nIts first line is its documentation.\n',
         'data.bin': BYTES_1,
         't/basic.t': 'use Test2::V0;\nok(1);\ndone_testing;\n',
         'ts/pad.ts': PAD_TS,
@@ -475,11 +478,13 @@ export function buildFixture(dir, config = null) {
     bd(foo2, fooBreakdown(FOO_2, true));
     bd(blob(start, 'README.md'), readmeBreakdown(README_1));
     bd(readme2, readmeBreakdown(README_2));
-    bd(blob(start, 'lib/Old.pm'), [block(OLD, 'total', 'sub total (@items) {', '}')]);
+    bd(blob(start, 'lib/Old.pm'), [block(OLD, 'total', 'sub total (@items) {', '}', { doc_lines: [[4, 4]] })]);
     // The renamed sub names its old name.
     bd(blob(c2, 'lib/Basket.pm'), [block(BASKET, 'sum', 'sub sum (@items) {', '}', { renamed_from: 'total' })]);
     bd(blob(c1, 'lib/New.pm'), [{ name: 'hello', lines: [[4, 4]], first_line: "sub hello () { 'hello' }" }]);
     bd(blob(start, DIRTY_FILE), [{ name: DIRTY_BLOCK, doc_lines: [[1, 1]] }]);
+    // A deleted file's documentation is deleted with it.
+    bd(blob(start, 'gone.txt'), [{ name: 'Gone', doc_lines: [[1, 1]] }]);
     const jsdoc = text => [at(text, '/**'), at(text, ' */')];
     bd(blob(c1, 'js/util.js'), [block(UTIL_JS, 'join', "export function join(words, sep = ' ') {", '}', { doc_lines: [jsdoc(UTIL_JS)] })]);
     bd(blob(start, 'ts/pad.ts'), [block(PAD_TS, 'pad', 'export function pad(word: string, width: number): string {', '}', { doc_lines: [jsdoc(PAD_TS)] })]);

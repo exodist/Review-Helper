@@ -117,10 +117,11 @@ is `ARCHITECTURE.md` section 3. The agent writes them.
 - **Test units.** Named test cases are units, named by their test name
   (Perl: `subtest "name" => sub {...}`).
 - **Unit docs.** A unit's `doc_lines` are its documentation wherever it sits
-  in the file. The page shows them with the unit; where they sit it shows
-  the **docs pointer** (`[... Docs for foo ...]`).
+  in the file. The page shows them before or after the unit, with the
+  **docs pointer** (`[... Docs for foo ...]`) where they sit. With docs in
+  place it shows them where they sit instead.
 - **Shared docs.** One passage documenting several units goes in each one's
-  `doc_lines`; each gets a docs pointer.
+  `doc_lines`. Each unit shows it, and each gets a docs pointer.
 - **Free-standing docs sections.** Documentation that belongs to no unit
   (`doc_lines`, no `lines`), named for what it covers; rendered by default,
   and movable before or after the code (`ARCHITECTURE.md`, "Free-standing
@@ -137,11 +138,10 @@ is `ARCHITECTURE.md` section 3. The agent writes them.
 
 ### 3.4 Documentation rendering
 
-- **Reader sees:** a unit's or section's documentation rendered beside its
-  code, or inlined; switchable to source or to the **docs diff** (its lines
-  now, with removed lines where they were). The docs diff and source forms
-  are the same for every language: they come from the file's lines and
-  hunks. Rendered documentation the change changed shows what changed
+- **Reader sees:** a unit's or section's documentation as its lines (as
+  the view shows code: as they are now with each change tinted, or as the
+  diff) beside it rendered. The lines are the same for every language:
+  they come from the file's lines and hunks. Rendered documentation the change changed shows what changed
   (elements added, changed with their added words, removed), for every
   language alike: the page compares the old and new sides' rendered HTML,
   whoever rendered it (`ARCHITECTURE.md`, "Documentation beside the

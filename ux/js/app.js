@@ -2,7 +2,7 @@
 // picks the commits and the mode, the tree on the left the file and block,
 // and the view on the right shows the file. Everything shown is in the URL
 // fragment (logic.js encodeState), so back, forward and reload restore it.
-import { buildTree, decodeState, encodeState, identityLine, rangeOf, inlineCode, textBlocks, plainClick, DOC_PLACES, DOC_FORMS, DOC_ORDERS } from './logic.js';
+import { buildTree, decodeState, encodeState, identityLine, rangeOf, inlineCode, textBlocks, plainClick, DOC_ORDERS } from './logic.js';
 import { renderTree, markViewed } from './tree.js';
 import { renderView } from './view.js';
 import { setupGuide, afterDraw } from './guide.js';
@@ -52,9 +52,6 @@ export const ui = {
     order: pref.get('order', 'az'),
     layout: pref.get('layout', 'unified'),
     docsOrder: pref.get('docs-order', 'first'),
-    docsPlace: pref.get('docs-place', 'beside'),
-    docsFile: pref.get('docs-file', 'rendered'),
-    docsDiff: pref.get('docs-diff', 'diff'),
     // The review's files, or the whole repository. Not remembered, so a
     // large repository's page always opens without waiting for every file.
     scope: 'review',
@@ -247,21 +244,13 @@ function setupHeader() {
     $('range_from').addEventListener('change', range);
     $('range_to').addEventListener('change', range);
 
-    const docDefaults = [
-        ['docs_order', 'docsOrder', 'docs-order', DOC_ORDERS],
-        ['docs_place', 'docsPlace', 'docs-place', DOC_PLACES],
-        ['docs_file', 'docsFile', 'docs-file', DOC_FORMS.filter(f => f !== 'diff')],
-        ['docs_diff', 'docsDiff', 'docs-diff', DOC_FORMS],
-    ];
-    for (const [id, key, pkey, values] of docDefaults) {
-        const select = $(id);
-        select.replaceChildren(...values.map(m => el('option', { value: m, selected: m === ui[key] }, m)));
-        select.addEventListener('change', () => {
-            ui[key] = select.value;
-            pref.set(pkey, select.value);
-            apply();
-        });
-    }
+    const docsOrder = $('docs_order');
+    docsOrder.replaceChildren(...DOC_ORDERS.map(m => el('option', { value: m, selected: m === ui.docsOrder }, m)));
+    docsOrder.addEventListener('change', () => {
+        ui.docsOrder = docsOrder.value;
+        pref.set('docs-order', docsOrder.value);
+        apply();
+    });
 
     switchGroup('mode_toggle', () => state.mode, mode => go({ mode }));
     switchGroup('scope_toggle', () => ui.scope, scope => {

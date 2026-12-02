@@ -231,12 +231,6 @@ export function decorate(container, ctx, choicesAt) {
             tr.after(fullRow(tr, writeBox(box.key, choices, (body, anchor, kind) => postJSON('api/comment', { body, kind, anchor: { path: data.path, blob, ...anchor } }), true, Math.min(box.prefer ?? 0, choices.length - 1))));
         }
     }
-
-    // A flag panel, a comment box or an open thread in a block's code needs
-    // the width: the block's docs beside it step aside until it closes.
-    for (const row of container.querySelectorAll('tr.note-row')) {
-        if (row.querySelector('.flag-panel, .write-box, .comment')) row.closest('.with-docs')?.classList.add('docs-covered');
-    }
 }
 
 // Line numbers open the comment box under their line.

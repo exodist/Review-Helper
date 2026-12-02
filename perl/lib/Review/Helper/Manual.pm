@@ -122,14 +122,19 @@ middle click too. Each language's plugin says what links in its code.
 
 =head2 Documentation
 
-A sub with documentation has a bar over its code, B<Docs for foo>: click it
-to open or close the documentation. Its switches show it B<beside> the code
-or B<inlined> above it, and B<rendered>, as its B<source>, or as its
-B<diff>. Where the documentation sits in the file, a line points to its sub.
+A sub's documentation shows under a bar, B<Docs for foo>, which you click to
+open or close it: its lines on the left, as the code shows them (each change
+tinted, with its own toggle to its diff, or the diff), and rendered on the
+right. Documentation the change deleted starts closed, and a sub that lost
+its documentation still shows what it had. On a narrow screen one shows at
+a time, rendered first, with a B<rendered> or B<source> switch on the bar.
 Documentation that belongs to no sub, such as a module's NAME and
-DESCRIPTION, is a section of its own; B<Docs first>, B<Docs second> and
-B<Docs in place> move those sections before the code, after it, or leave
-them where they are. The B<Docs> menu in the header sets the defaults.
+DESCRIPTION, is a section of its own. With
+B<Docs first> or B<Docs second> those sections go before or after the code,
+each sub's documentation right before or after the sub, and where the
+documentation sat in the file a line points to its sub. B<Docs in place>
+leaves all of it where it is. The B<Docs> menu in the header sets the
+default.
 
 In delta mode, rendered documentation the change changed shows what
 changed: a green bar beside a paragraph (or list item, heading, example)
